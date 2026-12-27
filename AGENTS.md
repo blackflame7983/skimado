@@ -33,6 +33,10 @@ cargo test
 
 ウィンドウ、AppBar、タッチ、フォーカスを変えたときは、実機でも動作を確かめます。確かめていない点は、そう報告します。
 
+## 版
+
+`年.月.その月の何回目か`（例: `2027.1.0`）。`Cargo.toml` の `[workspace.package]` だけを書き換えます。決まりは [docs/architecture.md](docs/architecture.md) の 5.6 にあります。
+
 ## 依存クレート
 
 - 足すか版を上げたら、`cargo test --test licenses -- --ignored` で `THIRD-PARTY-LICENSES.md` を作り直す。

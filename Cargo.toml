@@ -1,6 +1,6 @@
 [package]
 name = "skimado"
-version = "0.1.0"
+version.workspace = true
 edition = "2024"
 license = "MIT"
 homepage = "https://www.kuro7983.com/apps/skimado"
@@ -8,6 +8,10 @@ repository = "https://github.com/blackflame7983/skimado"
 publish = false
 # 追加機能の実行ファイルもあるので、`cargo run` が動かすものを決める。
 default-run = "skimado"
+
+# 年.月.その月の何回目か（docs/architecture.md の 5.6）。最初の公開までは 0.1.0 のまま。
+[workspace.package]
+version = "0.1.0"
 
 [workspace]
 members = ["plugins/*"]
