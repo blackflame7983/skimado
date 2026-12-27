@@ -71,4 +71,6 @@ Skimado 自身が外部と通信するのは、**カレンダーを登録した�
 
 ## 問い合わせ
 
-[GitHub の Issues](https://github.com/blackflame7983/skimado/issues) で受け付けます。だれでも読める場所なので、個人の情報は書かないでください。
+[問い合わせフォーム](https://www.kuro7983.com/contact)で受け付けます。フォームに書いた情報の扱いは、[サイトのプライバシーポリシー](https://www.kuro7983.com/privacy)に書いています。
+
+不具合の報告は、[GitHub の Issues](https://github.com/blackflame7983/skimado/issues) でも受け付けます。だれでも読める場所なので、個人の情報は書かないでください。

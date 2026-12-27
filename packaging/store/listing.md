@@ -69,7 +69,7 @@ Skimado（スキマド）は、サブモニターの端に置く、Windows 11 �
 ## リンク
 
 - Web サイト: https://www.kuro7983.com/apps/skimado
-- サポート: https://github.com/blackflame7983/skimado/issues
+- サポート: https://www.kuro7983.com/contact
 - プライバシーポリシー: https://www.kuro7983.com/apps/skimado/privacy
 
 ## 個人情報を扱うか
