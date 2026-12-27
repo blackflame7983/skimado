@@ -1688,7 +1688,7 @@ Store の外で配るときは、オープンソース向けの無料の署名�
 | AI からつなぐコマンド | 実行ファイルの場所 | 実行エイリアス（`%LOCALAPPDATA%\Microsoft\WindowsApps\skimado.exe`） | 中の実行ファイルは、版の名前が付いたフォルダーにあり、更新すると場所が変わる |
 
 - **自動起動を Windows の設定で切ったとき:** アプリからは戻せない（[公式文書](https://learn.microsoft.com/en-us/uwp/api/windows.applicationmodel.startuptaskstate)）。設定画面に、Windows の設定で戻すように出す。
-- **アンインストールしたとき:** 設定、テーマ、ログも消える。Windows の決まりどおりにし、残す仕組みは作らない。
+- **アンインストールしたとき:** 設定、テーマ、AI の変更の控え、ログも消える。登録して試すパッケージで、入れて使ってから外し、フォルダーごと消えることを確かめた【実測】。Windows の決まりどおりにし、残す仕組みは作らない。
 - **ソースから入れたものから移るとき:** 設定は引き継がない。`%APPDATA%\Skimado\` の中身を、上の場所に写せば使える。
 - **`%APPDATA%` に書き続けない理由:** 書き込みを移さないように頼む機能（`unvirtualizedResources`）は、制限つきのもの。頼まなければ、同じ名前のファイルが外にあるときだけ外に書かれるので（[公式文書](https://learn.microsoft.com/en-us/windows/msix/desktop/desktop-to-uwp-behind-the-scenes)）、どちらが使われているか、わかりにくい。
 
@@ -1705,7 +1705,7 @@ Get-AppxPackage Skimado.Test | Remove-AppxPackage               # 外す
 #### Store で配るまでに行うこと
 
 - 版を `0.1.0` から上げて組み立てる。名前は予約済みで、`pack.ps1` の既定値に入れてある。
-- 紹介ページ（`Cargo.toml` の `homepage`）を公開する。
+- 紹介ページ（`Cargo.toml` の `homepage`）と GitHub を公開する。どちらも「このアプリについて」から開くので、審査に出す版で、押して開けるかを確かめる。
 - GitHub を公開したら、`docs/privacy.md` の「問い合わせ」に、不具合の報告を GitHub の Issues でも受け付けることと、だれでも読める場所なので個人の情報を書かないことを足す。
 - 配る実行ファイルに、ビルドした PC のユーザー名を含むパスが残っていないことを確かめる（2.2）。
 
