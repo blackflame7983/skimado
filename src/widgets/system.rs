@@ -257,7 +257,8 @@ fn line_width(face: Face, metric: Metric, number: Pixels) -> Pixels {
     face.width(&name(metric), name_size(number)) + SPACE + number_width(face, metric, number)
 }
 
-fn name(metric: Metric) -> String {
+/// タイルに書く名前。
+pub fn name(metric: Metric) -> String {
     match metric {
         Metric::Cpu => "CPU".into(),
         Metric::Gpu => "GPU".into(),

@@ -210,7 +210,7 @@ fn of_view(view: &View, tile: Size<Pixels>, theme: &Theme) -> Sight {
         }
         View::System(metrics) => {
             let parts = system::parts(metrics, &Values::default(), tile, theme);
-            let shown = |metric: &&Metric| has(&parts, &system::label(**metric));
+            let shown = |metric: &&Metric| has(&parts, &system::name(**metric));
             let shown = metrics.iter().filter(shown).count();
             let share = shown as f32 / metrics.len() as f32;
             let share = if tile.width >= px(200.) {
@@ -252,4 +252,25 @@ fn usage_of(products: &[Product]) -> Values {
     let mut values = Values::default();
     values.usage = usage.collect();
     values
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui::size;
+
+    use super::*;
+
+    /// 設定画面での名前（「ドライブ C」）は、タイルには書かない。
+    #[test]
+    fn a_drive_that_fits_is_not_called_lost() {
+        let theme = Theme::default();
+        let drive = Metric::Disk('C');
+        let sight = |metrics: &[Metric], tile| {
+            let widget = Widget::View(View::System(metrics.to_vec()));
+            sight(&widget, tile, &theme).lost
+        };
+        assert_eq!(sight(&[Metric::Cpu, drive], size(px(600.), px(400.))), None);
+        let crowded = [[Metric::Cpu, drive]; 4].concat();
+        assert!(sight(&crowded, size(px(140.), px(80.))).is_some());
+    }
 }
