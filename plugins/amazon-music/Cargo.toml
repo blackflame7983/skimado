@@ -1,0 +1,19 @@
+[package]
+name = "skimado-amazon-music"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[dependencies]
+skimado-plugin = { path = "../api" }
+windows = { version = "0.62", features = [
+    "ApplicationModel",
+    "Foundation_Collections",
+    "Media_Control",
+    "UI_Notifications",
+    "UI_Notifications_Management",
+] }
+
+[lints]
+workspace = true

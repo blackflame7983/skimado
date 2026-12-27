@@ -1,0 +1,418 @@
+//! 選んだタイルの設定。
+
+use gpui::{
+    Context, Div, ParentElement as _, Pixels, Point, Rgba, Styled as _, Window, div,
+    prelude::FluentBuilder as _, px, rgb,
+};
+
+use super::{
+    board::{Shown, Step},
+    drag::{self, Held},
+    look::{ACCENTS, Picker, TEXTS, TILES, to_rgb},
+    parts::{self, PANEL_ROW, panel, pressable, row, stepper, switch},
+    style,
+    view::Settings,
+};
+use crate::{
+    config::{Rgb, Setting, TileColors, TileEdit, Widget},
+    theme::Theme,
+    widgets::items::{self, Choice, Item, ItemValue, about},
+};
+
+/// 2枚の板を横に並べる、最小の幅。
+const PAIR: Pixels = px(660.);
+/// 行を並べ替えるつまみの幅。
+const GRIP: Pixels = px(36.);
+
+/// 1枚のタイルだけに決められる色。
+struct Tint {
+    /// 設定ファイルに書く名前。
+    key: &'static str,
+    label: &'static str,
+    /// すぐに選べる色。
+    dots: &'static [(&'static str, Rgb)],
+    /// 今の値。
+    of: fn(&TileColors) -> Option<Rgb>,
+    set: fn(&mut TileColors, Rgb),
+    /// タイルに出ている色。
+    shown: fn(&Theme) -> Rgba,
+}
+
+const TINTS: [Tint; 3] = [
+    Tint {
+        key: "accent",
+        label: "強調の色",
+        dots: &ACCENTS,
+        of: |colors| colors.accent,
+        set: |colors, color| colors.accent = Some(color),
+        shown: |theme| theme.accent,
+    },
+    Tint {
+        key: "background",
+        label: "タイルの色",
+        dots: &TILES,
+        of: |colors| colors.background,
+        set: |colors, color| colors.background = Some(color),
+        shown: |theme| theme.tile,
+    },
+    Tint {
+        key: "text",
+        label: "文字の色",
+        dots: &TEXTS,
+        of: |colors| colors.text,
+        set: |colors, color| colors.text = Some(color),
+        shown: |theme| theme.text,
+    },
+];
+
+/// タイルの色を選ぶところ。
+pub struct Tints {
+    /// 色の一覧を出している、`TINTS` の番号。
+    open: Option<usize>,
+    picker: Picker,
+}
+
+impl Tints {
+    pub fn new(window: &mut Window, cx: &mut Context<Settings>) -> Self {
+        let choose =
+            |settings: &mut Settings, color, window: &mut Window, cx: &mut Context<Settings>| {
+                if let Some(open) = settings.boards.tints.open {
+                    let edit = TileEdit::set(TINTS[open].key, Some(Setting::Color(color)));
+                    settings.edit_tile(edit, window, cx);
+                }
+            };
+        Self {
+            open: None,
+            picker: Picker::new(
+                |settings| &mut settings.boards.tints.picker,
+                choose,
+                window,
+                cx,
+            ),
+        }
+    }
+
+    /// 出している色の一覧の、つまみ。
+    pub fn shown(&self) -> Option<&Picker> {
+        self.open.map(|_| &self.picker)
+    }
+}
+
+impl Settings {
+    /// 色のつまみを、選んだタイルの色に合わせる。
+    pub fn follow_tint(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(open) = self.boards.tints.open
+            && let Some(shown) = self.shown()
+            && let Some(tile) = shown.tile
+        {
+            let color = self.color_in(&TINTS[open], &shown.page().tiles[tile].colors);
+            self.boards.tints.picker.follow(color, window, cx);
+        }
+    }
+
+    /// `colors` のタイルに出ている、`tint` の色。
+    fn color_in(&self, tint: &Tint, colors: &TileColors) -> Rgb {
+        let theme = Theme::new(&self.config.look).with(colors);
+        to_rgb((tint.shown)(&theme).into())
+    }
+
+    /// 見本に出す、`tile` 番目のタイルの色。つまみを動かしている間の色も入れる。
+    pub fn shown_colors(&self, shown: &Shown, tile: usize, cx: &Context<Self>) -> TileColors {
+        let mut colors = shown.page().tiles[tile].colors;
+        if let Some(open) = self.boards.tints.open
+            && shown.tile == Some(tile)
+        {
+            let picked = self.boards.tints.picker.color(cx);
+            if picked != self.color_in(&TINTS[open], &colors) {
+                (TINTS[open].set)(&mut colors, picked);
+            }
+        }
+        colors
+    }
+
+    /// 左に種類ごとの項目、右に見た目と場所。`width` に並ばなければ、縦に並べる。
+    pub fn tile_panels(
+        &mut self,
+        shown: &Shown,
+        tile: usize,
+        width: Pixels,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let widget = &shown.page().tiles[tile].widget;
+        let own = match widget {
+            Widget::Button(button) => self.button_panel(button, window, cx),
+            _ => {
+                let items = items::items(widget, &self.boards.drives);
+                let rows: Vec<_> = items
+                    .iter()
+                    .enumerate()
+                    .map(|(index, item)| self.item(index, item, window, cx))
+                    .collect();
+                panel(about(widget.kind()).name, rows)
+            }
+        };
+        let look = self.look_panel(shown, tile, window, cx);
+        let panels = [own, look].into_iter();
+        let area = div().flex().gap(px(12.));
+        match width < PAIR {
+            true => area.flex_col().children(panels),
+            false => area
+                .items_start()
+                .children(panels.map(|panel| panel.flex_1().min_w_0())),
+        }
+    }
+
+    /// `index` 番目の項目。
+    fn item(&self, index: usize, item: &Item, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        let key = item.key;
+        match &item.value {
+            &ItemValue::Switch(is_on) => {
+                let change =
+                    move |settings: &mut Self, is_on, window: &mut Window, cx: &mut Context<_>| {
+                        let edit = TileEdit::set(key, Some(Setting::Switch(is_on)));
+                        settings.edit_tile(edit, window, cx);
+                    };
+                let control = switch(item.label, is_on, change, window, cx);
+                row(item.label, None, None, control)
+            }
+            ItemValue::List(choices) => self.list(index, key, choices, window, cx),
+        }
+    }
+
+    /// 並べ替えられる一覧。引いている間は、離したあとの順に並べる。
+    fn list(
+        &self,
+        item: usize,
+        key: &'static str,
+        choices: &[Choice],
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let shown = shown_rows(choices);
+        let held = self.boards.drag.and_then(|drag| match drag.held {
+            Held::Row { item: held, row } if held == item => Some((row, drag.travel())),
+            _ => None,
+        });
+        let mut order: Vec<_> = (0..choices.len()).collect();
+        if let Some((from, travel)) = held {
+            let row = order.remove(from);
+            order.insert(landing_row(from, travel, shown), row);
+        }
+        let mut rows = Vec::new();
+        for (place, index) in order.into_iter().enumerate() {
+            let choice = &choices[index];
+            let on = items::toggled(choices, index);
+            let is_last = on.is_none();
+            let change =
+                move |settings: &mut Self, _, window: &mut Window, cx: &mut Context<Self>| {
+                    if let Some(on) = on.clone() {
+                        let edit = TileEdit::set(key, Some(items::written(on)));
+                        settings.edit_tile(edit, window, cx);
+                    }
+                };
+            let control = switch(choice.label.clone(), choice.is_on, change, window, cx)
+                .disabled(is_last)
+                .when(is_last, |switch| switch.opacity(style::DISABLED));
+            let is_held = held.is_some_and(|(from, _)| from == index);
+            rows.push(
+                row(choice.label.clone(), None, None, control)
+                    .relative()
+                    .min_h(PANEL_ROW)
+                    .h(PANEL_ROW)
+                    .py(px(0.))
+                    .pl(GRIP)
+                    .when(place > 0, |row| row.border_t_1().border_color(style::LINE))
+                    .when(is_held, |row| row.bg(style::FIELD))
+                    .when(choice.is_on, |row| row.child(grip())),
+            );
+        }
+        let find = move |_: &Self, position: Point<Pixels>, _: &Window| {
+            let row = (position.y / PANEL_ROW) as usize;
+            (row < shown).then_some(Held::Row { item, row })
+        };
+        let grips = div()
+            .absolute()
+            .left_0()
+            .top_0()
+            .w(GRIP)
+            .h(PANEL_ROW * shown)
+            .child(drag::layer(find, cx));
+        div().relative().children(rows).child(grips)
+    }
+
+    /// `item` 番目の一覧の `row` 番目の行を、`travel` だけ引いて離したときの書き換え。
+    pub fn sorted(
+        &self,
+        shown: &Shown,
+        item: usize,
+        row: usize,
+        travel: Point<Pixels>,
+    ) -> Option<TileEdit> {
+        let widget = &shown.page().tiles[shown.tile?].widget;
+        let items = items::items(widget, &self.boards.drives);
+        let Item { key, value, .. } = items.get(item)?;
+        let ItemValue::List(choices) = value else {
+            return None;
+        };
+        let to = landing_row(row, travel, shown_rows(choices));
+        let on = items::reordered(choices, row, to);
+        Some(TileEdit::set(key, Some(items::written(on))))
+    }
+
+    /// 大きさと、このタイルだけの色。
+    fn look_panel(
+        &mut self,
+        shown: &Shown,
+        tile: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let page = shown.page();
+        let colors = page.tiles[tile].colors;
+        let mut rows = Vec::new();
+        for (index, tint) in TINTS.iter().enumerate() {
+            rows.push(self.tint_row(index, tint, &colors, window, cx));
+            if self.boards.tints.open == Some(index) {
+                rows.push(self.tint_dots(tint, &colors, window, cx));
+                rows.extend(self.boards.tints.picker.rows(window, cx));
+            }
+        }
+
+        let place = page.tiles[tile].place;
+        let mut side = |label, value, step: fn(i8) -> Step| {
+            let edits = [-1, 1].map(|by| step(by).edit(page, tile));
+            stepper(label, value, edits, Self::edit_tile, window, cx)
+        };
+        let width = side("幅", place.width, Step::Width);
+        let height = side("高さ", place.height, Step::Height);
+        let sides = [
+            row("幅", None, None, width),
+            row("高さ", None, None, height),
+        ];
+        // 色のつまみを開いても、大きさの行は動かさない。
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(12.))
+            .child(panel("大きさ", sides))
+            .child(panel("このタイルだけの色", rows))
+    }
+
+    /// 色の名前と、今の値。押すと、下に色の一覧を出す。
+    fn tint_row(
+        &self,
+        index: usize,
+        tint: &Tint,
+        colors: &TileColors,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let id = tint.key;
+        let face = match (tint.of)(colors) {
+            None => parts::face(id, "全体と同じ"),
+            Some(color) => parts::face(id, "このタイルだけ").gap(px(8.)).child(
+                div()
+                    .size(px(16.))
+                    .rounded_full()
+                    .border_1()
+                    .border_color(style::BAR_EDGE)
+                    .bg(rgb(color.0)),
+            ),
+        };
+        let button = pressable(id, face, window, cx)
+            .selected(self.boards.tints.open == Some(index))
+            .on_click(cx.listener(move |settings, _, window, cx| {
+                let Tints { open, picker } = &mut settings.boards.tints;
+                *open = (*open != Some(index)).then_some(index);
+                picker.close();
+                settings.follow_tint(window, cx);
+                cx.notify();
+            }));
+        row(tint.label, None, None, button)
+    }
+
+    /// 「全体と同じ」と、色の丸と、「ほかの色」。
+    fn tint_dots(
+        &self,
+        tint: &Tint,
+        colors: &TileColors,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let key = tint.key;
+        let value = (tint.of)(colors);
+        let choose = move |settings: &mut Self,
+                           color: Option<Rgb>,
+                           window: &mut Window,
+                           cx: &mut Context<Self>| {
+            settings.edit_tile(TileEdit::set(key, color.map(Setting::Color)), window, cx);
+        };
+        let same = parts::face("same", "全体と同じ")
+            .h(px(26.))
+            .px(px(8.))
+            .when(value.is_none(), |face| parts::chosen("same", face));
+        let same = pressable("same", same, window, cx).on_click(
+            cx.listener(move |settings, _, window, cx| choose(settings, None, window, cx)),
+        );
+        let dots = tint
+            .dots
+            .iter()
+            .map(|&(label, color)| (label, color, Some(color)));
+        let picker = &self.boards.tints.picker;
+        let dots = picker.dots(dots, value, choose, window, cx);
+        div()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .justify_end()
+            .px(style::INSET)
+            .child(same.mr(px(4.)))
+            .child(dots)
+    }
+}
+
+/// オンの行の数。上にまとまっている。
+fn shown_rows(choices: &[Choice]) -> usize {
+    choices.iter().filter(|choice| choice.is_on).count()
+}
+
+/// `from` 番目の行を `travel` だけ引いたときに、入る所。オンの行は、上から `shown` 行。
+fn landing_row(from: usize, travel: Point<Pixels>, shown: usize) -> usize {
+    let rows = (travel.y / PANEL_ROW).round() as isize;
+    from.saturating_add_signed(rows).min(shown - 1)
+}
+
+/// 行を並べ替えるつまみの絵。
+fn grip() -> Div {
+    div()
+        .absolute()
+        .left_0()
+        .top_0()
+        .w(GRIP)
+        .h_full()
+        .flex()
+        .items_center()
+        .justify_center()
+        .cursor_grab()
+        .text_color(style::GRIP)
+        .font_family("Segoe UI Symbol")
+        .child("⠿")
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui::point;
+
+    use super::*;
+
+    #[test]
+    fn dragged_row_stays_among_the_shown_ones() {
+        let landing = |from, rows: f32| landing_row(from, point(px(300.), PANEL_ROW * rows), 4);
+        assert_eq!(landing(1, 0.4), 1);
+        assert_eq!(landing(1, 0.6), 2);
+        assert_eq!(landing(1, -0.6), 0);
+        assert_eq!(landing(1, -9.), 0);
+        assert_eq!(landing(1, 9.), 3);
+    }
+}

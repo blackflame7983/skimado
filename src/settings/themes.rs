@@ -1,0 +1,439 @@
+//! 「見た目」のページの、テーマを選ぶ所と、取っておく所。
+
+use std::path::{Path, PathBuf};
+
+use gpui::{
+    AppContext as _, ClickEvent, Context, Div, Entity, FontWeight, ParentElement as _, Pixels,
+    SharedString, Styled as _, Subscription, Window, div, prelude::FluentBuilder as _, px,
+};
+use gpui_kit::{
+    base::Button,
+    component::input::{InputEvent, InputState},
+};
+
+use super::{
+    entry::Entry,
+    parts::{self, card, pressable, row},
+    style,
+    view::{Field, Settings},
+};
+use crate::{
+    config::{Change, Colors, ConfigError, Look, SavedTheme, ThemeFolder},
+    theme::Theme,
+    ui::material,
+};
+
+/// テーマの札の、最小の幅。
+const CARD: Pixels = px(190.);
+const CARD_GAP: Pixels = px(12.);
+/// 札の中の、見本の高さ。
+const SAMPLE: Pixels = px(58.);
+
+/// 取っておいたテーマと、名前を書く欄。
+pub struct Themes {
+    saved: Vec<SavedTheme>,
+    broken: Vec<ConfigError>,
+    /// 新しく取っておくテーマの名前。
+    name: Entity<InputState>,
+    /// 使っているテーマの名前。書き換えると、名前が変わる。
+    renamed: Entry<PathBuf>,
+    /// 最後に選んだテーマのファイル。見た目が同じものが、ほかにもあるときに使う。
+    picked: Option<PathBuf>,
+    /// 「削除」を1回押したテーマ。もう1回で消す。
+    removing: Option<PathBuf>,
+    _subscription: Subscription,
+}
+
+impl Themes {
+    pub fn new(window: &mut Window, cx: &mut Context<Settings>) -> Self {
+        let name = cx.new(|cx| InputState::new(window, cx).placeholder("テーマの名前"));
+        let subscription = cx.subscribe_in(&name, window, |settings, _, event, window, cx| {
+            match event {
+                InputEvent::PressEnter { .. } => {
+                    // 前のものは戻せないので、うっかり置き換えない。
+                    if settings.themes.has(&settings.themes.name.read(cx).value()) {
+                        let problem =
+                            "同じ名前のテーマがあります。置き換えるなら「上書き」を押してください";
+                        settings.report(Field::ThemeName, problem, cx);
+                    } else {
+                        settings.save_theme(window, cx);
+                    }
+                }
+                // ボタンの文字が、「上書き」に変わることがある。
+                InputEvent::Change => cx.notify(),
+                _ => {}
+            }
+        });
+        Self {
+            saved: Vec::new(),
+            broken: Vec::new(),
+            name,
+            renamed: Entry::new("", window, cx),
+            picked: None,
+            removing: None,
+            _subscription: subscription,
+        }
+    }
+
+    /// 削除を確かめるのを、やめる。
+    pub fn forget_removal(&mut self) {
+        self.removing = None;
+    }
+
+    /// `name` のテーマが、もうあるか。
+    fn has(&self, name: &str) -> bool {
+        self.saved.iter().any(|theme| theme.name == name.trim())
+    }
+}
+
+impl Settings {
+    /// テーマのフォルダーを読み直す。
+    pub fn read_themes(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let (saved, broken) = self.theme_folder().list();
+        for error in &broken {
+            log::warn!("{error}");
+        }
+        self.themes.saved = saved;
+        self.themes.broken = broken;
+        self.themes.removing = None;
+        self.follow_theme(window, cx);
+    }
+
+    /// 名前の欄を、使っているテーマに合わせる。
+    pub fn follow_theme(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let chosen = self.chosen_theme();
+        let chosen = chosen.map(|theme| (theme.path.clone(), theme.name.clone()));
+        self.themes.renamed.follow(chosen, window, cx);
+    }
+
+    /// 書きかけの名前に、テーマの名前を変える。変えられなければ `false`。
+    pub fn commit_theme_name(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let Some((file, _, name)) = self.themes.renamed.written(cx) else {
+            return true;
+        };
+        let mut saved = self.themes.saved.iter();
+        let Some(theme) = saved.find(|theme| theme.path == file).cloned() else {
+            return true;
+        };
+        let renamed = self.theme_folder().rename(&theme, &name);
+        let is_renamed = renamed.is_ok();
+        match renamed {
+            Ok(path) => {
+                self.problem = None;
+                self.themes.picked = Some(path);
+                self.read_themes(window, cx);
+            }
+            Err(error) => {
+                self.report(Field::ChosenTheme, error.message().to_owned(), cx);
+            }
+        }
+        self.themes.renamed.settle(is_renamed, window, cx);
+        cx.notify();
+        is_renamed
+    }
+
+    fn theme_folder(&self) -> ThemeFolder {
+        ThemeFolder::of(self.path())
+    }
+
+    /// 今の見た目にしている、取っておいたテーマ。
+    fn chosen_theme(&self) -> Option<&SavedTheme> {
+        let Themes { saved, picked, .. } = &self.themes;
+        let gap = self.config.max_gap();
+        SavedTheme::chosen(saved, &self.config.look, gap, picked.as_deref())
+    }
+
+    /// `theme` を選ぶ。`None` なら、初めから選べるもの。
+    fn pick_theme(
+        &mut self,
+        theme: Option<PathBuf>,
+        look: Look,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.commit(window, cx) {
+            return;
+        }
+        if self.change(Field::Theme, Change::Look(look), window, cx) {
+            self.themes.picked = theme;
+            self.follow_theme(window, cx);
+        }
+        cx.notify();
+    }
+
+    /// テーマの札。幅は、全部で `width`。
+    pub fn theme_cards(&self, width: Pixels, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        let look = self.config.look;
+        let columns = ((width + CARD_GAP) / (CARD + CARD_GAP)).floor().max(1.);
+        let side = ((width - CARD_GAP * (columns - 1.)) / columns).floor();
+        let chosen = self.chosen_theme().map(|theme| theme.path.clone());
+        let presets = Colors::ALL.map(|colors| {
+            let preset = look.preset(colors);
+            let id = format!("theme-{}", colors.key());
+            let is_chosen = chosen.is_none() && preset == look;
+            (id, colors.label().into(), preset, is_chosen, None)
+        });
+        let saved = self.themes.saved.iter().map(|theme| {
+            let id = format!("theme-{}", theme.path.display());
+            let is_chosen = chosen.as_ref() == Some(&theme.path);
+            let look = theme.fitted(&look, self.config.max_gap());
+            let file = Some(theme.path.clone());
+            (id, theme.name.clone().into(), look, is_chosen, file)
+        });
+        let cards: Vec<_> = presets
+            .into_iter()
+            .chain(saved)
+            .map(|(id, name, look, is_chosen, file)| {
+                theme_card(id, name, look, is_chosen, side, window, cx).on_click(cx.listener(
+                    move |settings, _, window, cx| {
+                        settings.pick_theme(file.clone(), look, window, cx);
+                    },
+                ))
+            })
+            .collect();
+        let cards = div().flex().flex_wrap().gap(CARD_GAP).children(cards);
+        let reason = self.problem(Field::Theme);
+        div()
+            .child(cards)
+            .children(reason.map(|reason| parts::problem(reason).mt(px(6.))))
+    }
+
+    /// 今の見た目を取っておく行と、選んでいるテーマの行。
+    pub fn theme_rows(&self, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        let is_taken = self.themes.has(&self.themes.name.read(cx).value());
+        let save = parts::face("theme-save", if is_taken { "上書き" } else { "保存" });
+        let save = pressable("theme-save", save, window, cx)
+            .on_click(cx.listener(|settings, _, window, cx| settings.save_theme(window, cx)));
+        let name = parts::text_field(&self.themes.name, "テーマの名前", window, cx).w(px(180.));
+        let import = parts::face("theme-import", "ファイルから読み込む");
+        let import = pressable("theme-import", import, window, cx).on_click(cx.listener(
+            |settings, _, window, cx| {
+                settings.ask_file(Field::ThemeFile, Self::import_theme, window, cx);
+            },
+        ));
+        let broken = self.themes.broken.first();
+        let broken = broken.map(|error| error.to_string().into());
+        let unread = self.problem(Field::ThemeFile).or(broken);
+        let mut rows = vec![
+            row(
+                "今の見た目を、テーマにする",
+                Some("色、質感、フォント、アイコン、角の丸み、タイルの間隔を、名前を付けて取っておきます".into()),
+                self.problem(Field::ThemeName),
+                buttons([name, div().child(save)]),
+            ),
+            row("もらったテーマを足す", None, unread, import),
+        ];
+        if let Some(theme) = self.chosen_theme() {
+            rows.insert(0, self.chosen_row(theme, window, cx));
+        }
+        card(rows)
+    }
+
+    /// 選んでいるテーマを、渡すか消す行。
+    fn chosen_row(&self, theme: &SavedTheme, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        let export = parts::face("theme-export", "ファイルに書き出す");
+        let export = pressable("theme-export", export, window, cx)
+            .on_click(cx.listener(|settings, _, window, cx| settings.export_theme(window, cx)));
+        let is_sure = self.themes.removing.as_ref() == Some(&theme.path);
+        let remove = parts::danger("theme-remove", if is_sure { "本当に削除" } else { "削除" });
+        let remove = pressable("theme-remove", remove, window, cx).on_click(cx.listener(
+            |settings, event: &ClickEvent, window, cx| {
+                // 続けて2回押しただけでは、確かめたことにならない。
+                if event.click_count() == 1 {
+                    settings.remove_theme(window, cx);
+                }
+            },
+        ));
+        let note = match is_sure {
+            true => "削除したテーマは、元に戻せません。今の見た目は変わりません",
+            false => "名前は、書き換えると変わります",
+        };
+        let name = self
+            .themes
+            .renamed
+            .draw("使っているテーマの名前", window, cx);
+        row(
+            "使っているテーマ",
+            Some(note.into()),
+            self.problem(Field::ChosenTheme),
+            buttons([name.w(px(180.)), div().child(export), div().child(remove)]),
+        )
+    }
+
+    fn save_theme(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let name = self.themes.name.read(cx).value();
+        match self.theme_folder().save(&name, &self.config.look) {
+            Ok(path) => {
+                self.themes
+                    .name
+                    .update(cx, |name, cx| name.set_value("", window, cx));
+                self.problem = None;
+                self.themes.picked = Some(path);
+                self.read_themes(window, cx);
+                cx.notify();
+            }
+            Err(error) => self.report(Field::ThemeName, error.message().to_owned(), cx),
+        }
+    }
+
+    fn import_theme(&mut self, file: String, window: &mut Window, cx: &mut Context<Self>) {
+        match self.theme_folder().import(file.as_ref()) {
+            Ok(theme) => {
+                self.read_themes(window, cx);
+                let look = theme.fitted(&self.config.look, self.config.max_gap());
+                self.pick_theme(Some(theme.path), look, window, cx);
+            }
+            Err(error) => self.report(Field::ThemeFile, error.message().to_owned(), cx),
+        }
+    }
+
+    fn export_theme(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let chosen = self
+            .commit(window, cx)
+            .then(|| self.chosen_theme().cloned());
+        let Some(theme) = chosen.flatten() else {
+            return;
+        };
+        // 初めに開くフォルダーは、Windows に任せる。
+        let asked = cx.prompt_for_new_path(Path::new(""), Some(&theme.file_name()));
+        self.then(asked, window, cx, move |settings, picked, _, cx| {
+            let written = match picked {
+                Ok(Ok(Some(path))) => theme.export(&path).map_err(|e| e.message().to_owned()),
+                // 選ばずに閉じた。
+                Ok(Ok(None)) | Err(_) => Ok(()),
+                Ok(Err(error)) => Err(format!("書き出す場所を選ぶ画面を出せません: {error:#}")),
+            };
+            if let Err(problem) = written {
+                settings.report(Field::ChosenTheme, problem, cx);
+            }
+        });
+    }
+
+    /// 1回目は確かめるだけ。もう1回押すと消す。
+    fn remove_theme(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let chosen = self
+            .commit(window, cx)
+            .then(|| self.chosen_theme().cloned());
+        let Some(theme) = chosen.flatten() else {
+            return;
+        };
+        if self.themes.removing.as_ref() != Some(&theme.path) {
+            self.themes.removing = Some(theme.path.clone());
+            return cx.notify();
+        }
+        self.problem = None;
+        if let Err(error) = theme.remove() {
+            self.report(Field::ChosenTheme, error.message().to_owned(), cx);
+        }
+        self.read_themes(window, cx);
+        cx.notify();
+    }
+}
+
+fn buttons(buttons: impl IntoIterator<Item = Div>) -> Div {
+    div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap(px(8.))
+        .children(buttons)
+}
+
+/// 見本と名前の札。
+fn theme_card(
+    id: String,
+    name: SharedString,
+    look: Look,
+    is_chosen: bool,
+    width: Pixels,
+    window: &mut Window,
+    cx: &mut Context<Settings>,
+) -> Button {
+    let line = match is_chosen {
+        true => style::ACCENT,
+        false => style::LINE,
+    };
+    let face = div()
+        .w(width)
+        .p(px(4.))
+        .rounded(px(10.))
+        .border_2()
+        .border_color(line)
+        .child(sample(&Theme::shown(&look, cx)))
+        .child(
+            div()
+                .px(px(4.))
+                .pt(px(4.))
+                .pb(px(2.))
+                .overflow_hidden()
+                .whitespace_nowrap()
+                .text_ellipsis()
+                .when(is_chosen, |name| name.font_weight(FontWeight::SEMIBOLD))
+                .child(name.clone()),
+        );
+    pressable(id, face, window, cx)
+        .h_auto()
+        .selected(is_chosen)
+        .accessibility_label(name)
+}
+
+/// 文字、棒、押した色が見える、小さなドック。
+fn sample(theme: &Theme) -> Div {
+    let tile = || {
+        let tile = div().flex_1().h_full().rounded(theme.radius * 0.6);
+        material::raised(material::tile(tile, theme), theme)
+            .flex()
+            .flex_col()
+            .justify_center()
+    };
+    let bar = |share: f32| {
+        div().h(px(5.)).rounded(px(3.)).bg(theme.track).child(
+            div()
+                .h_full()
+                .w(gpui::relative(share))
+                .rounded(px(3.))
+                .bg(theme.accent),
+        )
+    };
+    let button = |color| div().h(px(13.)).rounded(theme.inner_radius * 0.6).bg(color);
+    let clock = tile()
+        .items_center()
+        .text_size(px(13.))
+        .line_height(px(15.))
+        .font_family(theme.face.name)
+        .font_weight(theme.strong)
+        .text_color(theme.text)
+        .child("21:45")
+        .child(
+            div()
+                .text_size(px(9.))
+                .line_height(px(12.))
+                .font_weight(FontWeight::NORMAL)
+                .text_color(theme.muted)
+                .child("12/20"),
+        );
+    div()
+        .h(SAMPLE)
+        .p(px(6.))
+        .flex()
+        .gap(px(4.))
+        .rounded(px(6.))
+        // 浮かせる影は、札の外に出さない。
+        .overflow_hidden()
+        .bg(theme.board())
+        .child(clock)
+        .child(
+            tile()
+                .px(px(6.))
+                .gap(px(8.))
+                .child(bar(0.35))
+                .child(bar(0.7)),
+        )
+        .child(
+            tile()
+                .px(px(6.))
+                .gap(px(4.))
+                .child(material::raised(button(theme.button), theme))
+                .child(button(theme.pressed)),
+        )
+}

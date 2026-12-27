@@ -1,0 +1,438 @@
+//! 「見た目」のページ。
+
+use gpui::{
+    Context, Div, Hsla, ParentElement as _, Rgba, SharedString, Styled as _, Window, div, hsla,
+    prelude::FluentBuilder as _, px, rgb,
+};
+use gpui_kit::base::Button;
+
+use super::{
+    parts::{self, Knob, card, heading, pressable, row, segments, small, switch, title},
+    preview, style,
+    view::{Field, Settings},
+};
+use crate::{
+    config::{Change, IconStyle, Look, Material, Paint, Rgb},
+    theme::Theme,
+};
+
+/// すぐに選べる、ドックの板の色。
+const BACKGROUNDS: [(&str, Rgb); 5] = [
+    ("黒", Rgb(0x000000)),
+    ("灰", Rgb(0x17181a)),
+    ("紺", Rgb(0x0e1726)),
+    ("紫", Rgb(0x1c1320)),
+    ("白", Rgb(0xe9ebee)),
+];
+/// すぐに選べる、タイルの色。
+pub const TILES: [(&str, Rgb); 5] = [
+    ("黒", Rgb(0x101113)),
+    ("紺", Rgb(0x1f3358)),
+    ("緑", Rgb(0x1d4035)),
+    ("赤", Rgb(0x4d2430)),
+    ("白", Rgb(0xffffff)),
+];
+/// すぐに選べる、文字の色。
+pub const TEXTS: [(&str, Rgb); 5] = [
+    ("白", Rgb(0xffffff)),
+    ("黒", Rgb(0x1c1e22)),
+    ("青", Rgb(0x8ab4f8)),
+    ("緑", Rgb(0x7fe3d0)),
+    ("橙", Rgb(0xffc56b)),
+];
+/// すぐに選べる、強調の色。
+pub const ACCENTS: [(&str, Rgb); 5] = [
+    ("青", Rgb(0x5b9dff)),
+    ("緑", Rgb(0x2dd4bf)),
+    ("橙", Rgb(0xf5a524)),
+    ("桃", Rgb(0xf472b6)),
+    ("紫", Rgb(0xa78bfa)),
+];
+
+/// すぐに選べる色の丸と、色相、鮮やかさ、明るさで選ぶつまみ。
+pub struct Picker {
+    /// 画面の中の、自分。
+    own: fn(&mut Settings) -> &mut Self,
+    is_open: bool,
+    hue: Knob,
+    saturation: Knob,
+    lightness: Knob,
+}
+
+impl Picker {
+    /// `choose` は、つまみを離したときに、選んだ色で呼ぶ。
+    pub fn new(
+        own: fn(&mut Settings) -> &mut Self,
+        choose: fn(&mut Settings, Rgb, &mut Window, &mut Context<Settings>),
+        window: &mut Window,
+        cx: &mut Context<Settings>,
+    ) -> Self {
+        let mut knob = |max| {
+            let release =
+                move |settings: &mut Settings, window: &mut Window, cx: &mut Context<Settings>| {
+                    let color = own(settings).color(cx);
+                    choose(settings, color, window, cx);
+                };
+            Knob::new(0..=max, release, window, cx)
+        };
+        Self {
+            own,
+            is_open: false,
+            hue: knob(360),
+            saturation: knob(100),
+            lightness: knob(100),
+        }
+    }
+
+    /// つまみの色。動かしている間も変わる。
+    pub fn color(&self, cx: &Context<Settings>) -> Rgb {
+        to_rgb(hsla(
+            self.hue.value(cx) / 360.,
+            self.saturation.value(cx) / 100.,
+            self.lightness.value(cx) / 100.,
+            1.,
+        ))
+    }
+
+    pub fn close(&mut self) {
+        self.is_open = false;
+    }
+
+    /// 出しているつまみ。
+    pub fn knobs(&self) -> impl Iterator<Item = &Knob> {
+        [&self.hue, &self.saturation, &self.lightness]
+            .into_iter()
+            .filter(|_| self.is_open)
+    }
+
+    /// つまみを `color` に合わせる。
+    pub fn follow(&self, color: Rgb, window: &mut Window, cx: &mut Context<Settings>) {
+        // 白や黒は、色相を持たない。合わせ直すと、ほかのつまみまで 0 に戻る。
+        if self.color(cx) == color {
+            return;
+        }
+        let Hsla { h, s, l, .. } = rgb(color.0).into();
+        self.hue.set(h * 360., window, cx);
+        self.saturation.set(s * 100., window, cx);
+        self.lightness.set(l * 100., window, cx);
+    }
+
+    /// `dots` の色の丸と、「ほかの色」。`choose` は、丸を押したときに、その値で呼ぶ。
+    pub fn dots(
+        &self,
+        dots: impl IntoIterator<Item = (&'static str, Rgb, Option<Rgb>)>,
+        selected: Option<Rgb>,
+        choose: impl Fn(&mut Settings, Option<Rgb>, &mut Window, &mut Context<Settings>)
+        + Copy
+        + 'static,
+        window: &mut Window,
+        cx: &mut Context<Settings>,
+    ) -> Div {
+        let mut is_custom = selected.is_some();
+        let dots: Vec<_> = dots
+            .into_iter()
+            .map(|(label, color, value)| {
+                let is_selected = selected == value;
+                is_custom &= !is_selected;
+                dot(label, label, color, is_selected, window, cx).on_click(
+                    cx.listener(move |settings, _, window, cx| choose(settings, value, window, cx)),
+                )
+            })
+            .collect();
+        let own = self.own;
+        let other = parts::face("other", "ほかの色")
+            .h(px(26.))
+            .px(px(8.))
+            .when(is_custom, |face| parts::chosen("other", face));
+        let other = pressable("other", other, window, cx).on_click(cx.listener(
+            move |settings, _, _, cx| {
+                let picker = own(settings);
+                picker.is_open = !picker.is_open;
+                cx.notify();
+            },
+        ));
+        div()
+            .flex()
+            .items_center()
+            .children(dots)
+            .child(other.ml(px(4.)))
+    }
+
+    /// 開いていれば、つまみの行。
+    pub fn rows(&self, window: &mut Window, cx: &mut Context<Settings>) -> Vec<Div> {
+        let labels = ["色相", "鮮やかさ", "明るさ"];
+        labels
+            .into_iter()
+            .zip(self.knobs())
+            .map(|(label, knob)| row(label, None, None, knob.draw(label, window, cx)))
+            .collect()
+    }
+}
+
+/// 今の見た目に出ている、`paint` の色。
+fn color_of(look: &Look, paint: Paint) -> Rgb {
+    let theme = Theme::new(look);
+    let color = match paint {
+        Paint::Background => theme.background,
+        Paint::Tile => theme.tile,
+        Paint::Text => theme.text,
+        Paint::Accent => theme.accent,
+    };
+    to_rgb(color.into())
+}
+
+/// `paint` の名前と、すぐに選べる色。
+fn about(paint: Paint) -> (&'static str, &'static [(&'static str, Rgb)]) {
+    match paint {
+        Paint::Background => ("ドックの色", &BACKGROUNDS),
+        Paint::Tile => ("タイルの色", &TILES),
+        Paint::Text => ("文字の色", &TEXTS),
+        Paint::Accent => ("強調の色", &ACCENTS),
+    }
+}
+
+pub fn to_rgb(color: Hsla) -> Rgb {
+    let color = Rgba::from(color);
+    let [red, green, blue] = [color.r, color.g, color.b].map(|part| (part * 255.).round() as u32);
+    Rgb(red << 16 | green << 8 | blue)
+}
+
+impl Settings {
+    /// つまみを動かしている間の値も入れた見た目。
+    fn shown_look(&self, cx: &Context<Self>) -> Look {
+        let look = Look {
+            radius: self.radius.number(cx),
+            gap: self.gap.number(cx),
+            ..self.config.look
+        };
+        let picked = self.picker.color(cx);
+        match self.painting {
+            Some(paint) if picked != color_of(&look, paint) => look.painted(paint, Some(picked)),
+            _ => look,
+        }
+    }
+
+    /// 色のつまみを、開いている行の色に合わせる。
+    pub fn follow_paint(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(paint) = self.painting {
+            let color = color_of(&self.config.look, paint);
+            self.picker.follow(color, window, cx);
+        }
+    }
+
+    /// 見出しと見本。下をスクロールしても、見えるように残す。
+    pub fn look_head(&self, window: &Window, cx: &Context<Self>) -> Div {
+        let width = window.viewport_size().width - style::SIDE_WIDTH - style::MARGIN * 2.;
+        div()
+            .child(title("見た目"))
+            .child(preview::draw(&self.shown_look(cx), width, cx))
+            .child(small("ドックの実物も、変えるとすぐに変わります。").mt(px(8.)))
+    }
+
+    pub fn look(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        let shown = self.shown_look(cx);
+        let width = window.viewport_size().width - style::SIDE_WIDTH - style::MARGIN * 2.;
+        let mut rows = Vec::new();
+        for paint in Paint::ALL {
+            rows.push(self.paint_row(paint, &shown, window, cx));
+            if self.painting == Some(paint) {
+                rows.push(self.paint_dots(paint, &shown, window, cx));
+                rows.extend(self.picker.rows(window, cx));
+            }
+        }
+        let materials = [
+            ("フラット", Material::Flat),
+            ("やわらか", Material::Soft),
+            ("ガラス", Material::Glass),
+        ];
+        let set_material =
+            |settings: &mut Self, material, window: &mut Window, cx: &mut Context<Self>| {
+                settings.change(Field::Material, Change::Material(material), window, cx);
+            };
+        let note = match shown.material {
+            Material::Glass => Some("後ろの壁紙が透けます。色を決めたタイルは、透けません"),
+            Material::Flat | Material::Soft => None,
+        };
+        rows.push(row(
+            "質感",
+            note.map(Into::into),
+            self.problem(Field::Material),
+            segments(&materials, shown.material, false, set_material, window, cx),
+        ));
+        let plate = "ボタンのアイコンを台に載せる";
+        let set_icons =
+            |settings: &mut Self, is_on, window: &mut Window, cx: &mut Context<Self>| {
+                let style = match is_on {
+                    true => IconStyle::Plate,
+                    false => IconStyle::Plain,
+                };
+                settings.change(Field::Icons, Change::Icons(style), window, cx);
+            };
+        let has_plates = shown.icons == IconStyle::Plate;
+        rows.extend([
+            self.font_row(window, cx),
+            row(
+                plate,
+                Some("アイコンの形と大きさがそろいます".into()),
+                self.problem(Field::Icons),
+                switch(plate, has_plates, set_icons, window, cx),
+            ),
+            row(
+                "角の丸み",
+                None,
+                self.problem(Field::Radius),
+                self.radius.draw("角の丸み", window, cx),
+            ),
+            row(
+                "タイルの間隔",
+                None,
+                self.problem(Field::Gap),
+                self.gap.draw("タイルの間隔", window, cx),
+            ),
+        ]);
+        let smooth = "リソースの棒をなめらかに動かす";
+        let set_smooth =
+            |settings: &mut Self, is_on, window: &mut Window, cx: &mut Context<Self>| {
+                settings.change(Field::Smooth, Change::Smooth(is_on), window, cx);
+            };
+        let motion = row(
+            smooth,
+            None,
+            self.problem(Field::Smooth),
+            switch(smooth, shown.smooth, set_smooth, window, cx),
+        );
+        div()
+            .child(heading("テーマ").mt(px(0.)))
+            .child(self.theme_cards(width, window, cx))
+            .child(heading("自分で決める"))
+            .child(card(rows))
+            .child(heading("テーマを取っておく"))
+            .child(self.theme_rows(window, cx))
+            .child(heading("動き"))
+            .child(card([motion]))
+    }
+
+    /// 色の名前と、今の色。押すと、下に色の一覧を出す。
+    fn paint_row(
+        &self,
+        paint: Paint,
+        shown: &Look,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let id = paint.key();
+        let text = match (shown.paint(paint), paint) {
+            (Some(color), _) => color.to_string(),
+            (None, Paint::Text) => "自動".into(),
+            (None, _) => "テーマの色".into(),
+        };
+        let color = div()
+            .size(px(16.))
+            .rounded_full()
+            .border_1()
+            .border_color(style::BAR_EDGE)
+            .bg(rgb(color_of(shown, paint).0));
+        let button = pressable(
+            id,
+            parts::face(id, text).gap(px(8.)).child(color),
+            window,
+            cx,
+        )
+        .selected(self.painting == Some(paint))
+        .on_click(cx.listener(move |settings, _, window, cx| {
+            settings.painting = (settings.painting != Some(paint)).then_some(paint);
+            settings.picker.close();
+            settings.follow_paint(window, cx);
+            cx.notify();
+        }));
+        let note = match (paint, shown.material) {
+            (Paint::Background, Material::Glass) => Some("ガラスでは、タイルの色合いになります"),
+            _ => None,
+        };
+        row(
+            about(paint).0,
+            note.map(Into::into),
+            self.problem(Field::Color(paint)),
+            button,
+        )
+    }
+
+    /// 「テーマの色」と、色の丸と、「ほかの色」。
+    fn paint_dots(
+        &self,
+        paint: Paint,
+        shown: &Look,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let value = shown.paint(paint);
+        let choose = move |settings: &mut Self,
+                           color: Option<Rgb>,
+                           window: &mut Window,
+                           cx: &mut Context<Self>| {
+            settings.change(Field::Color(paint), Change::Color(paint, color), window, cx);
+        };
+        let none = match paint {
+            Paint::Text => "自動",
+            _ => "テーマの色",
+        };
+        let none = parts::face("none", none)
+            .h(px(26.))
+            .px(px(8.))
+            .when(value.is_none(), |face| parts::chosen("none", face));
+        let none = pressable("none", none, window, cx).on_click(
+            cx.listener(move |settings, _, window, cx| choose(settings, None, window, cx)),
+        );
+        let dots = about(paint).1.iter();
+        let dots = dots.map(|&(label, color)| (label, color, Some(color)));
+        div()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .justify_end()
+            .px(style::INSET)
+            .child(none.mr(px(4.)))
+            .child(self.picker.dots(dots, value, choose, window, cx))
+    }
+}
+
+/// 色の丸。選んでいれば、白い輪で囲む。`id` は画面の中で1つだけのもの、`label` は読み上げる名前。
+pub fn dot(
+    id: impl Into<SharedString>,
+    label: &'static str,
+    color: Rgb,
+    is_selected: bool,
+    window: &mut Window,
+    cx: &mut Context<Settings>,
+) -> Button {
+    let ring = div()
+        .relative()
+        .size(px(34.))
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded_full()
+        .when(is_selected, |ring| {
+            ring.border_2().border_color(style::WHITE)
+        })
+        .child(div().size(px(26.)).rounded_full().bg(rgb(color.0)));
+    pressable(id, ring, window, cx)
+        .selected(is_selected)
+        .accessibility_label(label)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// つまみの値から色に戻しても、同じ色になる。違うと、触れていないのに変わったことになる。
+    #[test]
+    fn color_survives_the_three_knobs() {
+        for color in (0..=0xffffff).step_by(997).chain([0xffffff, 0x5b9dff]) {
+            let Hsla { h, s, l, .. } = rgb(color).into();
+            let [hue, saturation, lightness] = [h * 360., s * 100., l * 100.];
+            let back = to_rgb(hsla(hue / 360., saturation / 100., lightness / 100., 1.));
+            assert_eq!(back, Rgb(color), "{color:06x}");
+        }
+    }
+}

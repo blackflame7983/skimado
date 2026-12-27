@@ -1,0 +1,4 @@
+allow-unwrap-in-tests = true
+disallowed-methods = [
+    { path = "gpui::Window::activate_window", reason = "Alt キーを合成して SetForegroundWindow を呼び、作業中のウィンドウやゲームのフォーカスを奪う" },
+]

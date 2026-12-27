@@ -1,0 +1,806 @@
+//! 設定画面の状態と、枠。
+
+use std::{
+    path::{Path, PathBuf},
+    time::Instant,
+};
+
+use async_channel::Sender;
+use gpui::{
+    AnyElement, App, AppContext as _, Bounds, Context, Div, FocusHandle, InteractiveElement as _,
+    IntoElement, ParentElement as _, Pixels, Point, Render, ScrollHandle, SharedString,
+    StatefulInteractiveElement as _, Styled as _, Subscription, Task, Window, actions, div,
+    prelude::FluentBuilder as _, px,
+};
+use gpui_kit::{
+    base::Button,
+    component::{
+        scroll::ScrollableElement as _,
+        select::{SelectEvent, SelectState},
+    },
+};
+
+use super::{
+    Event,
+    about::Reference,
+    assistant::Client,
+    board::Boards,
+    button,
+    calendars::Calendars,
+    finger::{self, Motion},
+    fonts::Fonts,
+    general,
+    look::Picker,
+    parts::{self, Choices, Knob},
+    style::{self, TOUCHABLE},
+    themes::Themes,
+};
+use crate::{
+    config::{
+        self, Board, Change, Config, ConfigError, Editor, Key, KeyChord, Look, MonitorSelector,
+        Paint, Plugin,
+    },
+    platform::{
+        autostart,
+        key_recorder::{KeyRecorder, Pressed},
+        launch, monitors,
+        settings_window::WindowEvent,
+    },
+    surface::Topology,
+};
+
+actions!(settings, [Undo, Paste]);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Page {
+    General,
+    Look,
+    Board(Board),
+    /// 予定を出すカレンダー。
+    Events,
+    /// 追加機能。
+    Plugins,
+    /// このアプリについて。
+    About,
+}
+
+impl Page {
+    fn id(self) -> &'static str {
+        match self {
+            Self::General => "general",
+            Self::Look => "look",
+            Self::Board(Board::Dock) => "dock",
+            Self::Board(Board::Dashboard) => "dashboard",
+            Self::Events => "events",
+            Self::Plugins => "plugins",
+            Self::About => "about",
+        }
+    }
+}
+
+/// 書けなかった理由を出す所。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Field {
+    Autostart,
+    Monitor,
+    Edge,
+    Thickness,
+    SwipePages,
+    SwipeDashboard,
+    Wheel,
+    Animation,
+    Hotkey,
+    File,
+    /// テーマの札の下。
+    Theme,
+    /// 選んでいるテーマの行。
+    ChosenTheme,
+    /// 今の見た目を取っておく行。
+    ThemeName,
+    /// テーマを足す行。
+    ThemeFile,
+    Color(Paint),
+    Font,
+    Icons,
+    Material,
+    Radius,
+    Gap,
+    Smooth,
+    /// 並びの見本の下。
+    Board,
+    PageName,
+    Grid,
+    /// おすすめの並びの行。
+    Arrange,
+    /// ボタンの名前。
+    Label,
+    Icon,
+    /// ボタンを押したとき。
+    Action,
+    /// ボタンの開くものと、引数。
+    Target,
+    /// ボタンの送るキー。
+    Keys,
+    /// カレンダーを足すボタンの横。
+    Calendars,
+    /// 番号のカレンダーの板。
+    Calendar(usize),
+    Plugin(Plugin),
+    /// AI からの変更。
+    Assistant,
+    /// 「このアプリについて」から開くもの。
+    Reference(Reference),
+    Undo,
+}
+
+/// キーを待っている間の状態。
+struct Recording {
+    /// 押されたキーを書く所。
+    field: Field,
+    /// 送るキーとして、押された順。
+    typed: Vec<KeyChord>,
+    _recorder: KeyRecorder,
+}
+
+pub struct Settings {
+    events: Sender<Event>,
+    editor: Editor,
+    /// 最後に読めた設定。一度も読めていなければ、既定の値。
+    pub config: Config,
+    /// 設定ファイルの誤り。直るまで、これだけを出す。
+    error: Option<SharedString>,
+    pub problem: Option<(Field, SharedString)>,
+    page: Page,
+    pub autostart: bool,
+    /// 読めなければ `None`。
+    topology: Option<Topology>,
+    pub monitor: Choices<MonitorSelector>,
+    pub thickness: Knob,
+    pub radius: Knob,
+    pub gap: Knob,
+    pub themes: Themes,
+    pub fonts: Fonts,
+    /// 色の一覧を出している行。
+    pub painting: Option<Paint>,
+    pub picker: Picker,
+    pub boards: Boards,
+    pub calendars: Calendars,
+    /// 追加機能をオンにする前に、使えるかを確かめている間だけある。
+    pub enabling: Vec<(Plugin, Task<()>)>,
+    /// 説明を開いている追加機能。
+    pub explained: Option<Field>,
+    /// つなぐコマンドを、最後に写した AI。
+    pub copied: Option<Client>,
+    /// 今のページの、スクロールの位置。ページを変えると、作り直す。
+    scroll: ScrollHandle,
+    motion: Motion,
+    /// キーを待っている間だけある。
+    recording: Option<Recording>,
+    /// どの部品も選ばれていないときに、キーを受け取る。
+    focus: FocusHandle,
+    _subscriptions: [Subscription; 3],
+}
+
+impl Settings {
+    pub fn new(
+        path: PathBuf,
+        events: Sender<Event>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let mut editor = Editor::new(path);
+        let loaded = editor.load_or_create();
+        let monitor = cx.new(|cx| SelectState::new(Vec::new(), None, window, cx));
+        let focus = cx.focus_handle();
+        focus.focus(window, cx);
+        let mut settings = Self {
+            events,
+            editor,
+            config: Config::default(),
+            error: None,
+            problem: None,
+            page: Page::General,
+            autostart: autostart::is_enabled(),
+            topology: None,
+            thickness: Knob::new(
+                0..=0,
+                |settings, window, cx| {
+                    let thickness = settings.thickness.number(cx);
+                    settings.change(Field::Thickness, Change::Thickness(thickness), window, cx);
+                },
+                window,
+                cx,
+            ),
+            radius: Knob::new(
+                Look::RADIUS,
+                |settings, window, cx| {
+                    let radius = settings.radius.number(cx);
+                    settings.change(Field::Radius, Change::Radius(radius), window, cx);
+                },
+                window,
+                cx,
+            ),
+            gap: Knob::new(
+                Look::GAP,
+                |settings, window, cx| {
+                    let gap = settings.gap.number(cx);
+                    settings.change(Field::Gap, Change::Gap(gap), window, cx);
+                },
+                window,
+                cx,
+            ),
+            themes: Themes::new(window, cx),
+            fonts: Fonts::new(window, cx),
+            painting: None,
+            picker: Picker::new(
+                |settings| &mut settings.picker,
+                |settings, color, window, cx| {
+                    if let Some(paint) = settings.painting {
+                        let change = Change::Color(paint, Some(color));
+                        settings.change(Field::Color(paint), change, window, cx);
+                    }
+                },
+                window,
+                cx,
+            ),
+            boards: Boards::new(window, cx),
+            calendars: Calendars::default(),
+            enabling: Vec::new(),
+            explained: None,
+            copied: None,
+            scroll: ScrollHandle::new(),
+            motion: Motion::default(),
+            recording: None,
+            _subscriptions: [
+                cx.subscribe_in(&monitor, window, |settings, _, event, window, cx| {
+                    let SelectEvent::Confirm(selector) = event;
+                    if let Some(selector) = selector.clone() {
+                        settings.change(Field::Monitor, Change::Monitor(selector), window, cx);
+                    }
+                }),
+                cx.on_focus_lost(window, |settings, window, cx| {
+                    settings.focus.focus(window, cx);
+                }),
+                cx.observe_window_activation(window, |settings, window, cx| {
+                    if !window.is_window_active() {
+                        settings.finish_recording(window, cx);
+                    }
+                }),
+            ],
+            monitor,
+            focus,
+        };
+        settings.read_monitors();
+        settings.show(loaded, window, cx);
+        settings
+    }
+
+    pub fn receive(&mut self, event: Event, window: &mut Window, cx: &mut Context<Self>) {
+        match event {
+            Event::FileChanged => {
+                self.catch_up(window, cx);
+            }
+            Event::Pressed(pressed) => self.record(pressed, window, cx),
+            Event::Window(WindowEvent::MonitorsChanged) => {
+                self.read_monitors();
+                self.follow_config(window, cx);
+            }
+            // 画面を更新している間は、GPUI に渡せない。`mod.rs` が、外で渡す。
+            Event::Window(WindowEvent::Touch(_)) => {}
+        }
+    }
+
+    /// `position` にあるつまみの範囲。
+    pub fn knob_at(&self, position: Point<Pixels>, cx: &App) -> Option<Bounds<Pixels>> {
+        // 重ねて出した一覧の下にある。
+        if self.boards.chooser.is_some() {
+            return None;
+        }
+        // 出していないつまみの範囲も、最後に描いたときのまま残っている。
+        let knobs: Vec<_> = match self.page {
+            Page::General => vec![&self.thickness],
+            Page::Look => [&self.radius, &self.gap]
+                .into_iter()
+                .chain(self.picker.knobs())
+                .collect(),
+            Page::Board(_) => {
+                let picker = self.boards.tints.shown();
+                picker.into_iter().flat_map(Picker::knobs).collect()
+            }
+            Page::Events | Page::Plugins | Page::About => Vec::new(),
+        };
+        knobs
+            .into_iter()
+            .map(|knob| knob.area(cx))
+            .find(|area| area.contains(&position))
+    }
+
+    /// スクロールする所が、惰性が残っていても、止まって見えるか。
+    pub fn is_still(&self) -> bool {
+        self.motion.is_still(Instant::now())
+    }
+
+    /// 今描くコマでの、スクロールの位置を覚える。
+    fn follow_scroll(&mut self, cx: &App) {
+        let chooser = self.boards.chooser.as_ref();
+        let chooser = chooser.map(|chooser| chooser.scroll(cx));
+        let scrolls = [&self.scroll, &self.boards.tabs];
+        let offsets = scrolls
+            .into_iter()
+            .chain(&chooser)
+            .map(finger::shown_offset);
+        self.motion.follow(offsets.collect(), Instant::now());
+    }
+
+    /// 並べ替えている画面。ほかのページを見ていれば `None`。
+    pub fn board(&self) -> Option<Board> {
+        match self.page {
+            Page::Board(board) => Some(board),
+            Page::General | Page::Look | Page::Events | Page::Plugins | Page::About => None,
+        }
+    }
+
+    pub fn topology(&self) -> Option<&Topology> {
+        self.topology.as_ref()
+    }
+
+    fn read_monitors(&mut self) {
+        match monitors::topology() {
+            Ok(topology) => self.topology = Some(topology),
+            Err(error) => log::warn!("モニターを調べられません: {error}"),
+        }
+    }
+
+    /// ほかのアプリが設定ファイルを書き換えていれば、読み直す。誤りがあれば `false`。
+    fn catch_up(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if let Some(loaded) = self.editor.sync() {
+            self.show(loaded, window, cx);
+        }
+        self.error.is_none()
+    }
+
+    fn show(
+        &mut self,
+        loaded: Result<Config, ConfigError>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.stop_recording(cx);
+        self.boards.chooser = None;
+        self.themes.forget_removal();
+        self.problem = None;
+        self.error = match loaded {
+            Ok(config) => {
+                self.boards.follow(&self.config, &config);
+                self.config = config;
+                None
+            }
+            Err(error) => {
+                log::warn!("設定を読めません: {error}");
+                Some(error.to_string().into())
+            }
+        };
+        self.follow_config(window, cx);
+    }
+
+    /// 部品の値を、`config` に合わせる。
+    fn follow_config(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let config = &self.config;
+        let topology = self.topology.as_ref();
+        let choices = general::monitor_choices(topology, &config.monitor);
+        self.monitor.update(cx, |monitor, cx| {
+            monitor.set_items(choices, window, cx);
+            monitor.set_selected_value(&config.monitor, window, cx);
+        });
+        let thickness = general::thickness_range(config, topology);
+        self.thickness.set_range(thickness, window, cx);
+        self.thickness.set(config.dock.thickness as f32, window, cx);
+        self.radius.set(config.look.radius as f32, window, cx);
+        let gaps = *Look::GAP.start()..=config.max_gap();
+        self.gap.set_range(gaps, window, cx);
+        self.gap.set(config.look.gap as f32, window, cx);
+        self.follow_paint(window, cx);
+        self.follow_theme(window, cx);
+        self.follow_font(window, cx);
+        self.follow_calendars(window, cx);
+        if self.page == Page::Events {
+            self.check_unread_calendars(cx);
+        }
+        self.follow_choice(window, cx);
+    }
+
+    /// 設定ファイルを書き換える。書けなければ、`field` の行に理由を出し、画面を元に戻して `false`。
+    pub fn change(
+        &mut self,
+        field: Field,
+        change: Change,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if !self.catch_up(window, cx) {
+            return false;
+        }
+        self.boards.advice = None;
+        match self.editor.apply(&change) {
+            Ok(config) => {
+                self.show(Ok(config), window, cx);
+                true
+            }
+            Err(error) => {
+                self.follow_config(window, cx);
+                self.report(field, error.message().to_owned(), cx);
+                false
+            }
+        }
+    }
+
+    fn undo(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.commit(window, cx) || !self.catch_up(window, cx) || !self.editor.can_undo() {
+            return;
+        }
+        self.boards.advice = None;
+        match self.editor.undo() {
+            Ok(config) => self.show(Ok(config), window, cx),
+            Err(error) => self.report(Field::Undo, error.message().to_owned(), cx),
+        }
+    }
+
+    pub fn report(
+        &mut self,
+        field: Field,
+        problem: impl Into<SharedString>,
+        cx: &mut Context<Self>,
+    ) {
+        self.stop_recording(cx);
+        self.problem = Some((field, problem.into()));
+        cx.notify();
+    }
+
+    /// `field` の行に出す、書けなかった理由。
+    pub fn problem(&self, field: Field) -> Option<SharedString> {
+        let (at, problem) = self.problem.as_ref()?;
+        (*at == field).then(|| problem.clone())
+    }
+
+    pub fn set_autostart(&mut self, is_on: bool, cx: &mut Context<Self>) {
+        self.problem = None;
+        if let Err(error) = autostart::set(is_on) {
+            let problem = format!("自動起動を切り替えられません: {error}");
+            self.report(Field::Autostart, problem, cx);
+        }
+        self.autostart = autostart::is_enabled();
+        cx.notify();
+    }
+
+    pub fn is_recording(&self, field: Field) -> bool {
+        self.recording
+            .as_ref()
+            .is_some_and(|recording| recording.field == field)
+    }
+
+    /// ボタンが送るキーを待っている間に、押されたキー。待っていなければ `None`。
+    pub fn typed(&self) -> Option<&[KeyChord]> {
+        let recording = self.recording.as_ref();
+        let recording = recording.filter(|recording| recording.field == Field::Keys);
+        recording.map(|recording| recording.typed.as_slice())
+    }
+
+    /// 押すと、次に押されたキーを `field` に書くボタン。`label` は、待っていないときの文字。
+    pub fn record_button(
+        &self,
+        field: Field,
+        label: impl Into<SharedString>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Button {
+        let is_recording = self.is_recording(field);
+        let label = match is_recording {
+            true => "キーを押してください".into(),
+            false => label.into(),
+        };
+        let face =
+            parts::face("record", label).when(is_recording, |face| parts::chosen("record", face));
+        parts::pressable("record", face, window, cx)
+            .on_click(cx.listener(move |settings, _, _, cx| settings.start_recording(field, cx)))
+    }
+
+    /// ホットキーなら、次に押されたキーを書く。送るキーなら、待つのをやめたときに、まとめて書く。
+    fn start_recording(&mut self, field: Field, cx: &mut Context<Self>) {
+        let pressed = super::send(self.events.clone(), Event::Pressed);
+        match KeyRecorder::start(pressed) {
+            Ok(recorder) => {
+                self.problem = None;
+                self.recording = Some(Recording {
+                    field,
+                    typed: Vec::new(),
+                    _recorder: recorder,
+                });
+                cx.notify();
+            }
+            Err(error) => {
+                let problem = format!("キーを受け取れません: {error}");
+                self.report(field, problem, cx);
+            }
+        }
+    }
+
+    /// キーを待つのをやめて、押されたキーを捨てる。
+    pub fn stop_recording(&mut self, cx: &mut Context<Self>) {
+        if self.recording.take().is_some() {
+            cx.notify();
+        }
+    }
+
+    /// キーを待つのをやめて、送るキーを設定に書く。書けなければ、理由を出して `false`。
+    pub fn finish_recording(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let Some(recording) = self.recording.take() else {
+            return true;
+        };
+        cx.notify();
+        // 1つも押さなければ、前のキーのままにする。
+        recording.typed.is_empty() || self.set_keys(recording.typed, window, cx)
+    }
+
+    fn record(&mut self, pressed: Pressed, window: &mut Window, cx: &mut Context<Self>) {
+        // 押したままのキーは、決めたあとにも届く。
+        let Some(recording) = &mut self.recording else {
+            return;
+        };
+        let field = recording.field;
+        let chord = match pressed {
+            Pressed::Chord(chord) => chord,
+            // Esc も、送るキーにできる。
+            Pressed::Escape if field == Field::Keys => button::plain(Key::Esc),
+            Pressed::Escape => return self.stop_recording(cx),
+            Pressed::Unnamed => {
+                let problem = "このキーは使えません。A〜Z、0〜9、F1〜F24 などにしてください";
+                self.problem = Some((field, problem.into()));
+                return cx.notify();
+            }
+        };
+        if field == Field::Keys {
+            recording.typed.push(chord);
+            self.problem = None;
+            cx.notify();
+        } else {
+            self.set_hotkey(Some(chord), window, cx);
+        }
+    }
+
+    pub fn set_hotkey(
+        &mut self,
+        chord: Option<KeyChord>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.stop_recording(cx);
+        self.change(Field::Hotkey, Change::Hotkey(chord), window, cx);
+    }
+
+    /// 設定ファイルの場所。
+    pub fn path(&self) -> &Path {
+        self.editor.path()
+    }
+
+    /// 設定ファイルをエディターで開く。なければ、先に例を書き出す。
+    pub fn open_file(&mut self, cx: &mut Context<Self>) {
+        let path = self.path().to_owned();
+        let open = move || {
+            config::create_if_missing(&path)?;
+            launch::open_text(&path)?;
+            Ok(())
+        };
+        self.open(Field::File, "設定ファイルを開けません", open, cx);
+    }
+
+    /// ほかのアプリで何かを開く `open` を、画面を止めずに動かす。
+    ///
+    /// 開けなければ、`field` の行に、`failed` と理由を出す。
+    pub fn open(
+        &mut self,
+        field: Field,
+        failed: &'static str,
+        open: impl FnOnce() -> gpui::Result<()> + Send + 'static,
+        cx: &mut Context<Self>,
+    ) {
+        let opening = cx.background_spawn(async move { open() });
+        cx.spawn(async move |settings, cx| {
+            let opened = opening.await;
+            // 失敗するのは、画面を閉じたときだけ。
+            let _ = settings.update(cx, |settings, cx| match opened {
+                Ok(()) if settings.problem(field).is_some() => {
+                    settings.problem = None;
+                    cx.notify();
+                }
+                Ok(()) => {}
+                Err(error) => settings.report(field, format!("{failed}: {error:#}"), cx),
+            });
+        })
+        .detach();
+    }
+
+    /// 左の一覧と、選んだページ。
+    fn pages(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        let contents = match self.page {
+            Page::General => self.general(window, cx),
+            Page::Look => self.look(window, cx),
+            Page::Board(board) => div().child(self.board_page(board, window, cx)),
+            Page::Events => self.calendars_page(window, cx),
+            Page::Plugins => self.plugins_page(window, cx),
+            Page::About => self.about(window, cx),
+        };
+        let head = (self.page == Page::Look).then(|| self.look_head(window, cx));
+        // 低いウィンドウで残すと、下の設定が少ししか見えない。
+        let stays = window.viewport_size().height >= px(640.);
+        let (above, within) = match stays {
+            true => (head, None),
+            false => (None, head),
+        };
+        let contents = div()
+            .flex_none()
+            .min_h_full()
+            .px(style::MARGIN)
+            .pt(if above.is_some() { px(4.) } else { px(20.) })
+            .pb(px(20.))
+            .children(within.map(|head| head.mb(px(16.))))
+            .child(contents);
+        let area = div()
+            .id(self.page.id())
+            .size_full()
+            .flex()
+            .flex_col()
+            .overflow_y_scroll()
+            .restrict_scroll_to_axis()
+            .track_scroll(&self.scroll)
+            .child(contents);
+        let area = div()
+            .relative()
+            .flex_1()
+            .min_h_0()
+            .child(area)
+            .vertical_scrollbar(&self.scroll);
+        let above = above.map(|head| {
+            let head = head.flex_none().px(style::MARGIN).pt(px(20.)).pb(px(12.));
+            head.border_b_1().border_color(style::LINE)
+        });
+        let page = div()
+            .flex_1()
+            .min_w_0()
+            .h_full()
+            .flex()
+            .flex_col()
+            .children(above)
+            .child(area);
+        div().size_full().flex().child(self.side(cx)).child(page)
+    }
+
+    fn side(&self, cx: &Context<Self>) -> Div {
+        let item = |id| {
+            Button::new(id)
+                .flex_none()
+                .justify_start()
+                .h(TOUCHABLE)
+                .px(px(12.))
+                .rounded(style::RADIUS)
+                .text_color(style::MUTED)
+                .hover(|item| item.bg(style::SIDE_HOVER))
+                // 枠の太さだけ余白を詰めて、文字を動かさない。
+                .focus_visible(|item| {
+                    item.border_2()
+                        .border_color(style::ACCENT)
+                        .px(px(12.) - px(2.))
+                })
+        };
+        let page = |label, page| {
+            let is_shown = self.page == page;
+            item(label)
+                .child(label)
+                .selected(is_shown)
+                .when(is_shown, |item| {
+                    item.bg(style::CARD)
+                        .text_color(style::TEXT)
+                        .font_weight(gpui::FontWeight::SEMIBOLD)
+                })
+                .on_click(cx.listener(move |settings, _, window, cx| {
+                    if settings.commit(window, cx) {
+                        if settings.page != page {
+                            settings.scroll = ScrollHandle::new();
+                        }
+                        settings.page = page;
+                        match page {
+                            Page::Events => settings.check_unread_calendars(cx),
+                            Page::Look => {
+                                settings.read_themes(window, cx);
+                                settings.find_fonts(window, cx);
+                            }
+                            _ => {}
+                        }
+                        settings.follow_choice(window, cx);
+                    }
+                }))
+        };
+        let can_undo = self.editor.can_undo();
+        div()
+            .flex()
+            .flex_col()
+            .flex_none()
+            .w(style::SIDE_WIDTH)
+            .h_full()
+            .px(px(8.))
+            .py(px(8.))
+            .bg(style::SIDE)
+            .child(page("全般", Page::General))
+            .child(page("見た目", Page::Look))
+            .child(page("ドック", Page::Board(Board::Dock)))
+            .child(page("ダッシュボード", Page::Board(Board::Dashboard)))
+            .child(page("予定", Page::Events))
+            .child(page("追加機能", Page::Plugins))
+            .child(page("このアプリについて", Page::About))
+            .child(div().flex_1())
+            .children(self.problem(Field::Undo).map(parts::problem))
+            .child(
+                item("undo")
+                    // 画面の字体の矢印は、小さくて低い。
+                    .child(div().mr(px(4.)).font_family("Cambria").child("↶"))
+                    .child("元に戻す")
+                    .disabled(!can_undo)
+                    .when(!can_undo, |item| item.opacity(style::DISABLED))
+                    .on_click(cx.listener(|settings, _, window, cx| settings.undo(window, cx))),
+            )
+    }
+
+    /// 設定ファイルの誤りだけの画面。
+    fn error_screen(
+        &self,
+        error: SharedString,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let open = parts::face("open-broken", "設定ファイルを開く");
+        div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .items_center()
+            .justify_center()
+            .gap(px(16.))
+            .p(px(40.))
+            .child(
+                div()
+                    .max_w(px(640.))
+                    .text_size(px(15.))
+                    .text_center()
+                    .child(error),
+            )
+            .child(
+                parts::pressable("open-broken", open, window, cx)
+                    .on_click(cx.listener(|settings, _, _, cx| settings.open_file(cx))),
+            )
+            .children(self.problem(Field::File).map(parts::problem))
+    }
+}
+
+impl Render for Settings {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.follow_scroll(cx);
+        let contents: AnyElement = match self.error.clone() {
+            Some(error) => self.error_screen(error, window, cx).into_any_element(),
+            None => self.pages(window, cx).into_any_element(),
+        };
+        parts::screen()
+            .track_focus(&self.focus)
+            .on_action(cx.listener(|settings, _: &Undo, window, cx| settings.undo(window, cx)))
+            // 文字の欄にいるときは、欄が先に受け取る。
+            .on_action(cx.listener(|settings, _: &Paste, window, cx| {
+                if settings.page == Page::Events {
+                    settings.paste_calendar(None, window, cx);
+                }
+            }))
+            // キーを待つのをやめて、ほかの操作を始めた。
+            .capture_any_mouse_down(cx.listener(|settings, _, window, cx| {
+                settings.finish_recording(window, cx);
+            }))
+            .child(contents)
+            .children(self.chooser_layer())
+    }
+}

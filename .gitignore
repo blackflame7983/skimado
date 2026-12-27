@@ -1,0 +1,17 @@
+# Rust
+/target/
+*.rs.bk
+
+# Windows
+Thumbs.db
+Desktop.ini
+
+# エディター
+.vs/
+.idea/
+*.suo
+*.user
+
+# 秘密情報
+.env
+.env.*

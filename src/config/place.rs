@@ -1,0 +1,263 @@
+//! グリッドの中の場所。置けるかどうかと、空いている所を決める。
+
+use std::cmp::Reverse;
+
+use super::{Grid, Page};
+
+/// タイルが使うマス。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Place {
+    /// 左端の列。1 から数える。
+    pub column: u8,
+    /// 上端の行。1 から数える。
+    pub row: u8,
+    /// 使う列の数。1 以上。
+    pub width: u8,
+    /// 使う行の数。1 以上。
+    pub height: u8,
+}
+
+impl Place {
+    pub fn overlaps(self, other: Self) -> bool {
+        self.column < other.column + other.width
+            && other.column < self.column + self.width
+            && self.row < other.row + other.height
+            && other.row < self.row + self.height
+    }
+
+    pub fn is_within(self, grid: Grid) -> bool {
+        let fits = |start: u8, length: u8, side: u8| {
+            start > 0 && length > 0 && u16::from(start) + u16::from(length) - 1 <= side.into()
+        };
+        fits(self.column, self.width, grid.columns) && fits(self.row, self.height, grid.rows)
+    }
+}
+
+/// タイルを、ある場所に置いたときに起きること。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Landing {
+    Free,
+    /// この番号のタイルと、場所を入れ替える。大きさは同じ。
+    Swap(usize),
+    Blocked,
+}
+
+impl Page {
+    /// `tile` 番目のタイルを `place` に置くと、どうなるか。
+    pub fn landing(&self, tile: usize, place: Place) -> Landing {
+        let same = |other: &super::Tile| other.place == place;
+        match self.tiles.iter().position(same) {
+            Some(other) if other != tile => Landing::Swap(other),
+            _ if self.is_free(place, Some(tile)) => Landing::Free,
+            _ => Landing::Blocked,
+        }
+    }
+
+    /// `place` に置けるか。`except` 番目のタイルは、ないものとする。
+    pub fn is_free(&self, place: Place, except: Option<usize>) -> bool {
+        let others = self.tiles.iter().enumerate();
+        place.is_within(self.grid)
+            && others
+                .filter(|&(index, _)| Some(index) != except)
+                .all(|(_, tile)| !tile.place.overlaps(place))
+    }
+
+    /// `tile` 番目のタイルの左上を `corner` の列と行へ動かした場所。はみ出す分は、内側へ戻す。
+    pub fn moved(&self, tile: usize, corner: [i32; 2]) -> Place {
+        let place = self.tiles[tile].place;
+        let within = |start: i32, length: u8, side: u8| {
+            // タイルは、必ずグリッドに収まっている。
+            start.clamp(1, (side - length + 1).into()) as u8
+        };
+        Place {
+            column: within(corner[0], place.width, self.grid.columns),
+            row: within(corner[1], place.height, self.grid.rows),
+            ..place
+        }
+    }
+
+    /// `tile` 番目のタイルの大きさを、`size` の幅と高さに、できるだけ近づけた場所。
+    pub fn resized(&self, tile: usize, size: [i32; 2]) -> Place {
+        let place = self.tiles[tile].place;
+        let far = |width: u8, height: u8| {
+            let [x, y] = [size[0] - i32::from(width), size[1] - i32::from(height)];
+            x * x + y * y
+        };
+        sizes(self.grid.columns, self.grid.rows)
+            .map(|(width, height)| Place {
+                width,
+                height,
+                ..place
+            })
+            .filter(|&place| self.is_free(place, Some(tile)))
+            .min_by_key(|place| far(place.width, place.height))
+            .unwrap_or(place)
+    }
+
+    /// 幅 `width`、高さ `height` のタイルを置ける場所。入らなければ、縮めて試す。
+    ///
+    /// いちばん広く取れる大きさで、上の行から探す。
+    pub fn vacancy(&self, width: u8, height: u8) -> Option<Place> {
+        let Grid { columns, rows } = self.grid;
+        let mut sizes: Vec<_> = sizes(width.min(columns), height.min(rows)).collect();
+        sizes.sort_by_key(|&(w, h)| {
+            let [w, h, width, height] = [w, h, width, height].map(i32::from);
+            // 同じ広さなら、元の形に近いものを選ぶ。
+            (Reverse(w * h), (w * height - h * width).abs())
+        });
+        sizes.into_iter().find_map(|(width, height)| {
+            let corners = (1..=rows).flat_map(|row| (1..=columns).map(move |column| (column, row)));
+            corners
+                .map(|(column, row)| Place {
+                    column,
+                    row,
+                    width,
+                    height,
+                })
+                .find(|&place| self.is_free(place, None))
+        })
+    }
+}
+
+/// 幅が `width` まで、高さが `height` までの、すべての大きさ。
+fn sizes(width: u8, height: u8) -> impl Iterator<Item = (u8, u8)> {
+    (1..=width).flat_map(move |width| (1..=height).map(move |height| (width, height)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::config::{Tile, Widget};
+
+    fn at([column, row, width, height]: [u8; 4]) -> Place {
+        Place {
+            column,
+            row,
+            width,
+            height,
+        }
+    }
+
+    fn page(columns: u8, rows: u8, tiles: &[[u8; 4]]) -> Page {
+        let tile = |&place| Tile::new(at(place), Widget::Media { artwork: true });
+        Page {
+            id: String::new(),
+            grid: Grid { columns, rows },
+            tiles: tiles.iter().map(tile).collect(),
+        }
+    }
+
+    /// 例のドックと同じ並び。6 列目と 7 列目だけが空いている。
+    fn dock() -> Page {
+        let tiles = [
+            [1, 1, 1, 2],
+            [2, 1, 1, 2],
+            [3, 1, 1, 2],
+            [4, 1, 1, 1],
+            [4, 2, 1, 1],
+            [5, 1, 1, 2],
+            [8, 1, 5, 2],
+        ];
+        page(12, 2, &tiles)
+    }
+
+    #[test]
+    fn tile_lands_only_where_nothing_else_is() {
+        let page = dock();
+        for (tile, place, expected) in [
+            (0, [6, 1, 1, 2], Landing::Free),
+            (0, [1, 1, 1, 2], Landing::Free),
+            (3, [7, 2, 1, 1], Landing::Free),
+            // 自分がいた所には、重なってよい。
+            (6, [7, 1, 5, 2], Landing::Free),
+            (6, [6, 1, 5, 2], Landing::Free),
+            (6, [5, 1, 5, 2], Landing::Blocked),
+            (6, [9, 1, 5, 2], Landing::Blocked),
+            (0, [6, 2, 1, 2], Landing::Blocked),
+            (0, [0, 1, 1, 2], Landing::Blocked),
+            // 同じ大きさのタイルに、ぴったり重なる。
+            (0, [3, 1, 1, 2], Landing::Swap(2)),
+            (3, [4, 2, 1, 1], Landing::Swap(4)),
+            // 重なるが、大きさが違う。
+            (3, [3, 1, 1, 1], Landing::Blocked),
+            (0, [4, 1, 1, 2], Landing::Blocked),
+        ] {
+            assert_eq!(page.landing(tile, at(place)), expected, "{tile} {place:?}");
+        }
+    }
+
+    #[test]
+    fn moved_tile_stays_inside_the_grid() {
+        let page = dock();
+        for (tile, corner, expected) in [
+            (0, [6, 1], [6, 1, 1, 2]),
+            (0, [-3, -9], [1, 1, 1, 2]),
+            (0, [40, 9], [12, 1, 1, 2]),
+            (6, [12, 2], [8, 1, 5, 2]),
+            (3, [12, 2], [12, 2, 1, 1]),
+        ] {
+            assert_eq!(page.moved(tile, corner), at(expected), "{tile} {corner:?}");
+        }
+    }
+
+    #[test]
+    fn resized_tile_neither_leaves_the_grid_nor_covers_another() {
+        let page = dock();
+        for (tile, size, expected) in [
+            (5, [3, 2], [5, 1, 3, 2]),
+            // 8 列目には、ほかのタイルがある。
+            (5, [9, 2], [5, 1, 3, 2]),
+            (5, [2, 1], [5, 1, 2, 1]),
+            (5, [0, -4], [5, 1, 1, 1]),
+            (3, [4, 4], [4, 1, 1, 1]),
+            (6, [9, 9], [8, 1, 5, 2]),
+            (6, [2, 1], [8, 1, 2, 1]),
+        ] {
+            assert_eq!(page.resized(tile, size), at(expected), "{tile} {size:?}");
+        }
+        // 右下だけがふさがっていれば、近いほうへ縮める。
+        let corner = super::tests::page(6, 6, &[[1, 1, 1, 1], [4, 3, 1, 1]]);
+        assert_eq!(corner.resized(0, [5, 3]), at([1, 1, 5, 2]));
+        assert_eq!(corner.resized(0, [4, 6]), at([1, 1, 3, 6]));
+    }
+
+    #[test]
+    fn vacancy_is_the_first_place_of_the_largest_size_that_fits() {
+        let empty = page(12, 6, &[]);
+        assert_eq!(empty.vacancy(4, 3), Some(at([1, 1, 4, 3])));
+        let dock = dock();
+        for (size, expected) in [
+            ((1, 1), Some([6, 1, 1, 1])),
+            ((2, 2), Some([6, 1, 2, 2])),
+            ((4, 4), Some([6, 1, 2, 2])),
+            ((4, 1), Some([6, 1, 2, 1])),
+            ((1, 2), Some([6, 1, 1, 2])),
+        ] {
+            let found = dock.vacancy(size.0, size.1);
+            assert_eq!(found, expected.map(at), "{size:?}");
+        }
+        assert_eq!(page(2, 1, &[[1, 1, 2, 1]]).vacancy(1, 1), None);
+        // 広さが同じなら、元の形に近いほう。
+        let hooked = page(4, 4, &[[2, 2, 3, 3]]);
+        assert_eq!(hooked.vacancy(4, 2), Some(at([1, 1, 4, 1])));
+        assert_eq!(hooked.vacancy(2, 4), Some(at([1, 1, 1, 4])));
+    }
+
+    #[test]
+    fn every_vacancy_can_be_used() {
+        let mut page = page(24, 24, &[[3, 2, 9, 4], [14, 1, 2, 20], [1, 9, 11, 3]]);
+        let mut count = 0;
+        while let Some(place) = page.vacancy(5, 3) {
+            assert!(page.is_free(place, None), "{place:?}");
+            page.tiles
+                .push(Tile::new(place, Widget::Media { artwork: true }));
+            count += 1;
+        }
+        let used: u32 = page
+            .tiles
+            .iter()
+            .map(|tile| u32::from(tile.place.width) * u32::from(tile.place.height))
+            .sum();
+        assert_eq!(used, 24 * 24, "{count} 枚で、すき間なく埋まる");
+    }
+}

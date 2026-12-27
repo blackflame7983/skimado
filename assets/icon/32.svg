@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32">
+<defs>
+<mask id="cat" maskUnits="userSpaceOnUse" x="0" y="0" width="32" height="32">
+<rect width="32" height="32" fill="#fff"/>
+<path d="M12 23V19.5C12 16.7 12.5 14 13.5 11.6Q14.1 10.4 15 11.5L18.3 15.5Q20 15.1 21.7 15.5L25 11.5Q25.9 10.4 26.5 11.6C27.5 14 28 16.7 28 19.5V23Z" fill="#000"/>
+</mask>
+</defs>
+<path d="M6 2H26A4 4 0 0 1 30 6V20.5A1.5 1.5 0 0 1 28.5 22H3.5A1.5 1.5 0 0 1 2 20.5V6A4 4 0 0 1 6 2Z" fill="#7e8791" mask="url(#cat)"/>
+<rect x="2" y="26" width="28" height="4" rx="2" fill="#7e8791"/>
+<path d="M15 18H19C19 19.44 18.2 20 17 20C15.8 20 15 19.44 15 18Z" fill="#c98415"/>
+<path d="M21 18H25C25 19.44 24.2 20 23 20C21.8 20 21 19.44 21 18Z" fill="#c98415"/>
+</svg>

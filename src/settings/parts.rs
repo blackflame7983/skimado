@@ -1,0 +1,572 @@
+//! 設定画面の部品。動きとキーボードの操作は `gpui-kit` に任せ、見た目をここで決める。
+
+use std::ops::RangeInclusive;
+
+use gpui::{
+    App, AppContext as _, Bounds, Context, Div, ElementId, Entity, FocusHandle, Focusable as _,
+    FontWeight, InteractiveElement as _, IntoElement, ParentElement as _, Pixels, Rgba,
+    SharedString, Styled as _, Subscription, Window, div, point, prelude::FluentBuilder as _, px,
+    relative, size,
+};
+use gpui_kit::{
+    base::{
+        Button, Slider, SliderIndicator, SliderThumb, SliderTrack, Switch, SwitchThumb,
+        SwitchTrack, spring,
+    },
+    component::{
+        ActiveTheme as _, ThemeStyled as _,
+        input::{Input, InputState},
+        select::{Select, SelectDelegate, SelectItem, SelectState},
+        slider::{SliderEvent, SliderState},
+    },
+};
+
+use super::{
+    style::{self, TOUCHABLE},
+    view::Settings,
+};
+use crate::ui::tile::glyph;
+
+/// ごみ箱の絵。
+pub const TRASH: char = '\u{E74D}';
+
+/// 高さ 34 px の部品を、`TOUCHABLE` まで広げる分。中に、一回り小さいものを入れるときの縁も、同じにする。
+const REACH: Pixels = px(3.);
+
+/// `panel` の行の高さ。
+pub const PANEL_ROW: Pixels = px(44.);
+
+/// 画面全体。中の文字の決まりも、ここで決める。
+pub fn screen() -> Div {
+    div()
+        .size_full()
+        .bg(style::BACKGROUND)
+        .text_color(style::TEXT)
+        .font_family(style::FONT)
+        .text_size(style::TEXT_SIZE)
+        .line_height(relative(1.35))
+}
+
+/// ページの見出し。
+pub fn title(text: &'static str) -> Div {
+    div()
+        .mb(px(12.))
+        .text_size(style::TITLE)
+        .font_weight(FontWeight::SEMIBOLD)
+        .child(text)
+}
+
+/// 板の上の見出し。
+pub fn heading(text: &'static str) -> Div {
+    small(text)
+        .mt(px(20.))
+        .mb(px(6.))
+        .font_weight(FontWeight::SEMIBOLD)
+}
+
+/// 控えめな説明。
+pub fn small(text: impl Into<SharedString>) -> Div {
+    div()
+        .text_size(style::SMALL)
+        .text_color(style::MUTED)
+        .child(text.into())
+}
+
+/// 書けなかった理由。
+pub fn problem(text: SharedString) -> Div {
+    small(text).text_color(style::PROBLEM)
+}
+
+/// 角を丸めた板に、行を並べる。
+pub fn card(rows: impl IntoIterator<Item = Div>) -> Div {
+    let rows = rows
+        .into_iter()
+        .enumerate()
+        .map(|(index, row)| row.when(index > 0, |row| row.border_t_1().border_color(style::LINE)));
+    div()
+        .rounded(style::CARD_RADIUS)
+        .bg(style::CARD)
+        .children(rows)
+}
+
+/// 見出しの付いた、低い行の板。
+pub fn panel(heading: &'static str, rows: impl IntoIterator<Item = Div>) -> Div {
+    let rows = rows.into_iter().map(|row| row.min_h(PANEL_ROW).py(px(2.)));
+    div()
+        .rounded(style::CARD_RADIUS)
+        .bg(style::CARD)
+        .py(px(2.))
+        .child(
+            small(heading)
+                .mt(px(8.))
+                .mx(style::INSET)
+                .mb(px(4.))
+                .font_weight(FontWeight::SEMIBOLD),
+        )
+        .child(card(rows))
+}
+
+/// 左に名前、右に操作を置いた行。`note` は、名前の下の、2行までに収める説明。
+pub fn row(
+    label: impl Into<SharedString>,
+    note: Option<SharedString>,
+    reason: Option<SharedString>,
+    control: impl IntoElement,
+) -> Div {
+    div()
+        .flex()
+        .items_center()
+        .gap(px(12.))
+        .min_h(px(52.))
+        .px(style::INSET)
+        .py(px(4.))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .child(label.into())
+                .children(note.map(|note| {
+                    let note = small(note).mt(px(2.)).overflow_hidden();
+                    note.text_ellipsis().line_clamp(2)
+                }))
+                .children(reason.map(|reason| problem(reason).mt(px(2.)))),
+        )
+        .child(control)
+}
+
+/// 使えない行を、薄くする。
+pub fn dim(row: Div, is_disabled: bool) -> Div {
+    row.when(is_disabled, |row| row.opacity(style::DISABLED))
+}
+
+/// `id` の部品のフォーカスと、それをキーボードで選んでいるか。
+pub fn focus(
+    id: ElementId,
+    window: &mut Window,
+    cx: &mut Context<Settings>,
+) -> (FocusHandle, bool) {
+    let handle = window.use_keyed_state((id, "focus"), cx, |_, cx| cx.focus_handle());
+    let handle = handle.read(cx).clone();
+    let is_marked = is_marked(&handle, window);
+    (handle, is_marked)
+}
+
+/// マウスや指で選んだものは、囲まない。
+fn is_marked(handle: &FocusHandle, window: &Window) -> bool {
+    handle.is_focused(window) && window.last_input_was_keyboard()
+}
+
+/// `face` の見た目のボタン。押せる所は、上下に `TOUCHABLE` まで広げる。
+pub fn pressable(
+    id: impl Into<SharedString>,
+    face: Div,
+    window: &mut Window,
+    cx: &mut Context<Settings>,
+) -> Button {
+    let id = id.into();
+    let (handle, is_marked) = focus(id.clone().into(), window, cx);
+    Button::new(id.clone())
+        .group(id)
+        .track_focus(&handle)
+        .flex_none()
+        .h(TOUCHABLE)
+        .child(face.when(is_marked, |face| face.focus_ring_style(window, cx)))
+}
+
+/// `id` の `pressable` に渡す、文字のボタンの見た目。
+pub fn face(id: impl Into<SharedString>, text: impl Into<SharedString>) -> Div {
+    div()
+        .relative()
+        .h(px(34.))
+        .px(px(12.))
+        .flex()
+        .items_center()
+        .rounded(style::RADIUS)
+        .bg(style::FIELD)
+        .group_hover(id.into(), |face| face.bg(style::FIELD_HOVER))
+        .child(text.into())
+}
+
+/// 選ばれているものの見た目。`id` は、`face` を渡す `pressable` と同じもの。
+pub fn chosen(id: impl Into<SharedString>, face: Div) -> Div {
+    face.bg(style::ACCENT)
+        .group_hover(id.into(), |face| face.bg(style::ACCENT_HOVER))
+        .text_color(style::ON_ACCENT)
+        .font_weight(FontWeight::SEMIBOLD)
+}
+
+/// 消すボタンの見た目。`id` は、`face` を渡す `pressable` と同じもの。
+pub fn danger(id: impl Into<SharedString>, text: &'static str) -> Div {
+    let id = id.into();
+    face(id.clone(), "")
+        .gap(px(6.))
+        .bg(style::DANGER)
+        .group_hover(id, |face| face.bg(style::DANGER_HOVER))
+        .text_color(style::ON_DANGER)
+        .child(glyph(TRASH, px(14.)))
+        .child(text)
+}
+
+/// `TOUCHABLE` の高さの部品の下に敷く、`face` と同じ高さの地。
+pub fn base() -> Div {
+    div()
+        .absolute()
+        .left_0()
+        .right_0()
+        .top(px(3.))
+        .bottom(px(3.))
+        .rounded(style::RADIUS)
+        .bg(style::FIELD)
+}
+
+/// 1行の文字を書く欄。幅は、呼ぶ側で決める。`label` は、画面を読み上げるときの名前。
+pub fn text_field(
+    input: &Entity<InputState>,
+    label: &'static str,
+    window: &Window,
+    cx: &App,
+) -> Div {
+    let is_focused = input.focus_handle(cx).is_focused(window);
+    div()
+        .relative()
+        .flex()
+        .flex_none()
+        .items_center()
+        .h(TOUCHABLE)
+        .child(base().when(is_focused, |base| base.focus_ring_style(window, cx)))
+        .child(
+            Input::new(input)
+                .appearance(false)
+                .aria_label(label)
+                .h(TOUCHABLE)
+                .text_size(style::TEXT_SIZE),
+        )
+}
+
+/// `select` の選択肢。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Choice<T> {
+    pub label: String,
+    pub value: T,
+}
+
+pub type Choices<T> = Entity<SelectState<Vec<Choice<T>>>>;
+
+impl<T: Clone + PartialEq> SelectItem for Choice<T> {
+    type Value = T;
+
+    fn title(&self) -> SharedString {
+        self.label.clone().into()
+    }
+
+    /// 行の余白と合わせて、指で押せる高さにする。
+    fn render(&self, _: &mut Window, _: &mut App) -> impl IntoElement {
+        div()
+            .h(TOUCHABLE - px(8.))
+            .flex()
+            .items_center()
+            .text_size(style::TEXT_SIZE)
+            .child(self.title())
+    }
+
+    fn value(&self) -> &T {
+        &self.value
+    }
+}
+
+/// 押すと選択肢を出す欄。幅は、呼ぶ側で決める。`label` は、画面を読み上げるときの名前。
+pub fn select<D: SelectDelegate + 'static>(
+    choices: &Entity<SelectState<D>>,
+    label: &'static str,
+    window: &Window,
+    cx: &App,
+) -> Div {
+    let is_marked = is_marked(&choices.focus_handle(cx), window);
+    div()
+        .relative()
+        .flex_none()
+        .child(base().when(is_marked, |base| base.focus_ring_style(window, cx)))
+        .child(
+            Select::new(choices)
+                .appearance(false)
+                .accessibility_label(label)
+                .h(TOUCHABLE)
+                .text_size(style::TEXT_SIZE),
+        )
+}
+
+/// `options` から1つを選ぶ、横に並べたボタン。
+pub fn segments<T: Copy + PartialEq + 'static>(
+    options: &[(&'static str, T)],
+    selected: T,
+    is_disabled: bool,
+    choose: impl Fn(&mut Settings, T, &mut Window, &mut Context<Settings>) + Copy + 'static,
+    window: &mut Window,
+    cx: &mut Context<Settings>,
+) -> Div {
+    let buttons: Vec<_> = options
+        .iter()
+        .map(|&(label, value)| {
+            let is_selected = value == selected;
+            let face = div()
+                .relative()
+                .h(px(28.))
+                .px(px(12.))
+                .flex()
+                .items_center()
+                .rounded(px(4.))
+                .text_color(style::MUTED)
+                .child(label)
+                .when(is_selected, |face| chosen(label, face));
+            pressable(label, face, window, cx)
+                .selected(is_selected)
+                .disabled(is_disabled)
+                .on_click(cx.listener(move |settings, _, window, cx| {
+                    choose(settings, value, window, cx);
+                }))
+        })
+        .collect();
+    div()
+        .relative()
+        .flex()
+        .flex_none()
+        .gap(px(2.))
+        .px(REACH)
+        .child(base())
+        .children(buttons)
+}
+
+/// `−` と `＋` で1ずつ変える数。`values` は、それぞれを押したときに `choose` に渡す値。
+///
+/// 値がない方は、押せない。
+pub fn stepper<T: Clone + 'static>(
+    label: &'static str,
+    value: u8,
+    values: [Option<T>; 2],
+    choose: fn(&mut Settings, T, &mut Window, &mut Context<Settings>),
+    window: &mut Window,
+    cx: &mut Context<Settings>,
+) -> Div {
+    let mut button = |sign: &'static str, value: Option<T>| {
+        let id = format!("{label}{sign}");
+        let is_disabled = value.is_none();
+        let face = face(id.clone(), sign)
+            .w(px(34.))
+            .px_0()
+            .justify_center()
+            .when(is_disabled, |face| face.opacity(style::DISABLED));
+        pressable(id, face, window, cx)
+            .px(REACH)
+            .accessibility_label(format!("{label} {sign}"))
+            .disabled(is_disabled)
+            .on_click(cx.listener(move |settings, _, window, cx| {
+                if let Some(value) = value.clone() {
+                    choose(settings, value, window, cx);
+                }
+            }))
+    };
+    let [less, more] = values;
+    let (less, more) = (button("−", less), button("＋", more));
+    div()
+        .flex()
+        .flex_none()
+        .items_center()
+        // ボタンの見た目の端を、ほかの行の端にそろえる。
+        .mr(-REACH)
+        .child(less)
+        .child(div().w(px(24.)).text_center().child(value.to_string()))
+        .child(more)
+}
+
+/// `label` は、画面を読み上げるときの名前。
+pub fn switch(
+    label: impl Into<SharedString>,
+    is_on: bool,
+    change: impl Fn(&mut Settings, bool, &mut Window, &mut Context<Settings>) + 'static,
+    window: &mut Window,
+    cx: &mut Context<Settings>,
+) -> Switch {
+    let label = label.into();
+    let id = ElementId::from(label.clone());
+    let (handle, is_marked) = focus(id.clone(), window, cx);
+    let motion = cx.theme().motion_tokens().spring_move;
+    let left = if is_on { px(21.) } else { px(3.) };
+    let left = spring((id.clone(), "thumb"), left, motion, window, cx);
+    let (track, thumb) = match is_on {
+        true => (style::ACCENT, style::WHITE),
+        false => (style::FAINT, style::OFF_THUMB),
+    };
+    let change = cx.listener(move |settings, &is_on, window, cx| {
+        change(settings, is_on, window, cx);
+    });
+    Switch::new(id)
+        .checked(is_on)
+        .accessibility_label(label)
+        .track_focus(&handle)
+        .on_change(move |is_on, _, window, cx| change(&is_on, window, cx))
+        .flex()
+        .flex_none()
+        .items_center()
+        .h(TOUCHABLE)
+        .child(
+            SwitchTrack::new("track")
+                .checked(is_on)
+                .relative()
+                .w(px(40.))
+                .h(px(22.))
+                .rounded_full()
+                .bg(track)
+                .when(is_marked, |track| track.focus_ring_style(window, cx))
+                .child(
+                    SwitchThumb::new(is_on)
+                        .absolute()
+                        .top(px(3.))
+                        .left(left)
+                        .size(px(16.))
+                        .rounded_full()
+                        .bg(thumb),
+                ),
+        )
+}
+
+/// 引きずって値を変えるつまみ。動かしている間の値は、ここだけが持つ。
+pub struct Knob {
+    state: Entity<SliderState>,
+    focus: FocusHandle,
+    _moved: Subscription,
+}
+
+impl Knob {
+    const WIDTH: f32 = 150.;
+    const THUMB: f32 = 16.;
+
+    /// `release` は、指かマウスが離れたときと、キーで動かしたときに呼ぶ。
+    pub fn new(
+        range: RangeInclusive<u32>,
+        release: impl Fn(&mut Settings, &mut Window, &mut Context<Settings>) + 'static,
+        window: &mut Window,
+        cx: &mut Context<Settings>,
+    ) -> Self {
+        let state = cx.new(|_| {
+            let (min, max) = range.into_inner();
+            SliderState::new().min(min as f32).max(max as f32).step(1.)
+        });
+        let moved =
+            cx.subscribe_in(
+                &state,
+                window,
+                move |settings, _, event, window, cx| match event {
+                    SliderEvent::Change(_) => cx.notify(),
+                    SliderEvent::Release(_) => release(settings, window, cx),
+                },
+            );
+        Self {
+            state,
+            focus: cx.focus_handle().tab_stop(true),
+            _moved: moved,
+        }
+    }
+
+    pub fn value(&self, cx: &Context<Settings>) -> f32 {
+        self.state.read(cx).value().end()
+    }
+
+    /// 整数に丸めた値。
+    pub fn number(&self, cx: &Context<Settings>) -> u32 {
+        self.value(cx).round() as u32
+    }
+
+    pub fn set(&self, value: f32, window: &mut Window, cx: &mut Context<Settings>) {
+        self.state
+            .update(cx, |state, cx| state.set_value(value, window, cx));
+    }
+
+    pub fn set_range(
+        &self,
+        range: RangeInclusive<u32>,
+        window: &mut Window,
+        cx: &mut Context<Settings>,
+    ) {
+        self.state.update(cx, |state, cx| {
+            state.set_min(*range.start() as f32, window, cx);
+            state.set_max(*range.end() as f32, window, cx);
+        });
+    }
+
+    /// 指で触れられる範囲。最後に描いたときのもの。
+    pub fn area(&self, cx: &App) -> Bounds<Pixels> {
+        let track = self.state.read(cx).bounds();
+        let thumb = px(Self::THUMB);
+        let outset = size(thumb / 2., (TOUCHABLE - thumb) / 2.);
+        Bounds::from_corners(
+            track.origin - point(outset.width, outset.height),
+            track.bottom_right() + point(outset.width, outset.height),
+        )
+    }
+
+    /// つまみと、今の値。
+    pub fn draw(
+        &self,
+        label: &'static str,
+        window: &mut Window,
+        cx: &mut Context<Settings>,
+    ) -> Div {
+        let is_marked = is_marked(&self.focus, window);
+        // つまみの中心が動く長さ。端でも、つまみが棒からはみ出さない。
+        let travel = Self::WIDTH - Self::THUMB;
+        let center = self.state.read(cx).percentage().end * travel;
+        let bar = |color: Rgba| {
+            div()
+                .absolute()
+                .left_0()
+                .h(px(8.))
+                .rounded_full()
+                .border_1()
+                .border_color(style::BAR_EDGE)
+                .bg(color)
+        };
+        let thumb = SliderThumb::new(&self.state)
+            .absolute()
+            .left(px(center - Self::THUMB / 2.))
+            .size(px(Self::THUMB))
+            .rounded_full()
+            .bg(style::ACCENT)
+            .when(is_marked, |thumb| thumb.focus_ring_style(window, cx));
+        let slider = Slider::new(&self.state)
+            .track_focus(&self.focus)
+            .accessibility_label(label)
+            .flex_none()
+            .w(px(Self::WIDTH))
+            .h(TOUCHABLE)
+            .child(
+                SliderTrack::new(&self.state)
+                    .relative()
+                    .size_full()
+                    .flex()
+                    .items_center()
+                    .px(px(Self::THUMB / 2.))
+                    .child(bar(style::BAR).right_0())
+                    .child(bar(style::ACCENT).w(px(center + Self::THUMB / 2.)))
+                    .child(
+                        SliderIndicator::new(&self.state)
+                            .relative()
+                            .w_full()
+                            .h(px(Self::THUMB))
+                            .child(thumb),
+                    ),
+            );
+        div()
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(px(12.))
+            .child(slider)
+            .child(
+                div()
+                    .w(px(44.))
+                    .text_right()
+                    .text_color(style::MUTED)
+                    .child(self.number(cx).to_string()),
+            )
+    }
+}

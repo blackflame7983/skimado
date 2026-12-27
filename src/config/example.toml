@@ -1,0 +1,256 @@
+# Skimado の設定です。
+# 書き換えて保存すると、すぐに反映します。誤りがあれば、直すまで前の画面のまま、ドックに行番号を出します。
+
+version = 1
+
+[monitor]
+select = "auto"                     # タッチ対応のサブモニター。なければ、小さいサブモニター。名前で選ぶなら { name = "モニターの名前" }
+
+[dock]
+edge = "bottom"                     # bottom / top / left / right
+thickness = 240                     # 画面の端からの厚さ。小さすぎるとエラーになります
+grid = { columns = 12, rows = 2 }   # 列と行の数。どちらも 24 まで
+
+# ダッシュボードを、どのアプリを使っているときでも開閉できるキーです。使うなら、次の2行の # を消します。
+# [hotkeys]
+# dashboard = "Ctrl+Alt+D"
+
+# 指で払うか、マウスで引っぱる操作です。使わないものは false にします。
+# ドックを左右の辺に付けると、ページは上下に、ダッシュボードは左右に払います。
+[swipe]
+pages = true                        # 左右に払って、ページを変える
+dashboard = true                    # ドックから上へ払って、ダッシュボードを開く。下へ払うと閉じる
+wheel = true                        # マウスのホイールを回して、ページを変える
+
+# 見た目です。どの項目も省けます。
+[look]
+# 暗いもの: gray / black / navy / forest / sunset / coffee
+# 明るいもの: white / mist / paper / wisteria / sakura
+# 影で浮かせるもの: clay（明）/ slate（暗）　壁紙が透けるもの: dawn（朝）/ night（夜）
+colors = "gray"
+# background = "#17181A"            # ドックの色。省くと、colors の色。下の3つも同じ
+# tile = "#26282C"                  # タイルの色。棒の地や控えめな文字も、これに合わせて変わる
+# text = "#F2F2F2"                  # 文字の色。tile だけを書けば、読める色になる
+# accent = "#5B9DFF"                # 強調の色。棒、今日の丸、押した色
+# material = "flat"                 # 質感。flat（1色）/ soft（影で浮かせる）/ glass（壁紙が透ける）。省くと、colors に合うもの
+# font = "BIZ UDPゴシック"          # フォント。省くと、Yu Gothic UI
+icons = "plain"                     # ボタンのアイコン。plain（そのまま）/ plate（同じ形の台に載せる）
+radius = 8                          # 角の丸み。0 から 24 まで。省くと、colors に合う丸み
+gap = 12                            # タイルとタイルの間。4 から 24 まで
+smooth = true                       # CPU などの棒を、なめらかに伸び縮みさせる。false なら、1秒ごとに変わる
+
+# 追加機能です。必要な人だけが使うもので、オフのものは起動しません。
+[plugins]
+amazon_music = false                # Amazon Music が Windows に渡さない曲名、歌手、ジャケットを、通知から補う
+claude_code = false                 # この PC で動いている Claude Code の状態を、"agents" に出す
+codex = false                       # Codex の状態を "agents" に、使用量を "usage" に出す
+orca = false                        # Orca の中のエージェントの状態を "agents" に、各製品の使用量を "usage" に出す
+t3_code = false                     # T3 Code の会話の状態を "agents" に、各製品の使用量を "usage" に出す
+assistant = false                   # つないだ Claude Code や Codex が、タイルの並びとテーマを変えられるようにする
+
+# ページは [[pages]] ごとに1つです。最初のページを起動時に表示します。
+[[pages]]
+id = "main"                         # ページを切り替えるボタンが使う名前
+
+# タイルは [[pages.tiles]] ごとに1つです。すぐ上の [[pages]] に置かれます。
+# widget には、次の10個を書けます。どれも、ドックとダッシュボードの両方に、何枚でも置けます。
+#   "button"    押すと動くボタン
+#   "media"     再生中の曲と、その操作
+#   "volume"    全体の音量と、音を出しているアプリごとの音量
+#   "clock"     時刻と日付
+#   "timer"     タイマー。どのタイルにも、同じ1本が映ります
+#   "calendar"  今月のカレンダー。日本の祝日も出します
+#   "events"    この先の予定。設定画面の「予定」でカレンダーを足すと出ます
+#   "system"    CPU、GPU、メモリなどの使用量
+#   "agents"    AI エージェントの状態。[plugins] で、使う製品をオンにすると出ます
+#   "usage"     AI の製品の使用量。[plugins] の codex、orca、t3_code のどれかをオンにすると出ます
+# "button" のほかは、中身が span に合わせて変わります。label、icon、action は書けません。
+# 代わりに、次の項目を書けます。省くと、ここに書いた値になります。
+#   "media"     artwork = true      ジャケットを出す
+#   "clock"     date = true         日付を出す
+#               seconds = false     秒を出す
+#   "timer"     minutes = [3, 5, 10, 25]    押して始める分数。入らない分は、後ろから省きます
+#   "calendar"  holidays = true     祝日の色と名前を出す
+#               events = true       予定のある日に、カレンダーの色の点を出す
+#   "events"    location = true     場所を出す
+#   "agents"    replies = true      最後の返答の書き出しを出す
+#   "usage"     show = ["claude", "codex", "antigravity", "grok", "cursor"]   出す製品を、出す順に
+# どのタイルにも、そのタイルだけの色を書けます。省いた色は、ほかのタイルと同じになります。
+#   accent = "#5B9DFF"、background = "#26282C"、text = "#F2F2F2"
+[[pages.tiles]]
+widget = "button"
+pos = [1, 1]                        # 列、行。左上が [1, 1]
+span = [1, 2]                       # 幅、高さ。省略すると [1, 1]
+label = "メモ帳"
+action = { type = "launch", path = 'C:\Windows\System32\notepad.exe' }
+# icon を省くと、起動先のアイコンになります。パスは ' ' で囲むと \ をそのまま書けます。
+# action を省くと、押しても何もしないボタンになります。
+# action = { type = "next_page" } は、次のページへ進むボタンになります。最後の次は、最初に戻ります。
+
+[[pages.tiles]]
+widget = "button"
+pos = [2, 1]
+span = [1, 2]
+label = "ダウンロード"
+action = { type = "launch", path = 'C:\Windows\explorer.exe', args = ["shell:Downloads"] }
+
+[[pages.tiles]]
+widget = "button"
+pos = [3, 1]
+span = [1, 2]
+label = "設定"
+icon = { glyph = "E713" }           # Segoe Fluent Icons の番号。画像なら { file = 'パス' }
+action = { type = "settings" }       # Skimado の設定を開きます
+
+[[pages.tiles]]
+widget = "button"
+pos = [4, 1]
+label = "範囲を撮影"
+icon = { glyph = "E722" }
+action = { type = "keys", keys = "Win+Shift+S" }
+
+[[pages.tiles]]
+widget = "button"
+pos = [4, 2]
+label = "音楽"
+icon = { glyph = "E8D6" }
+action = { type = "page", to = "music" }
+
+[[pages.tiles]]
+widget = "button"
+pos = [5, 1]
+span = [1, 2]
+label = "ダッシュボード"
+icon = { glyph = "F246" }
+action = { type = "dashboard" }     # 下の [dashboard] を、画面いっぱいに開きます。もう一度押すと閉じます
+
+# 再生中の曲と、前、再生と一時停止、次のボタンです。小さくすると、絵、前と次の順に省きます。
+[[pages.tiles]]
+widget = "media"
+pos = [8, 1]
+span = [5, 2]
+
+[[pages]]
+id = "music"
+grid = { columns = 6, rows = 1 }    # このページだけの列と行。省略すると [dock] の grid
+
+[[pages.tiles]]
+widget = "button"
+pos = [1, 1]
+label = "戻る"
+icon = { glyph = "E72B" }
+action = { type = "page", to = "main" }
+
+[[pages.tiles]]
+widget = "button"
+pos = [2, 1]
+span = [2, 1]
+label = "再生 / 一時停止"
+icon = { glyph = "E768" }
+action = { type = "keys", keys = "PlayPause" }
+
+[[pages.tiles]]
+widget = "button"
+pos = [4, 1]
+label = "ミュート"
+icon = { glyph = "E74F" }
+action = { type = "keys", keys = "Mute" }
+
+# ダッシュボードは、ドックを残したまま、モニターの残り全部に出る画面です。
+# ページの書き方は [[pages]] と同じです。[[pages]] のページとは、互いに切り替えられません。
+[dashboard]
+animation = "slide"                 # slide（スッと出る）/ bounce（ポインと弾む）/ none（すぐに切り替わる）
+grid = { columns = 12, rows = 6 }
+
+[[dashboard.pages]]
+id = "board"
+
+# 時刻の書き方と、週の始まりの曜日は、Windows の設定と同じになります。
+[[dashboard.pages.tiles]]
+widget = "clock"
+pos = [1, 1]
+span = [4, 2]
+
+[[dashboard.pages.tiles]]
+widget = "calendar"
+pos = [1, 3]
+span = [4, 4]
+
+# show に、出すものを、出す順に書きます。省くと、次の4つになります。
+#   "cpu"、"gpu"、"memory"、"vram"
+#   "network"   受信と送信の速さ
+#   "disk"      Windows のあるドライブの容量。ほかのドライブは "disk:D" のように書きます
+[[dashboard.pages.tiles]]
+widget = "system"
+pos = [5, 1]
+span = [4, 3]
+show = ["cpu", "gpu", "memory", "vram"]
+
+[[dashboard.pages.tiles]]
+widget = "media"
+pos = [5, 4]
+span = [4, 3]
+
+[[dashboard.pages.tiles]]
+widget = "button"
+pos = [9, 1]
+span = [2, 2]
+label = "ミュート"
+icon = { glyph = "E74F" }
+action = { type = "keys", keys = "Mute" }
+
+[[dashboard.pages.tiles]]
+widget = "button"
+pos = [11, 1]
+span = [2, 2]
+label = "音量を下げる"
+icon = { glyph = "E993" }
+action = { type = "keys", keys = "VolumeDown" }
+
+[[dashboard.pages.tiles]]
+widget = "button"
+pos = [9, 3]
+span = [2, 2]
+label = "音量を上げる"
+icon = { glyph = "E995" }
+action = { type = "keys", keys = "VolumeUp" }
+
+[[dashboard.pages.tiles]]
+widget = "button"
+pos = [11, 3]
+span = [2, 2]
+label = "ディスプレイ"
+icon = { glyph = "E7F4" }
+action = { type = "launch", path = "ms-settings:display" }
+
+[[dashboard.pages.tiles]]
+widget = "button"
+pos = [9, 5]
+span = [2, 2]
+label = "サウンド"
+icon = { glyph = "E9E9" }
+action = { type = "launch", path = "ms-settings:sound" }
+
+[[dashboard.pages.tiles]]
+widget = "button"
+pos = [11, 5]
+span = [2, 2]
+label = "タスク マネージャー"
+icon = { glyph = "E9D9" }
+action = { type = "keys", keys = "Ctrl+Shift+Esc" }
+
+# 予定を出すカレンダーです。設定画面の「予定」から足します。
+# URL は暗号化して書くので、このファイルに手で書くことはできません。足すと、[plugins] の後ろに次のように書かれます。
+#   [[calendars]]
+#   name = "仕事"                     # 設定画面で見分けるための名前。ドックには出ない
+#   color = "#5B9DFF"                 # 省くと、足した順に決まる色
+#   url = "protected:AQAAANCM..."     # この PC のこの利用者だけが戻せる形
+# 足したあとは、widget = "events" のタイルと、"calendar" のタイルの点に出ます。
+
+# keys と [hotkeys] に書けるキー
+#   修飾: Ctrl、Shift、Alt、Win
+#   文字: A〜Z、0〜9、F1〜F24、Enter、Esc、Tab、Space、Backspace
+#   移動: Up、Down、Left、Right、Home、End、PageUp、PageDown、Insert、Delete
+#   音楽: PlayPause、NextTrack、PreviousTrack、VolumeUp、VolumeDown、Mute
+# keys には、keys = ["Ctrl+K", "Ctrl+S"] のように並べて、順に押すキーも書けます。
+# [hotkeys] には、Ctrl、Alt、Win のどれかを必ず入れます。F1〜F11 と F13〜F24 は、単独でも使えます。

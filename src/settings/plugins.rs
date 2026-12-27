@@ -1,0 +1,235 @@
+//! 「追加機能」のページ。
+
+use std::iter;
+
+use gpui::{
+    AnyElement, AppContext as _, Context, Div, InteractiveElement as _, IntoElement as _,
+    ParentElement as _, SharedString, Styled as _, Window, div, px,
+};
+
+use super::{
+    parts::{self, card, pressable, small, switch, title},
+    style,
+    view::{Field, Settings},
+};
+use crate::{
+    config::{Change, Plugin},
+    plugin,
+    ui::tile::glyph,
+};
+
+/// 1つの追加機能の説明。
+struct About {
+    name: &'static str,
+    note: &'static str,
+    /// 動かすのに要ること。
+    needs: &'static str,
+    reads: &'static str,
+    sends: &'static str,
+}
+
+fn about(plugin: Plugin) -> About {
+    match plugin {
+        Plugin::AmazonMusic => About {
+            name: "Amazon Music",
+            note: "「再生中の曲」に、Amazon Music が Windows に渡さない曲名、歌手、ジャケットを補います。",
+            needs: "Amazon Music の通知を、オンにしておきます。Amazon Music の画面を使っている間は、\
+                    補えないことがあります",
+            reads: "Windows の通知と、Amazon Music が通知のために置く画像。通知を読む許可は、\
+                    ほかのアプリの分も含みますが、使いません",
+            sends: "ありません",
+        },
+        Plugin::ClaudeCode => About {
+            name: "Claude Code",
+            note: "動いている会話を「AI エージェント」に出します。使用量は出ません。",
+            needs: "「AI エージェント」のタイルを置きます。この PC で動いているものが、どこから始めたものでも出ます",
+            reads: "公式のコマンド claude agents の答え。題名、フォルダー、状態だけで、会話は読みません",
+            sends: "ありません",
+        },
+        Plugin::Codex => About {
+            name: "Codex",
+            note: "動いている会話を「AI エージェント」に、使用量を「AI の使用量」に出します。",
+            needs: "Codex のコマンドを入れて、サインインしておき、タイルを置きます。アプリ、端末、VS Code の\
+                    会話が出ます。許可を待っているときも「作業中」と出ます",
+            reads: "公式のコマンド codex app-server の答え。題名（なければ最初の頼み）、フォルダー、状態、\
+                    使用量だけで、続きの会話は読みません",
+            sends: "ありません。使用量は、Codex のコマンドが OpenAI に問い合わせます",
+        },
+        Plugin::Orca => About {
+            name: "Orca",
+            note: "Orca の中の会話を「AI エージェント」に、Claude や Codex などの使用量を「AI の使用量」に出します。",
+            needs: "Orca を動かしておき、タイルを置きます",
+            reads: "公式のコマンド orca の答え。題名、状態、最後の返答の書き出し、使用量",
+            sends: "ありません。使用量は、Orca が各社から取ってきたものです",
+        },
+        Plugin::T3Code => About {
+            name: "T3 Code",
+            note: "T3 Code の会話を「AI エージェント」に、Claude などの使用量を「AI の使用量」に出します。",
+            needs: "T3 Code を動かしておき、タイルを置きます。片付けた会話は出ません",
+            reads: "この PC の T3 Code の答え。題名、状態、使用量。読み取りだけの鍵を\
+                    「Skimado」の名前で作り、使い終わると消します",
+            sends: "ありません",
+        },
+    }
+}
+
+/// 1つの追加機能の行。
+pub struct Feature {
+    /// 誤りを出す行と、説明を開いているかの見分けに使う。
+    pub field: Field,
+    pub name: &'static str,
+    pub note: &'static str,
+    pub toggle: AnyElement,
+    /// 開いたときに出す、見出しと説明。
+    pub facts: Vec<(&'static str, &'static str)>,
+    /// 説明の下に出す行。
+    pub more: Vec<Div>,
+}
+
+impl Settings {
+    pub fn plugins_page(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        let mut rows = self.assistant_rows(window, cx);
+        for plugin in [
+            Plugin::Orca,
+            Plugin::T3Code,
+            Plugin::ClaudeCode,
+            Plugin::Codex,
+            Plugin::AmazonMusic,
+        ] {
+            rows.extend(self.plugin_rows(plugin, window, cx));
+        }
+        div()
+            .child(title("追加機能"))
+            .child(small("必要なものだけをオンにします。オフのものは起動しません。").mb(px(12.)))
+            .child(card(rows))
+    }
+
+    fn plugin_rows(&self, plugin: Plugin, window: &mut Window, cx: &mut Context<Self>) -> Vec<Div> {
+        let about = about(plugin);
+        let toggle = switch(
+            about.name,
+            self.config.plugins.contains(&plugin) || self.is_enabling(plugin),
+            move |settings, is_on, window, cx| settings.set_plugin(plugin, is_on, window, cx),
+            window,
+            cx,
+        );
+        let feature = Feature {
+            field: Field::Plugin(plugin),
+            name: about.name,
+            note: about.note,
+            toggle: toggle.into_any_element(),
+            facts: vec![
+                ("必要なこと", about.needs),
+                ("読むもの", about.reads),
+                ("外へ送るもの", about.sends),
+            ],
+            more: Vec::new(),
+        };
+        self.feature_rows(feature, window, cx)
+    }
+
+    /// `feature` の行と、開いていれば、その説明。
+    ///
+    /// 全部の説明を並べると、文字ばかりになって、選ぶものを見つけにくい。
+    pub fn feature_rows(
+        &self,
+        feature: Feature,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Vec<Div> {
+        let field = feature.field;
+        let is_open = self.explained == Some(field);
+        let id = SharedString::from(format!("about-{}", feature.name));
+        let (label, mark) = match is_open {
+            true => ("閉じる", '\u{E70E}'),
+            false => ("詳しく", '\u{E70D}'),
+        };
+        let face = div()
+            .h(px(34.))
+            .px(px(12.))
+            .flex()
+            .items_center()
+            .gap(px(6.))
+            .rounded(style::RADIUS)
+            .text_color(style::MUTED)
+            .group_hover(id.clone(), |face| face.bg(style::FAINT))
+            .child(label)
+            .child(glyph(mark, px(10.)));
+        let explain =
+            pressable(id, face, window, cx).on_click(cx.listener(move |settings, _, _, cx| {
+                settings.explained = (settings.explained != Some(field)).then_some(field);
+                cx.notify();
+            }));
+        let control = div()
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(px(8.))
+            .child(explain)
+            .child(feature.toggle);
+        let note = Some(feature.note.into());
+        let row = parts::row(feature.name, note, self.problem(field), control);
+        if !is_open {
+            return vec![row];
+        }
+        let fact = |(label, text): (&'static str, &'static str)| {
+            div()
+                .flex()
+                .gap(px(12.))
+                .child(small(label).flex_none().w(px(84.)))
+                .child(div().flex_1().min_w_0().child(text))
+        };
+        let facts = div()
+            .flex()
+            .flex_col()
+            .gap(px(6.))
+            .px(style::INSET)
+            .pt(px(4.))
+            .pb(px(12.))
+            .children(feature.facts.into_iter().map(fact));
+        // 説明は、行の続きに見せる。
+        let whole = div().child(row).child(facts);
+        iter::once(whole).chain(feature.more).collect()
+    }
+
+    /// オンにするときは、要る許可を先に求める。
+    fn set_plugin(
+        &mut self,
+        plugin: Plugin,
+        is_on: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        // 確かめている途中なら、やめる。
+        self.enabling.retain(|(held, _)| *held != plugin);
+        let (field, change) = (Field::Plugin(plugin), Change::Plugin(plugin, is_on));
+        if !is_on {
+            self.change(field, change, window, cx);
+            return cx.notify();
+        }
+        // 要ることと、読むものを、オンにした人に見せる。
+        self.explained = Some(field);
+        // 許可を求める画面が出ることがある。選ぶまで戻らない。
+        let checking = cx.background_spawn(async move { plugin::check(plugin) });
+        let enabling = cx.spawn_in(window, async move |settings, cx| {
+            let checked = checking.await;
+            // 失敗するのは、画面を閉じたときだけ。
+            let _ = settings.update_in(cx, |settings, window, cx| {
+                settings.enabling.retain(|(held, _)| *held != plugin);
+                // 許可がなくても、できる分は補う。
+                if settings.change(field, change, window, cx)
+                    && let Err(problem) = checked
+                {
+                    settings.report(field, problem, cx);
+                }
+                cx.notify();
+            });
+        });
+        self.enabling.push((plugin, enabling));
+        cx.notify();
+    }
+
+    fn is_enabling(&self, plugin: Plugin) -> bool {
+        self.enabling.iter().any(|(held, _)| *held == plugin)
+    }
+}

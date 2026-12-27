@@ -1,0 +1,3 @@
+# cargo を通さずに rustfmt を呼んだときも、Cargo.toml と同じ edition で整形する。
+edition = "2024"
+use_field_init_shorthand = true

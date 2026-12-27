@@ -1,0 +1,4 @@
+# 改行は、どの環境でも LF にする。設定の書き換えのテストが、改行まで比べる。
+* text=auto eol=lf
+*.ico binary
+*.webp binary
