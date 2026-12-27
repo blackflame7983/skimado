@@ -16,15 +16,21 @@ use crate::{
 /// ドックを置くモニターがわからないときの、厚さの上限。
 const DEFAULT_MAX_THICKNESS: u32 = 480;
 
-/// 「表示するモニター」の選択肢。自動と、つながっているモニターと、設定にあって、つながっていないモニター。
+/// 「表示するモニター」の選択肢。自動、メイン、つながっているモニターと、設定にあって、つながっていないモニター。
 pub fn monitor_choices(
     topology: Option<&Topology>,
     selected: &MonitorSelector,
 ) -> Vec<Choice<MonitorSelector>> {
-    let mut choices = vec![Choice {
-        label: "自動（タッチ対応を優先）".into(),
-        value: MonitorSelector::Auto,
-    }];
+    let mut choices = vec![
+        Choice {
+            label: "自動（タッチ対応を優先）".into(),
+            value: MonitorSelector::Auto,
+        },
+        Choice {
+            label: "メインモニター".into(),
+            value: MonitorSelector::Primary,
+        },
+    ];
     let monitors = topology.map_or(&[][..], |topology| &topology.monitors);
     for name in monitors.iter().filter_map(|monitor| monitor.name.as_ref()) {
         let choice = Choice {
@@ -289,14 +295,15 @@ mod tests {
     #[test]
     fn every_connected_monitor_can_be_chosen_once() {
         const AUTO: &str = "自動（タッチ対応を優先）";
+        const MAIN: &str = "メインモニター";
         let names = [Some("A"), Some(""), Some("B"), Some("A")];
-        assert_eq!(labels(&names, ""), [AUTO, "A", "B"]);
-        assert_eq!(labels(&names, "B"), [AUTO, "A", "B"]);
+        assert_eq!(labels(&names, ""), [AUTO, MAIN, "A", "B"]);
+        assert_eq!(labels(&names, "B"), [AUTO, MAIN, "A", "B"]);
         assert_eq!(
             labels(&names, "C"),
-            [AUTO, "A", "B", "C（つながっていません）"]
+            [AUTO, MAIN, "A", "B", "C（つながっていません）"]
         );
-        assert_eq!(labels(&[None], "C"), [AUTO, "C"], "名前を取れない間");
+        assert_eq!(labels(&[None], "C"), [AUTO, MAIN, "C"], "名前を取れない間");
     }
 
     #[test]

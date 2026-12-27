@@ -63,6 +63,9 @@ impl Change {
             Self::Page(change) => return change.apply(body),
             Self::Calendar(edit) => return edit.apply(body),
             Self::Monitor(MonitorSelector::Auto) => ("monitor", "select", Some("auto".into())),
+            Self::Monitor(MonitorSelector::Primary) => {
+                ("monitor", "select", Some("primary".into()))
+            }
             Self::Monitor(MonitorSelector::Name(name)) => {
                 let select = InlineTable::from_iter([("name", name)]);
                 ("monitor", "select", Some(select.into()))
@@ -296,8 +299,8 @@ pos = [3, 1]
         [
             (
                 Change::Monitor(name),
-                "select = \"auto\"                     # タッチ対応のサブモニター。なければ、小さいサブモニター。名前で選ぶなら { name = \"モニターの名前\" }",
-                "select = { name = 'A \"1\"' }                     # タッチ対応のサブモニター。なければ、小さいサブモニター。名前で選ぶなら { name = \"モニターの名前\" }",
+                "select = \"auto\"                     # タッチ対応のサブモニター。なければ、小さいサブモニター。\"primary\" はメインモニター。名前で選ぶなら { name = \"モニターの名前\" }",
+                "select = { name = 'A \"1\"' }                     # タッチ対応のサブモニター。なければ、小さいサブモニター。\"primary\" はメインモニター。名前で選ぶなら { name = \"モニターの名前\" }",
             ),
             (
                 Change::Edge(Edge::Top),
@@ -599,6 +602,7 @@ id = \"board\"
             Change::Edge(Edge::Top),
             Change::Thickness(300),
             Change::Monitor(MonitorSelector::Auto),
+            Change::Monitor(MonitorSelector::Primary),
             Change::Animation(Animation::None),
             Change::Gap(8),
         ] {

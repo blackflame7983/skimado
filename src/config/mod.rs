@@ -125,6 +125,8 @@ pub enum MonitorSelector {
     /// タッチ対応で、メイン以外のモニター。
     #[default]
     Auto,
+    /// メインモニター。名前がなくても選べる。
+    Primary,
     /// EDID の表示名が一致するモニター。
     Name(String),
 }

@@ -4,7 +4,7 @@
 version = 1
 
 [monitor]
-select = "auto"                     # タッチ対応のサブモニター。なければ、小さいサブモニター。名前で選ぶなら { name = "モニターの名前" }
+select = "auto"                     # タッチ対応のサブモニター。なければ、小さいサブモニター。"primary" はメインモニター。名前で選ぶなら { name = "モニターの名前" }
 
 [dock]
 edge = "bottom"                     # bottom / top / left / right

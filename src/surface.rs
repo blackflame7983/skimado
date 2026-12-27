@@ -260,6 +260,7 @@ pub fn select<'a>(
     let monitors = topology.monitors.iter();
     let matches: Vec<&Monitor> = match selector {
         MonitorSelector::Auto => topology.auto(),
+        MonitorSelector::Primary => monitors.filter(|monitor| monitor.primary).collect(),
         MonitorSelector::Name(name) => monitors
             .filter(|monitor| monitor.name.as_ref() == Some(name))
             .collect(),
@@ -506,6 +507,17 @@ mod tests {
             selected(&desk(), &MonitorSelector::Name("FS2333".into())),
             Ok(MonitorId(3))
         );
+    }
+
+    #[test]
+    fn primary_is_selected_without_a_name() {
+        let mut topology = desk();
+        topology.monitors.retain(|monitor| monitor.primary);
+        for name in [Some(String::new()), None] {
+            topology.monitors[0].name = name;
+            let id = topology.monitors[0].id;
+            assert_eq!(selected(&topology, &MonitorSelector::Primary), Ok(id));
+        }
     }
 
     #[test]

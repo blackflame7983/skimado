@@ -32,6 +32,7 @@ pub fn parse(text: &str, dir: &Path) -> Result<Config, ConfigError> {
     Ok(Config {
         monitor: match raw.monitor.select {
             None | Some(schema::MonitorSelector::Auto) => MonitorSelector::Auto,
+            Some(schema::MonitorSelector::Primary) => MonitorSelector::Primary,
             Some(schema::MonitorSelector::Name(name)) => MonitorSelector::Name(name),
         },
         dock: dock.config,

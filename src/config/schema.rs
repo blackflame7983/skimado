@@ -48,6 +48,7 @@ pub struct Monitor {
 #[serde(rename_all = "lowercase")]
 pub enum MonitorSelector {
     Auto,
+    Primary,
     Name(String),
 }
 
