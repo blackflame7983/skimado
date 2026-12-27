@@ -2,6 +2,8 @@
 //!
 //! パッケージの中からレジストリの `Run` に書いても、Windows には届かない。
 
+use std::{panic::resume_unwind, thread};
+
 use windows::{
     ApplicationModel::{Activation::ActivationKind, AppInstance, StartupTask, StartupTaskState},
     core::{Result, h},
@@ -21,8 +23,19 @@ pub fn started_this() -> bool {
         .is_ok_and(|kind| kind == ActivationKind::StartupTask)
 }
 
+/// 画面のスレッドから呼べるように、`act` を別のスレッドで動かして、終わるのを待つ。
+///
+/// 画面のスレッドは STA で、COM の答えを待つ間もメッセージを処理する。GPUI の処理の途中で
+/// 呼ぶと、描く処理が割り込んで失敗する。
+fn apart<T: Send>(act: impl FnOnce() -> T + Send) -> T {
+    thread::scope(|scope| match scope.spawn(act).join() {
+        Ok(done) => done,
+        Err(panic) => resume_unwind(panic),
+    })
+}
+
 pub fn is_enabled() -> bool {
-    match task().and_then(|task| task.State()) {
+    match apart(|| task()?.State()) {
         Ok(state) => is_on(state),
         Err(error) => {
             log::warn!("自動起動の状態を読めません: {error}");
@@ -32,13 +45,14 @@ pub fn is_enabled() -> bool {
 }
 
 pub fn set(enabled: bool) -> std::result::Result<(), Refused> {
-    let task = task()?;
-    let state = if enabled {
-        task.RequestEnableAsync()?.join()?
-    } else {
+    let state = apart(|| {
+        let task = task()?;
+        if enabled {
+            return task.RequestEnableAsync()?.join();
+        }
         task.Disable()?;
-        task.State()?
-    };
+        task.State()
+    })?;
     check(state, enabled)
 }
 
