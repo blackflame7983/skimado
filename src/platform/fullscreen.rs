@@ -109,10 +109,10 @@ pub struct Cover {
     _hooks: [Owned<HWINEVENTHOOK>; 3],
 }
 
-/// ログに出す。題名は、見ているものの名前を含むことがあるので出さない。
+/// いつものログに出す。何を見ているかの手がかりになる、題名とクラス名は出さない。
 impl fmt::Debug for Cover {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{} {:?}", class_name(self.hwnd), self.hwnd)
+        write!(f, "{:?}", self.hwnd)
     }
 }
 
