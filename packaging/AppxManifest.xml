@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- MSIX の定義。{NAME}、{PUBLISHER}、{VERSION} は、pack.ps1 が埋める。 -->
+<Package
+  xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+  xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+  xmlns:uap3="http://schemas.microsoft.com/appx/manifest/uap/windows10/3"
+  xmlns:uap5="http://schemas.microsoft.com/appx/manifest/uap/windows10/5"
+  xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
+  IgnorableNamespaces="uap uap3 uap5 rescap">
+  <Identity Name="{NAME}" Publisher="{PUBLISHER}" Version="{VERSION}" ProcessorArchitecture="x64" />
+  <Properties>
+    <DisplayName>Skimado</DisplayName>
+    <PublisherDisplayName>kuro7983</PublisherDisplayName>
+    <Logo>Images\StoreLogo.png</Logo>
+  </Properties>
+  <Resources>
+    <Resource Language="ja-JP" />
+  </Resources>
+  <Dependencies>
+    <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.22000.0" MaxVersionTested="10.0.26100.0" />
+  </Dependencies>
+  <Applications>
+    <Application Id="Skimado" Executable="skimado.exe" EntryPoint="Windows.FullTrustApplication">
+      <uap:VisualElements
+        DisplayName="Skimado"
+        Description="タッチ対応のサブモニターに置く、ドックとダッシュボード"
+        BackgroundColor="transparent"
+        Square150x150Logo="Images\Square150x150Logo.png"
+        Square44x44Logo="Images\Square44x44Logo.png" />
+      <Extensions>
+        <!-- 自動起動。設定画面でオンにするまで、始まらない。 -->
+        <uap5:Extension Category="windows.startupTask" Executable="skimado.exe" EntryPoint="Windows.FullTrustApplication">
+          <uap5:StartupTask TaskId="Skimado" Enabled="false" DisplayName="Skimado" />
+        </uap5:Extension>
+        <!-- 更新しても変わらない場所。Claude Code や Codex が、`skimado.exe mcp` として起動する。 -->
+        <uap5:Extension Category="windows.appExecutionAlias" Executable="skimado.exe" EntryPoint="Windows.FullTrustApplication">
+          <uap5:AppExecutionAlias>
+            <uap5:ExecutionAlias Alias="skimado.exe" />
+          </uap5:AppExecutionAlias>
+        </uap5:Extension>
+      </Extensions>
+    </Application>
+  </Applications>
+  <Capabilities>
+    <!-- Amazon Music の追加機能が、曲名を補うために、Windows の通知を読む。 -->
+    <uap3:Capability Name="userNotificationListener" />
+    <rescap:Capability Name="runFullTrust" />
+  </Capabilities>
+</Package>

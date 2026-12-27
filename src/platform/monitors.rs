@@ -1,6 +1,6 @@
 //! つながっているモニターを調べる。
 
-use std::{collections::HashMap, env, fs, io, path::PathBuf};
+use std::{collections::HashMap, fs, io, path::PathBuf};
 
 use windows::{
     Win32::{
@@ -29,6 +29,7 @@ use windows::{
     core::{BOOL, Result},
 };
 
+use super::package;
 use crate::surface::{Monitor, MonitorId, PhysRect, Topology};
 
 /// このプロセスが読むモニターの大きさを、物理ピクセルにする。GPUI を動かさないプロセスが、初めに呼ぶ。
@@ -112,8 +113,7 @@ fn save_record(name: &str) -> io::Result<()> {
 ///
 /// 起動したときに、もう取り違えていることもあるので、終わっても残す。
 fn record_path() -> Option<PathBuf> {
-    let dir = PathBuf::from(env::var_os("LOCALAPPDATA")?);
-    Some(dir.join("Skimado").join("touch-monitor.txt"))
+    Some(package::records_dir()?.join("touch-monitor.txt"))
 }
 
 /// `rect` があるモニターの、全体と作業領域。

@@ -190,6 +190,7 @@ Skimado/
 ├─ rustfmt.toml / clippy.toml
 ├─ build.rs              実行ファイルに、アイコンと製品名を入れる
 ├─ assets/               アイコンの絵と、そこから作った .ico と Store 用の画像。tests/icon.rs が作る
+├─ packaging/            MSIX の定義と、組み立てるスクリプト（5.6）
 ├─ AGENTS.md / CLAUDE.md
 ├─ README.md             使う人への紹介。設定の例は、読めることを config の試験で確かめる
 ├─ DESIGN.md             画面の決まりと、余白、角の丸み、色の値
@@ -295,7 +296,8 @@ Skimado/
       ├─ com.rs          COM を使うスレッドの準備
       ├─ text.rs         大文字と小文字、全角と半角の違いをなくす
       ├─ tray.rs         トレイアイコンとメニュー
-      ├─ autostart.rs    自動起動の登録
+      ├─ autostart/      自動起動の登録。パッケージの中と外で、相手が変わる（5.6）
+      ├─ package.rs      パッケージの中かどうかと、ファイルを置くフォルダー（5.6）
       ├─ settings_window.rs  設定画面のウィンドウ
       ├─ key_recorder.rs ホットキーと、ボタンが送るキーを決めるための読み取り
       ├─ media.rs        SMTC
@@ -341,6 +343,7 @@ Skimado/
 | ドライブ | `Win32_Storage_FileSystem`、`Win32_System_WindowsProgramming` |
 | 音量 | `Win32_Media_Audio`、`Win32_Media_Audio_Endpoints`、`Win32_System_Com_StructuredStorage`、`Win32_System_Variant` |
 | 音を出しているアプリの名前 | `Win32_Storage_Packaging_Appx`、`Win32_System_Diagnostics_ToolHelp` |
+| パッケージの中での自動起動 | `ApplicationModel` |
 | 予定。HTTPS での読み取りと、URL の暗号化 | `Win32_Networking_WinHttp`、`Win32_Security_Cryptography` |
 | 後ろのデスクトップの絵 | `Win32_Graphics_Dwm`、`Win32_Storage_Xps` |
 
@@ -605,8 +608,8 @@ Explorer による回復は、測った PC での観測です。公式文書に�
 | 設定ファイルを開くアプリ | `.txt` と同じアプリ（`lpClass` に `.txt` を渡す）。拡張子に任せると、`.toml` の既定が決まっていない機では、アプリを選ぶ画面が出た【実測】。設定画面のボタンから開く |
 | トレイのメニュー | 「設定」と「終了」。「設定」は、設定画面（3.11）を開く。ドックへの設定の入口は、ここだけ |
 | トレイのメニューの前面化 | 持ち主のウィンドウを前面にしないと、外側をクリックしてもメニューが閉じない（[公式文書](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-trackpopupmenu)）。見えない専用のウィンドウだけを前面にする。ドックは前面にしない |
-| 自動起動 | `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` に登録する。オンかオフかはレジストリだけが持ち、設定ファイルには書かない。初めはオフ。設定画面で切り替える。登録するのは実行ファイルの場所だけで、`--config` は引き継がない |
-| ログ | `%LOCALAPPDATA%\Skimado\` に書く。ドックは `skimado.log`、設定画面は `settings.log`。どちらも、前回の分を1つだけ残す |
+| 自動起動 | `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` に登録する。オンかオフかはレジストリだけが持ち、設定ファイルには書かない。初めはオフ。設定画面で切り替える。登録するのは実行ファイルの場所だけで、`--config` は引き継がない。Store から入れたものは、別の仕組みを使う（5.6） |
+| ログ | `%LOCALAPPDATA%\Skimado\` に書く。Store から入れたものは、別の場所に書く（5.6）。ドックは `skimado.log`、設定画面は `settings.log`。どちらも、前回の分を1つだけ残す |
 
 ### 3.8 再生中の曲
 
@@ -1209,7 +1212,7 @@ AI が書くたびに、書く前の中身を、設定ファイルの隣の `con
 
 ## 4. 設定ファイル
 
-形式は TOML です。手で編集するためコメントが要り、Windows のパスを単一引用符でそのまま書けるからです。場所は `%APPDATA%\Skimado\config.toml` です。
+形式は TOML です。手で編集するためコメントが要り、Windows のパスを単一引用符でそのまま書けるからです。場所は `%APPDATA%\Skimado\config.toml` です。Store から入れたものは、別の場所に置きます（5.6）。
 
 ```toml
 version = 1
@@ -1671,12 +1674,35 @@ Store の外で配るときは、オープンソース向けの無料の署名�
 
 あとから SemVer には戻しません。Store は番号の大きい版を配るので、`2027.1.0` を入れた人に `1.0.0` は届きません。最初に公開するまでは `0.1.0` のままにします。
 
+#### MSIX の中での違い
+
+同じ実行ファイルが、パッケージの中で動いているかを調べ、次のところだけを変えます。調べるのは `src/platform/package.rs` です。
+
+| 項目 | パッケージの外 | パッケージの中 | 理由 |
+| --- | --- | --- | --- |
+| 自動起動 | レジストリの `Run` | `StartupTask` | 中から `Run` に書いても、アプリ専用の場所に入り、Windows に届かない【実測】 |
+| 設定とテーマ | `%APPDATA%\Skimado\` | `%LOCALAPPDATA%\Packages\<パッケージ>\LocalState\` | 中から `%APPDATA%` に書くと、Windows が別の場所に移し、エディターから見えなくなる【実測】。`LocalState` に書いたものは、移されず、外からも見える【実測】 |
+| ログと控え | `%LOCALAPPDATA%\Skimado\` | 同じパッケージの `LocalCache\` | 上と同じ。設定のフォルダーは見張っているので、分ける |
+| AI からつなぐコマンド | 実行ファイルの場所 | 実行エイリアス（`%LOCALAPPDATA%\Microsoft\WindowsApps\skimado.exe`） | 中の実行ファイルは、版の名前が付いたフォルダーにあり、更新すると場所が変わる |
+
+- **自動起動を Windows の設定で切ったとき:** アプリからは戻せない（[公式文書](https://learn.microsoft.com/en-us/uwp/api/windows.applicationmodel.startuptaskstate)）。設定画面に、Windows の設定で戻すように出す。
+- **アンインストールしたとき:** 設定、テーマ、ログも消える。Windows の決まりどおりにし、残す仕組みは作らない。
+- **ソースから入れたものから移るとき:** 設定は引き継がない。`%APPDATA%\Skimado\` の中身を、上の場所に写せば使える。
+- **`%APPDATA%` に書き続けない理由:** 書き込みを移さないように頼む機能（`unvirtualizedResources`）は、制限つきのもの。頼まなければ、同じ名前のファイルが外にあるときだけ外に書かれるので（[公式文書](https://learn.microsoft.com/en-us/windows/msix/desktop/desktop-to-uwp-behind-the-scenes)）、どちらが使われているか、わかりにくい。
+
+#### 組み立て方
+
+`packaging/pack.ps1` が、release ビルド、画像の目録（`resources.pri`）、定義（`AppxManifest.xml`）の版と名前の書き込みを行い、`target\msix` に MSIX を作ります。署名はしません。Store が付けるためです。`LICENSE` と `THIRD-PARTY-LICENSES.md` も、設定画面の「このアプリについて」から開けるように、`skimado.exe` の隣に入れます。
+
+```powershell
+packaging\pack.ps1 -Name Skimado.Test -Publisher 'CN=Skimado Test'
+Add-AppxPackage -Register target\msix\files\AppxManifest.xml   # この PC で試す。開発者モードが要る
+Get-AppxPackage Skimado.Test | Remove-AppxPackage               # 外す
+```
+
 #### Store で配るまでに行うこと
 
-- 自動起動を、MSIX 用の `StartupTask` に替える。今の `Run` キーは、MSIX の中から書いても、アプリ専用の場所に入り、Windows に届かない【実測】。
-- 設定ファイルの場所を決める。MSIX では、AppData への書き込みがアプリ専用の場所に移り、アンインストールで消える【実測】。
-- AI からつなぐコマンドを、MSIX の中の実行ファイルでも動くようにする。場所が版ごとに変わるので、実行エイリアスが要る見込み【未検証】。
-- `LICENSE` と `THIRD-PARTY-LICENSES.md` を、`skimado.exe` と同じフォルダーに入れて配る。設定画面の「このアプリについて」は、そこから開く。
+- 版を `0.1.0` から上げて組み立てる。名前は予約済みで、`pack.ps1` の既定値に入れてある。
 - 紹介ページ（`Cargo.toml` の `homepage`）を公開する。
 - 配る実行ファイルに、ビルドした PC のユーザー名を含むパスが残っていないことを確かめる（2.2）。
 
@@ -2225,6 +2251,21 @@ Claude Code の対話の画面で、スキルとして選ばれるところは�
 | 自動起動 | `StartupTask` をオンにして、オフに戻す | どちらもできる。確認の画面は出ない |
 | ドック | 画面の外に置く試験用の版を、パッケージの中で動かす | 見え方は変わらない。前面になったことは一度もない |
 
-作業領域の予約、指の入力、設定画面、通知を読む許可を初めて求めるときの動きは、MSIX の中ではまだ確かめていません【未検証】。
+次の表は、MSIX に合わせて変えたところ（5.6）を、2026-12-27 に、`pack.ps1` で作ったものを試験用の名前で登録して確かめたものです。終わったら外しました。
+
+| 確認したこと | 方法 | 結果 |
+| --- | --- | --- |
+| 組み立て | `pack.ps1` | 13.4 MB。画像は、大きさと明るさの違う 42 枚が目録に入る |
+| 自動起動 | 設定画面と同じ種類のスレッドで、試験 `turns_on_and_off` をパッケージの中で動かす | オン、オフとも通り、1回 9〜20 ms |
+| 置き場所 | 中から `LocalState` と `LocalCache` に書き、外から見る | どちらも、書いたとおりの場所に見える |
+| 実行エイリアス | 外のプログラムから、標準入出力をつないで `mcp` を起動する | 答えが返る。起動から2つ目の答えまで 63〜72 ms。登録した直後の1回だけ 620 ms |
+| Claude Code | 2.1.358 の `claude -p` に、エイリアスを書いた設定を渡す | つながり、`get_layout` の答えを使える |
+| Codex | 0.180.0 の `codex app-server` に、使い捨ての設定フォルダーで登録する | つながり、7つの道具が出る |
+| 設定画面を開く経路 | 中から、同じパッケージの別の実行ファイルを `ShellExecuteEx` で開く | 開いたものも、パッケージの中で動く |
+| 外したあと | 設定のフォルダー、エイリアス、登録を見る | どれも残らない |
+
+中から動かすには、Windows PowerShell の `Invoke-CommandInDesktopPackage` を使います。
+
+作業領域の予約、指の入力、設定画面の表示、サインインしたときの自動起動、通知を読む許可を初めて求めるときの動きは、MSIX の中ではまだ確かめていません【未検証】。
 
 Phase 1 の実装の静止時の CPU は、GPUI が垂直同期のたびに再描画を求める処理がほとんどです。測ったときのメインモニターは 165 Hz でした。平均は条件の 1% に収まりますが、12区間のうち1つは超えました。リフレッシュレートがもっと高いと、平均でも超えるおそれがあります【未検証】。GPUI の次の版では、何も変わっていないウィンドウを描き直さなくなる見込みです（[#757](https://github.com/zed-industries/gpui/pull/757)）。出たら測り直します。最初の表の負荷は目安で、ワーキングセットの幅の原因は調べていません。CPU 時間の計測は、どちらも約 16 ms 刻みです。

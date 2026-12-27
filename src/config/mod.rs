@@ -18,7 +18,6 @@ mod usage;
 mod watch;
 
 use std::{
-    env,
     error::Error,
     ffi::OsString,
     fmt,
@@ -485,13 +484,18 @@ impl fmt::Display for ConfigError {
 impl Error for ConfigError {}
 
 /// 起動時の引数（プログラム名と `--settings` を除く）から、設定ファイルの絶対パスを決める。
-pub fn path(args: impl IntoIterator<Item = OsString>) -> Result<PathBuf, ConfigError> {
+///
+/// 引数がなければ、`usual` のフォルダーに置く。
+pub fn path(
+    usual: Option<PathBuf>,
+    args: impl IntoIterator<Item = OsString>,
+) -> Result<PathBuf, ConfigError> {
     let args: Vec<_> = args.into_iter().collect();
     match &args[..] {
         [] => {
-            let dir = env::var_os("APPDATA")
-                .ok_or_else(|| ConfigError::new("環境変数 APPDATA がありません"))?;
-            Ok(Path::new(&dir).join("Skimado").join("config.toml"))
+            let dir = usual
+                .ok_or_else(|| ConfigError::new("設定ファイルを置くフォルダーがわかりません"))?;
+            Ok(dir.join("config.toml"))
         }
         [flag, path] if flag == "--config" => path::absolute(path)
             .map_err(|error| ConfigError::new(format!("--config のパスを使えません: {error}"))),
@@ -535,6 +539,8 @@ fn write_example(path: &Path) -> io::Result<()> {
 
 #[cfg(test)]
 mod tests {
+    use std::env;
+
     use super::*;
     use crate::test_dir::TestDir;
 
@@ -630,10 +636,11 @@ mod tests {
 
     #[test]
     fn location_can_be_changed_only_with_the_config_argument() {
-        let path = |args: &[&str]| path(args.iter().map(OsString::from));
+        let usual = || Some(PathBuf::from(r"C:\usual"));
+        let path = |args: &[&str]| path(usual(), args.iter().map(OsString::from));
         let here = env::current_dir().unwrap();
         assert_eq!(path(&["--config", "a b.toml"]), Ok(here.join("a b.toml")));
-        assert!(path(&[]).unwrap().ends_with("Skimado/config.toml"));
+        assert_eq!(path(&[]), Ok(r"C:\usual\config.toml".into()));
         for args in [&["--config"][..], &["--confg", "a.toml"], &["a.toml"]] {
             assert!(path(args).is_err(), "{args:?}");
         }

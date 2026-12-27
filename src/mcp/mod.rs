@@ -20,7 +20,10 @@ use std::{
 
 use serde_json::{Value, json};
 
-use crate::{config, platform::monitors};
+use crate::{
+    config,
+    platform::{monitors, package},
+};
 
 /// 今の版。頼みごとに、版が書いてある。
 const MODERN: &str = "2026-07-28";
@@ -48,7 +51,8 @@ Skimado（サブモニターに出すドックとダッシュボード）の、�
 /// 標準入力が閉じるまで、頼みに答える。`config` は、設定ファイルの場所。省くと、いつもの場所。
 pub fn run(config: Option<OsString>) -> ExitCode {
     let flag = || OsString::from("--config");
-    let path = match config::path(config.into_iter().flat_map(|path| [flag(), path])) {
+    let args = config.into_iter().flat_map(|path| [flag(), path]);
+    let path = match config::path(package::settings_dir(), args) {
         Ok(path) => path,
         Err(error) => {
             eprintln!("{error}");

@@ -1,14 +1,15 @@
 //! ログをファイルに書く。debug ビルドでは stderr にも出す。
 
 use std::{
-    env,
     fs::{self, File},
     io::{self, Write},
-    path::{Path, PathBuf},
+    path::Path,
 };
 
 use env_logger::{Builder, Env, Target};
 use windows::Win32::System::SystemInformation::GetLocalTime;
+
+use super::package;
 
 /// `name` の名前のファイルに、ログを書き始める。書けなければ、stderr だけに出す。
 ///
@@ -33,7 +34,7 @@ pub fn init(name: &str) {
             record.args()
         )
     });
-    let file = directory()
+    let file = package::records_dir()
         .ok_or_else(|| io::ErrorKind::NotFound.into())
         .and_then(|dir| open(&dir, name));
     let error = match file {
@@ -47,10 +48,6 @@ pub fn init(name: &str) {
     if let Some(error) = error {
         log::warn!("ログをファイルに書けません: {error}");
     }
-}
-
-fn directory() -> Option<PathBuf> {
-    Some(PathBuf::from(env::var_os("LOCALAPPDATA")?).join("Skimado"))
 }
 
 /// 前回のログを `<name>.old.log` に移し、新しい `<name>.log` を開く。

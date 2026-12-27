@@ -46,6 +46,7 @@ skimado-plugin = { path = "plugins/api" }
 toml = { version = "1", default-features = false, features = ["parse", "serde"] }
 toml_edit = "0.25"
 windows = { version = "0.62", features = [
+    "ApplicationModel",
     "Foundation",
     "Graphics_Imaging",
     "Media_Control",

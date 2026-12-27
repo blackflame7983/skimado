@@ -1,6 +1,6 @@
 //! 「AI からの変更」の行。AI を、MCP でつなぐためのコマンドを渡す。
 
-use std::{env, path::Path};
+use std::path::Path;
 
 use gpui::{ClipboardItem, Context, Div, IntoElement as _, SharedString, Styled as _, Window, px};
 
@@ -9,7 +9,10 @@ use super::{
     plugins::Feature,
     view::{Field, Settings},
 };
-use crate::config::Change;
+use crate::{
+    config::{self, Change},
+    platform::package,
+};
 
 /// つなげる AI。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -44,8 +47,8 @@ impl Client {
 
 /// `path` の設定を使う Skimado を、`client` につなぐコマンド。
 fn command(client: Client, path: &Path) -> Option<String> {
-    let exe = env::current_exe().ok()?;
-    let usual = crate::config::path([]).ok();
+    let exe = package::lasting_exe()?;
+    let usual = config::path(package::settings_dir(), []).ok();
     let config = (usual.as_deref() != Some(path)).then(|| path.to_string_lossy());
     Some(client.command(&exe.to_string_lossy(), config.as_deref()))
 }

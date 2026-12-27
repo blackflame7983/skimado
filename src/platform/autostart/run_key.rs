@@ -1,4 +1,4 @@
-//! Windows の起動時に Skimado を始めるかどうか。状態はレジストリだけが持つ。
+//! パッケージの外で使う、レジストリの `Run`。
 
 use std::{
     env,
@@ -21,7 +21,6 @@ use windows::{
 const RUN_KEY: PCWSTR = w!(r"Software\Microsoft\Windows\CurrentVersion\Run");
 const VALUE: PCWSTR = w!("Skimado");
 
-/// 今の実行ファイルが登録されているか。別の場所の Skimado が登録されていても `false`。
 pub fn is_enabled() -> bool {
     is_registered(RUN_KEY)
 }

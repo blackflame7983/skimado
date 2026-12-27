@@ -22,6 +22,7 @@ pub mod log_file;
 pub mod media;
 pub mod monitors;
 mod network;
+pub mod package;
 pub mod process;
 pub mod protect;
 pub mod settings_window;

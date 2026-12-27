@@ -1,7 +1,7 @@
 //! AppBar として作業領域を予約し、どの終わり方でも解放する。
 
 use std::{
-    env, fs, io,
+    fs, io,
     num::NonZeroIsize,
     path::PathBuf,
     sync::atomic::{AtomicIsize, Ordering},
@@ -21,7 +21,10 @@ use windows::{
     core::{Error, Result},
 };
 
-use super::window_hook::{DockWindow, WM_APPBAR};
+use super::{
+    package,
+    window_hook::{DockWindow, WM_APPBAR},
+};
 use crate::{config::Edge, surface::PhysRect};
 
 /// 予約しているウィンドウの `HWND`。予約がなければ 0。
@@ -143,8 +146,7 @@ fn save_record(hwnd: HWND) -> io::Result<()> {
 
 /// 予約中の `HWND` を1行だけ残すファイル。
 fn record_path() -> Option<PathBuf> {
-    let dir = PathBuf::from(env::var_os("LOCALAPPDATA")?);
-    Some(dir.join("Skimado").join("appbar.hwnd"))
+    Some(package::records_dir()?.join("appbar.hwnd"))
 }
 
 fn data(hwnd: HWND) -> APPBARDATA {

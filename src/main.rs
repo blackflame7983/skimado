@@ -41,7 +41,7 @@ use gpui::{
 use crate::{
     app::AppEvent,
     config::ConfigError,
-    platform::{appbar, log_file, single_instance, tray::Tray, window_hook},
+    platform::{appbar, log_file, package, single_instance, tray::Tray, window_hook},
     ui::DockView,
 };
 
@@ -51,7 +51,7 @@ fn main() -> ExitCode {
     if args.next_if(|arg| arg == "mcp").is_some() {
         return mcp::run(args.next());
     }
-    let config_path = config::path(args);
+    let config_path = config::path(package::settings_dir(), args);
     if is_settings {
         return settings::run(config_path);
     }
