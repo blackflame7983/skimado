@@ -101,8 +101,11 @@ enum Applied {
 }
 
 /// 適用タスク。`App` を借用していないフォアグラウンドタスクで動かす。
+///
+/// `by_user` は、自動起動ではなく、利用者が起動したか。
 pub async fn run(
     config_path: Result<PathBuf, ConfigError>,
+    by_user: bool,
     window: DockWindow,
     view: WindowHandle<DockView>,
     (events, received): (Sender<AppEvent>, Receiver<AppEvent>),
@@ -129,6 +132,10 @@ pub async fn run(
     dock.show_config(loaded, cx);
     dock.watch_config(file, cx);
     dock.report_visibility(cx);
+    // 出すモニターがないと、起動しても何も見えない。配置をやり直すときは、このあとで出る。
+    if by_user && matches!(dock.applied, Applied::Detached) && dock.retry_at.is_none() {
+        dock.open_settings(cx);
+    }
     while let Ok(event) = next_event(&received, dock.retry_at, cx).await {
         log::debug!("{event:?}");
         match (event, &dock.applied) {

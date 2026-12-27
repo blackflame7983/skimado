@@ -41,12 +41,13 @@ use gpui::{
 use crate::{
     app::AppEvent,
     config::ConfigError,
-    platform::{appbar, log_file, package, single_instance, tray::Tray, window_hook},
+    platform::{appbar, autostart, log_file, package, single_instance, tray::Tray, window_hook},
     ui::DockView,
 };
 
 fn main() -> ExitCode {
     let mut args = env::args_os().skip(1).peekable();
+    let is_flagged = args.next_if(|arg| arg == autostart::FLAG).is_some();
     let is_settings = args.next_if(|arg| arg == "--settings").is_some();
     if args.next_if(|arg| arg == "mcp").is_some() {
         return mcp::run(args.next());
@@ -55,9 +56,12 @@ fn main() -> ExitCode {
     if is_settings {
         return settings::run(config_path);
     }
+    let by_user = !autostart::started_this(is_flagged);
     // ログのファイルは、動いている Skimado のものかもしれない。確認が済むまで触らない。
     match single_instance::acquire(single_instance::DOCK) {
         Ok(true) => log_file::init("skimado"),
+        // ドックはもう出ているので、起動した人に見えるものを出す。
+        Ok(false) if by_user => return settings::run(config_path),
         Ok(false) => {
             eprintln!("Skimado はすでに動いています");
             return ExitCode::SUCCESS;
@@ -80,7 +84,7 @@ fn main() -> ExitCode {
             })
             .detach();
             cx.spawn(async move |cx| {
-                if let Err(error) = run_dock(config_path, cx).await {
+                if let Err(error) = run_dock(config_path, by_user, cx).await {
                     log::error!("ドックを表示できません: {error:#}");
                     exit_code.set(ExitCode::FAILURE);
                     // ウィンドウがないと GPUI は自分では終了しない。
@@ -113,6 +117,7 @@ fn exit_on_panic(clean_up: impl Fn() + Send + Sync + 'static) {
 
 async fn run_dock(
     config_path: Result<PathBuf, ConfigError>,
+    by_user: bool,
     cx: &mut AsyncApp,
 ) -> gpui::Result<()> {
     let (events, received) = async_channel::unbounded();
@@ -129,7 +134,7 @@ async fn run_dock(
         .await?;
     let dock = dock.recv()??;
     show_tray(events.clone(), cx);
-    app::run(config_path, dock, view, (events, received), cx).await;
+    app::run(config_path, by_user, dock, view, (events, received), cx).await;
     Ok(())
 }
 

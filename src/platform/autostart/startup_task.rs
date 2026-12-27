@@ -3,7 +3,7 @@
 //! パッケージの中からレジストリの `Run` に書いても、Windows には届かない。
 
 use windows::{
-    ApplicationModel::{StartupTask, StartupTaskState},
+    ApplicationModel::{Activation::ActivationKind, AppInstance, StartupTask, StartupTaskState},
     core::{Result, h},
 };
 
@@ -12,6 +12,13 @@ use super::Refused;
 /// `packaging/AppxManifest.xml` の `TaskId`。
 fn task() -> Result<StartupTask> {
     StartupTask::GetAsync(h!("Skimado"))?.join()
+}
+
+/// 理由がわからなければ、利用者が起動したとみなす。
+pub fn started_this() -> bool {
+    AppInstance::GetActivatedEventArgs()
+        .and_then(|start| start.Kind())
+        .is_ok_and(|kind| kind == ActivationKind::StartupTask)
 }
 
 pub fn is_enabled() -> bool {

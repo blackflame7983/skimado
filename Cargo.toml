@@ -47,6 +47,7 @@ toml = { version = "1", default-features = false, features = ["parse", "serde"] 
 toml_edit = "0.25"
 windows = { version = "0.62", features = [
     "ApplicationModel",
+    "ApplicationModel_Activation",
     "Foundation",
     "Graphics_Imaging",
     "Media_Control",

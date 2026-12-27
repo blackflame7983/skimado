@@ -10,7 +10,7 @@ use super::{
 };
 use crate::{
     config::{Animation, Change, Config, Edge, MonitorSelector},
-    surface::{self, Topology},
+    surface::{self, SelectError, Topology},
 };
 
 /// ドックを置くモニターがわからないときの、厚さの上限。
@@ -52,6 +52,19 @@ pub fn monitor_choices(
     choices
 }
 
+/// ドックを出すモニターが決まらないときに、すること。
+fn why_hidden(config: &Config, topology: Option<&Topology>) -> Option<&'static str> {
+    let error = surface::select(topology?, &config.monitor).err()?;
+    Some(match error {
+        SelectError::NotFound => {
+            "合うモニターがないので、ドックを隠しています。出したいモニターを選んでください"
+        }
+        SelectError::Ambiguous { .. } => {
+            "合うモニターが2台以上あるので、ドックを隠しています。1台を選んでください"
+        }
+    })
+}
+
 /// `surface::thickness_range`。モニターがわからなければ、ふつうの大きさのモニターとみなす。
 pub fn thickness_range(config: &Config, topology: Option<&Topology>) -> RangeInclusive<u32> {
     let monitor = topology.and_then(|topology| surface::select(topology, &config.monitor).ok());
@@ -91,7 +104,7 @@ impl Settings {
                 ),
                 row(
                     "表示するモニター",
-                    None,
+                    why_hidden(&self.config, self.topology()).map(Into::into),
                     self.problem(Field::Monitor),
                     parts::select(&self.monitor, "表示するモニター", window, cx).w(px(220.)),
                 ),
@@ -284,6 +297,22 @@ mod tests {
             [AUTO, "A", "B", "C（つながっていません）"]
         );
         assert_eq!(labels(&[None], "C"), [AUTO, "C"], "名前を取れない間");
+    }
+
+    #[test]
+    fn hidden_dock_is_explained() {
+        let why = |selected: &str| {
+            let config = Config {
+                monitor: MonitorSelector::Name(selected.into()),
+                ..Config::default()
+            };
+            let names = [Some("A"), Some("B"), Some("B")];
+            let monitors = names.map(|name| monitor(name, 96)).into();
+            why_hidden(&config, Some(&topology(monitors)))
+        };
+        assert_eq!(why("A"), None);
+        assert!(why("B").unwrap().contains("2台以上"));
+        assert!(why("C").unwrap().contains("合うモニターがない"));
     }
 
     #[test]

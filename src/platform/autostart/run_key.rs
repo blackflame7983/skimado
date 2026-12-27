@@ -51,7 +51,8 @@ fn register(key: PCWSTR, enabled: bool) -> Result<()> {
 fn command() -> io::Result<OsString> {
     let mut command = OsString::from("\"");
     command.push(env::current_exe()?);
-    command.push("\"");
+    command.push("\" ");
+    command.push(super::FLAG);
     Ok(command)
 }
 
@@ -135,7 +136,7 @@ mod tests {
         let exe = env::current_exe().unwrap();
         assert_eq!(
             read(key.0).unwrap(),
-            OsString::from(format!("\"{}\"", exe.display()))
+            OsString::from(format!("\"{}\" --autostart", exe.display()))
         );
 
         register(key.0, false).unwrap();
