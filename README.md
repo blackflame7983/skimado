@@ -33,7 +33,7 @@
 
 サブモニターに音楽やチャットを並べても、見たいのは一瞬だけです。それでも、触るたびに手前のウィンドウが入れ替わり、元の場所へ戻る手間がかかります。
 
-Skimado は、サブモニターの端に細い帯を置きます。よく使うボタンと、ちらっと見たい情報だけを並べます。触っても、今使っているウィンドウは手前のままです。もっと見たいときは、上へ払うとダッシュボードが開きます。
+Skimado は、サブモニターの端に細い帯を置きます。よく使うボタンと、ちらっと見たい情報だけを並べます。ドックに触っても、今使っているウィンドウは手前のままです。もっと見たいときは、上へ払うとダッシュボードが開きます。
 
 ## 3つの約束
 
@@ -43,7 +43,7 @@ Skimado は、サブモニターの端に細い帯を置きます。よく使う
 
 ### 手を止めない
 
-ドックは、フォーカスを受け取りません。タップしても、払っても、文字を打っているウィンドウが手前のままです。
+ドックは、フォーカスを受け取りません。タップしても、払っても、文字を打っているウィンドウが手前のままです。アプリなどを開くボタンでは、開いたものが手前に出ます。
 
 同じモニターでゲームや動画を全画面にすると、後ろへ下がって譲ります。
 
@@ -321,6 +321,6 @@ Skimado は個人が作っているもので、Microsoft、Google、Amazon、Ant
 
 ## English
 
-Skimado is a quiet dock and widget board for Windows 11 that lives at the edge of your second screen. Tap it, swipe it, or open the full dashboard: the window you are typing in stays in front, because the dock never takes focus. It reserves its own strip of the screen so maximized windows do not overlap it, and gives that space back when it exits.
+Skimado is a quiet dock and widget board for Windows 11 that lives at the edge of your second screen. Tap it, swipe it, or open the full dashboard: the window you are typing in stays in front, because the dock never takes focus. (An app you launch from it does come to the front.) It reserves its own strip of the screen so maximized windows do not overlap it, and gives that space back when it exits.
 
 It is written in Rust with GPUI, has no web view, and uses about 20 MB of memory at rest. Nothing about how you use it is collected. The interface is in Japanese only for now, and there is no installer yet, so you need to [build it from source](#はじめる). MIT licensed.

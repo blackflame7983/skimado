@@ -1706,6 +1706,7 @@ Get-AppxPackage Skimado.Test | Remove-AppxPackage               # 外す
 
 - 版を `0.1.0` から上げて組み立てる。名前は予約済みで、`pack.ps1` の既定値に入れてある。
 - 紹介ページ（`Cargo.toml` の `homepage`）を公開する。
+- GitHub を公開したら、`docs/privacy.md` の「問い合わせ」に、不具合の報告を GitHub の Issues でも受け付けることと、だれでも読める場所なので個人の情報を書かないことを足す。
 - 配る実行ファイルに、ビルドした PC のユーザー名を含むパスが残っていないことを確かめる（2.2）。
 
 ## 6. 設計で決めたこと
