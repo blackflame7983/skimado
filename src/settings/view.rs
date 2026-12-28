@@ -28,6 +28,7 @@ use super::{
     board::Boards,
     button,
     calendars::Calendars,
+    changed,
     finger::{self, Motion},
     fonts::Fonts,
     general,
@@ -51,7 +52,7 @@ use crate::{
     widgets::source::Source,
 };
 
-actions!(settings, [Undo, Paste]);
+actions!(settings, [Undo, Redo, Paste]);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Page {
@@ -475,12 +476,36 @@ impl Settings {
     }
 
     fn undo(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.commit(window, cx) || !self.catch_up(window, cx) || !self.editor.can_undo() {
+        self.go_back(Editor::can_undo, Editor::undo, window, cx);
+    }
+
+    fn redo(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.go_back(Editor::can_redo, Editor::redo, window, cx);
+    }
+
+    /// 元に戻すか、やり直して、変わった所のあるページを見せる。
+    fn go_back(
+        &mut self,
+        can: fn(&Editor) -> bool,
+        act: fn(&mut Editor) -> Result<Config, ConfigError>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.commit(window, cx) || !self.catch_up(window, cx) || !can(&self.editor) {
             return;
         }
         self.boards.advice = None;
-        match self.editor.undo() {
-            Ok(config) => self.show(Ok(config), window, cx),
+        match act(&mut self.editor) {
+            Ok(config) => {
+                let changed = changed::page(&self.config, &config, self.page);
+                self.show(Ok(config), window, cx);
+                if let Some((page, index)) = changed {
+                    self.open_page(page, window, cx);
+                    if let Some(index) = index {
+                        self.look_at(index, window, cx);
+                    }
+                }
+            }
             Err(error) => self.report(Field::Undo, error.message().to_owned(), cx),
         }
     }
@@ -829,7 +854,16 @@ impl Settings {
                     settings.open_page(page, window, cx);
                 }))
         };
-        let can_undo = self.editor.can_undo();
+        let step = |id: &'static str, name: &'static str, arrow: &'static str, can: bool| {
+            item(id, name)
+                // 画面の字体の矢印は、小さくて低い。
+                .child(div().mr(px(4.)).font_family("Cambria").child(arrow))
+                .child(name)
+                .disabled(!can)
+                .when(!can, |item| item.opacity(style::DISABLED))
+        };
+        let undo = step("undo", "元に戻す", "↶", self.editor.can_undo());
+        let redo = step("redo", "やり直す", "↷", self.editor.can_redo());
         div()
             .flex()
             .flex_col()
@@ -848,15 +882,8 @@ impl Settings {
             .child(page(Page::About))
             .child(div().flex_1())
             .children(self.problem(Field::Undo).map(parts::problem))
-            .child(
-                item("undo", "元に戻す")
-                    // 画面の字体の矢印は、小さくて低い。
-                    .child(div().mr(px(4.)).font_family("Cambria").child("↶"))
-                    .child("元に戻す")
-                    .disabled(!can_undo)
-                    .when(!can_undo, |item| item.opacity(style::DISABLED))
-                    .on_click(cx.listener(|settings, _, window, cx| settings.undo(window, cx))),
-            )
+            .child(undo.on_click(cx.listener(|settings, _, window, cx| settings.undo(window, cx))))
+            .child(redo.on_click(cx.listener(|settings, _, window, cx| settings.redo(window, cx))))
     }
 
     /// 設定ファイルの誤りだけの画面。
@@ -922,6 +949,7 @@ impl Render for Settings {
         parts::screen()
             .track_focus(&self.focus)
             .on_action(cx.listener(|settings, _: &Undo, window, cx| settings.undo(window, cx)))
+            .on_action(cx.listener(|settings, _: &Redo, window, cx| settings.redo(window, cx)))
             .on_action(cx.listener(|settings, _: &Escape, window, cx| settings.restore(window, cx)))
             // 文字の欄にいるときは、欄が先に受け取る。
             .on_action(cx.listener(|settings, _: &Paste, window, cx| {

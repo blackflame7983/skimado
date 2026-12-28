@@ -7,6 +7,7 @@ mod assistant;
 mod board;
 mod button;
 mod calendars;
+mod changed;
 mod chooser;
 mod drag;
 mod entry;
@@ -35,7 +36,7 @@ use gpui::{
 
 use self::{
     finger::Finger,
-    view::{Paste, Settings, Undo},
+    view::{Paste, Redo, Settings, Undo},
 };
 use crate::{
     config::{ConfigError, ConfigFile},
@@ -91,6 +92,8 @@ pub fn run(config_path: Result<PathBuf, ConfigError>, source: Option<Source>) ->
             style::apply(cx);
             cx.bind_keys([
                 KeyBinding::new("ctrl-z", Undo, None),
+                KeyBinding::new("ctrl-y", Redo, None),
+                KeyBinding::new("ctrl-shift-z", Redo, None),
                 KeyBinding::new("ctrl-v", Paste, None),
             ]);
             cx.on_window_closed(|cx, _| cx.quit()).detach();

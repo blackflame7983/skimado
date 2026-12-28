@@ -370,6 +370,13 @@ impl Settings {
         }
     }
 
+    /// 見ているのが `index` 番目のページでなければ、それに移る。選んだタイルは、同じページなら変えない。
+    pub fn look_at(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+        if self.shown().is_some_and(|shown| shown.index != index) {
+            self.turn_to(index, window, cx);
+        }
+    }
+
     /// 選んだものに、部品の値を合わせる。
     pub fn follow_choice(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.follow_name(window, cx);

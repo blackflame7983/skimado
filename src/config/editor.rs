@@ -21,6 +21,8 @@ pub struct Editor {
     good: Option<String>,
     /// 書き換える前の中身。新しいものほど後ろ。
     history: Vec<String>,
+    /// 元に戻す前の中身。最後に戻したものほど後ろ。
+    undone: Vec<String>,
 }
 
 impl Editor {
@@ -30,6 +32,7 @@ impl Editor {
             text: None,
             good: None,
             history: Vec::new(),
+            undone: Vec::new(),
         }
     }
 
@@ -63,6 +66,8 @@ impl Editor {
         if config != before {
             self.write(edited)?;
             self.history.push(text);
+            // 新しく変えたら、戻したものの続きではなくなる。
+            self.undone.clear();
         }
         Ok(config)
     }
@@ -77,13 +82,35 @@ impl Editor {
     }
 
     fn undo_now(&mut self) -> Result<Config, ConfigError> {
-        let (config, _) = self.load()?;
+        let (config, now) = self.load()?;
         let Some(text) = self.history.last().cloned() else {
             return Ok(config);
         };
         let config = parse(&text, folder(&self.path))?;
         self.write(text)?;
         self.history.pop();
+        self.undone.push(now);
+        Ok(config)
+    }
+
+    pub fn can_redo(&self) -> bool {
+        !self.undone.is_empty()
+    }
+
+    /// 最後の `undo` の前に戻す。ほかのアプリが書き換えていれば、`undo` と同じように、何もしない。
+    pub fn redo(&mut self) -> Result<Config, ConfigError> {
+        exclusively(&self.path.clone(), || self.redo_now())
+    }
+
+    fn redo_now(&mut self) -> Result<Config, ConfigError> {
+        let (config, now) = self.load()?;
+        let Some(text) = self.undone.last().cloned() else {
+            return Ok(config);
+        };
+        let config = parse(&text, folder(&self.path))?;
+        self.write(text)?;
+        self.undone.pop();
+        self.history.push(now);
         Ok(config)
     }
 
@@ -141,6 +168,9 @@ impl Editor {
     fn load(&mut self) -> Result<(Config, String), ConfigError> {
         let text = read(&self.path);
         let before = mem::replace(&mut self.text, text.as_ref().ok().cloned());
+        if self.text != before {
+            self.undone.clear();
+        }
         match &self.text {
             _ if self.text == before => {}
             Some(text) => trace::extend(&mut self.history, before.as_deref(), &self.path, text),
@@ -227,6 +257,47 @@ mod tests {
         assert_eq!(opened.text(), EXAMPLE);
         let files = fs::read_dir(opened.dir.path()).unwrap().count();
         assert_eq!(files, 1, "一時ファイルが残っている");
+    }
+
+    #[test]
+    fn undone_changes_can_be_redone_until_something_new() {
+        let mut opened = Opened::new("editor-redo");
+        let mut texts = vec![opened.text()];
+        for gap in [8, 16, 20, 24] {
+            opened.editor.apply(&Change::Gap(gap)).unwrap();
+            texts.push(opened.text());
+        }
+        assert!(!opened.editor.can_redo());
+        for text in texts.iter().rev().skip(1) {
+            opened.editor.undo().unwrap();
+            assert_eq!(opened.text(), *text);
+        }
+        for text in &texts[1..] {
+            assert!(opened.editor.can_redo());
+            opened.editor.redo().unwrap();
+            assert_eq!(opened.text(), *text);
+        }
+        assert!(!opened.editor.can_redo());
+
+        opened.editor.undo().unwrap();
+        // 同じ値を選んでも、変えたことにならない。
+        opened.editor.apply(&Change::Gap(20)).unwrap();
+        assert!(opened.editor.can_redo());
+        opened.editor.apply(&Change::Gap(4)).unwrap();
+        assert!(!opened.editor.can_redo());
+        assert_eq!(opened.editor.redo().unwrap().look.gap, 4);
+    }
+
+    #[test]
+    fn redo_never_overwrites_what_another_app_wrote() {
+        let mut opened = Opened::new("editor-redo-outside");
+        opened.editor.apply(&Change::Gap(8)).unwrap();
+        opened.editor.undo().unwrap();
+        let other = opened.text().replace("radius = 8", "radius = 20");
+        opened.write(&other);
+        assert_eq!(opened.editor.redo().unwrap().look.radius, 20);
+        assert_eq!(opened.text(), other);
+        assert!(!opened.editor.can_redo());
     }
 
     #[test]
