@@ -134,6 +134,17 @@ pub fn row(
         .child(control)
 }
 
+/// `row` と、そこから開いた `rest`。`card` に渡すと、1つの行になり、間に線が入らない。
+pub fn opened(row: Div, rest: impl IntoIterator<Item = Div>) -> Div {
+    let rest = rest.into_iter().map(inner);
+    div().child(row).child(div().pb(px(8.)).children(rest))
+}
+
+/// まとまりの中の行。`panel` の余白を足すと、`panel` に直に置いた行と同じ高さになる。
+pub fn inner(row: Div) -> Div {
+    row.min_h(px(40.)).py(px(2.))
+}
+
 /// 使えない行を、薄くする。
 pub fn dim(row: Div, is_disabled: bool) -> Div {
     row.when(is_disabled, |row| row.opacity(style::DISABLED))

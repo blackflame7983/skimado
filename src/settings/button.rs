@@ -12,7 +12,7 @@ use super::{
     board::Shown,
     chooser::Purpose,
     entry::{Entry, Owner},
-    parts::{self, Choice, Choices, panel, pressable, row},
+    parts::{self, Choice, Choices, inner, opened, panel, pressable, row},
     style,
     view::{Field, Settings},
 };
@@ -643,34 +643,37 @@ impl Settings {
     ) -> Div {
         let does = self.boards.button.shown_does(button);
         let label = self.boards.button.label.draw("ボタンの名前", window, cx);
-        let mut rows = vec![
-            row(
-                "名前",
-                None,
-                self.boards.button.label.refusal(cx),
-                label.w(FIELD),
-            ),
-            self.icon_row(button, window, cx),
-        ];
-        if self.boards.button.choosing_icon.is_some() {
-            rows.push(self.icon_choices(button, does, window, cx));
-        }
+        let mut rows = vec![row(
+            "名前",
+            None,
+            self.boards.button.label.refusal(cx),
+            label.w(FIELD),
+        )];
+        let icon = self.icon_row(button, window, cx);
+        rows.push(match self.boards.button.choosing_icon {
+            Some(_) => opened(inner(icon), [self.icon_choices(button, does, window, cx)]),
+            None => icon,
+        });
         let select = parts::select(&self.boards.button.does, "押したとき", window, cx);
-        rows.push(row(
+        let action = row(
             "押したとき",
             None,
             self.problem(Field::Action),
             select.w(FIELD),
-        ));
-        match does {
-            Does::Nothing | Does::NextPage | Does::Dashboard | Does::Settings => {}
-            Does::Launch => rows.extend(self.launch_rows(button, window, cx)),
-            Does::Keys => rows.extend(self.key_rows(button, window, cx)),
+        );
+        let rest = match does {
+            Does::Nothing | Does::NextPage | Does::Dashboard | Does::Settings => Vec::new(),
+            Does::Launch => self.launch_rows(button, window, cx),
+            Does::Keys => self.key_rows(button, window, cx),
             Does::Page => {
                 let select = parts::select(&self.boards.button.page, "開くページ", window, cx);
-                rows.push(row("開くページ", None, None, select.w(FIELD)));
+                vec![row("開くページ", None, None, select.w(FIELD))]
             }
-        }
+        };
+        rows.push(match rest.is_empty() {
+            true => action,
+            false => opened(inner(action), rest),
+        });
         panel(about(Kind::Button).name, rows)
     }
 

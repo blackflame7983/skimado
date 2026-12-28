@@ -90,7 +90,7 @@ pub struct Feature {
 
 impl Settings {
     pub fn plugins_page(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
-        let mut rows = self.assistant_rows(window, cx);
+        let mut rows = vec![self.assistant_row(window, cx)];
         for plugin in [
             Plugin::Orca,
             Plugin::T3Code,
@@ -98,7 +98,7 @@ impl Settings {
             Plugin::Codex,
             Plugin::AmazonMusic,
         ] {
-            rows.extend(self.plugin_rows(plugin, window, cx));
+            rows.push(self.plugin_row(plugin, window, cx));
         }
         div()
             .child(title("追加機能"))
@@ -106,7 +106,7 @@ impl Settings {
             .child(card(rows))
     }
 
-    fn plugin_rows(&self, plugin: Plugin, window: &mut Window, cx: &mut Context<Self>) -> Vec<Div> {
+    fn plugin_row(&self, plugin: Plugin, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let about = about(plugin);
         let toggle = switch(
             about.name,
@@ -127,18 +127,18 @@ impl Settings {
             ],
             more: Vec::new(),
         };
-        self.feature_rows(feature, window, cx)
+        self.feature_row(feature, window, cx)
     }
 
     /// `feature` の行と、開いていれば、その説明。
     ///
     /// 全部の説明を並べると、文字ばかりになって、選ぶものを見つけにくい。
-    pub fn feature_rows(
+    pub fn feature_row(
         &self,
         feature: Feature,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Vec<Div> {
+    ) -> Div {
         let field = feature.field;
         let is_open = self.explained == Some(field);
         let id = SharedString::from(format!("about-{}", feature.name));
@@ -172,7 +172,7 @@ impl Settings {
         let note = Some(feature.note.into());
         let row = parts::row(feature.name, note, self.problem(field), control);
         if !is_open {
-            return vec![row];
+            return row;
         }
         let fact = |(label, text): (&'static str, &'static str)| {
             div()
@@ -186,12 +186,8 @@ impl Settings {
             .flex_col()
             .gap(px(6.))
             .px(style::INSET)
-            .pt(px(4.))
-            .pb(px(12.))
             .children(feature.facts.into_iter().map(fact));
-        // 説明は、行の続きに見せる。
-        let whole = div().child(row).child(facts);
-        iter::once(whole).chain(feature.more).collect()
+        parts::opened(row, iter::once(facts).chain(feature.more))
     }
 
     /// オンにするときは、要る許可を先に求める。

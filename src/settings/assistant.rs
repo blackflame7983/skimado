@@ -54,7 +54,7 @@ fn command(client: Client, path: &Path) -> Option<String> {
 }
 
 impl Settings {
-    pub fn assistant_rows(&self, window: &mut Window, cx: &mut Context<Self>) -> Vec<Div> {
+    pub fn assistant_row(&self, window: &mut Window, cx: &mut Context<Self>) -> Div {
         const NAME: &str = "AI からの変更";
         let is_on = self.config.assistant;
         let toggle = switch(
@@ -104,7 +104,7 @@ impl Settings {
                 .map(|client| self.connect(client, window, cx))
                 .collect(),
         };
-        self.feature_rows(feature, window, cx)
+        self.feature_row(feature, window, cx)
     }
 
     /// `client` をつなぐコマンドを、写すボタンの行。

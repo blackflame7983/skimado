@@ -7,7 +7,7 @@ use gpui::{
 use gpui_kit::base::Button;
 
 use super::{
-    parts::{self, Knob, card, heading, pressable, row, segments, small, switch, title},
+    parts::{self, Knob, card, heading, opened, pressable, row, segments, small, switch, title},
     preview, style,
     view::{Field, Settings},
 };
@@ -234,11 +234,15 @@ impl Settings {
         let width = window.viewport_size().width - style::SIDE_WIDTH - style::MARGIN * 2.;
         let mut rows = Vec::new();
         for paint in Paint::ALL {
-            rows.push(self.paint_row(paint, &shown, window, cx));
-            if self.painting == Some(paint) {
-                rows.push(self.paint_dots(paint, &shown, window, cx));
-                rows.extend(self.picker.rows(window, cx));
-            }
+            let row = self.paint_row(paint, &shown, window, cx);
+            rows.push(match self.painting == Some(paint) {
+                true => {
+                    let mut rest = vec![self.paint_dots(paint, &shown, window, cx)];
+                    rest.extend(self.picker.rows(window, cx));
+                    opened(row, rest)
+                }
+                false => row,
+            });
         }
         let materials = [
             ("フラット", Material::Flat),

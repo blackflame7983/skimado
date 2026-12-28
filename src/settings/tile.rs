@@ -9,7 +9,7 @@ use super::{
     board::{Shown, Step},
     drag::{self, Held},
     look::{ACCENTS, Picker, TEXTS, TILES, to_rgb},
-    parts::{self, PANEL_ROW, panel, pressable, row, stepper, switch},
+    parts::{self, PANEL_ROW, inner, opened, panel, pressable, row, small, stepper, switch},
     style,
     view::Settings,
 };
@@ -176,7 +176,12 @@ impl Settings {
                 let control = switch(item.label, is_on, change, window, cx);
                 row(item.label, None, None, control)
             }
-            ItemValue::List(choices) => self.list(index, key, choices, window, cx),
+            ItemValue::List(choices) => {
+                let label = small(item.label).px(style::INSET).py(px(4.));
+                div()
+                    .child(label)
+                    .child(self.list(index, key, choices, window, cx))
+            }
         }
     }
 
@@ -272,11 +277,15 @@ impl Settings {
         let colors = page.tiles[tile].colors;
         let mut rows = Vec::new();
         for (index, tint) in TINTS.iter().enumerate() {
-            rows.push(self.tint_row(index, tint, &colors, window, cx));
-            if self.boards.tints.open == Some(index) {
-                rows.push(self.tint_dots(tint, &colors, window, cx));
-                rows.extend(self.boards.tints.picker.rows(window, cx));
-            }
+            let row = self.tint_row(index, tint, &colors, window, cx);
+            rows.push(match self.boards.tints.open == Some(index) {
+                true => {
+                    let mut rest = vec![self.tint_dots(tint, &colors, window, cx)];
+                    rest.extend(self.boards.tints.picker.rows(window, cx));
+                    opened(inner(row), rest)
+                }
+                false => row,
+            });
         }
 
         let place = page.tiles[tile].place;
