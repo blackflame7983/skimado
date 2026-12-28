@@ -230,15 +230,20 @@ impl Settings {
                 .when(is_last, |switch| switch.opacity(style::DISABLED));
             let is_held = held.is_some_and(|(from, _)| from == index);
             rows.push(
-                row(choice.label.clone(), None, None, control)
-                    .relative()
-                    .min_h(PANEL_ROW)
-                    .h(PANEL_ROW)
-                    .py(px(0.))
-                    .pl(GRIP)
-                    .when(place > 0, |row| row.border_t_1().border_color(style::LINE))
-                    .when(is_held, |row| row.bg(style::FIELD))
-                    .when(choice.is_on, |row| row.child(grip())),
+                row(
+                    choice.label.clone(),
+                    is_last.then(|| "最後の1つは消せません".into()),
+                    None,
+                    control,
+                )
+                .relative()
+                .min_h(PANEL_ROW)
+                .h(PANEL_ROW)
+                .py(px(0.))
+                .pl(GRIP)
+                .when(place > 0, |row| row.border_t_1().border_color(style::LINE))
+                .when(is_held, |row| row.bg(style::FIELD))
+                .when(choice.is_on, |row| row.child(grip())),
             );
         }
         let find = move |_: &Self, position: Point<Pixels>, _: &Window| {
@@ -298,15 +303,16 @@ impl Settings {
         }
 
         let place = page.tiles[tile].place;
-        let mut side = |label, value, step: fn(i8) -> Step| {
+        let mut side = |label, value, step: fn(i8) -> Step, full: &'static str| {
             let edits = [-1, 1].map(|by| step(by).edit(page, tile));
-            stepper(label, value, edits, Self::edit_tile, window, cx)
+            // 反対側へは広げない。「＋」と「−」を押して戻すたびに、タイルがずれていく。
+            let note = edits[1].is_none().then(|| full.into());
+            let control = stepper(label, value, edits, Self::edit_tile, window, cx);
+            row(label, note, None, control)
         };
-        let width = side("幅", place.width, Step::Width);
-        let height = side("高さ", place.height, Step::Height);
         let sides = [
-            row("幅", None, None, width),
-            row("高さ", None, None, height),
+            side("幅", place.width, Step::Width, "右に空きがありません"),
+            side("高さ", place.height, Step::Height, "下に空きがありません"),
         ];
         // 色のつまみを開いても、大きさの行は動かさない。
         div()

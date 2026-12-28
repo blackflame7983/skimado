@@ -237,32 +237,30 @@ impl Settings {
             )
             .on_click(cx.listener(|settings, _, window, cx| settings.set_hotkey(None, window, cx)))
         });
+        let animations = segments(
+            "ダッシュボードの動き",
+            &animations,
+            animation,
+            is_disabled,
+            set_animation,
+            window,
+            cx,
+        );
+        let keys = div().flex().gap(px(8.)).children(clear).child(record);
+        // 理由は薄くしない。
+        let why = is_disabled.then(|| "「ダッシュボード」にページを足すと、使えます".into());
         card([
-            dim(
-                row(
-                    "動き",
-                    None,
-                    self.problem(Field::Animation),
-                    segments(
-                        "ダッシュボードの動き",
-                        &animations,
-                        animation,
-                        is_disabled,
-                        set_animation,
-                        window,
-                        cx,
-                    ),
-                ),
-                is_disabled,
+            row(
+                "動き",
+                why.clone(),
+                self.problem(Field::Animation),
+                dim(animations, is_disabled),
             ),
-            dim(
-                row(
-                    "キー",
-                    Some("どのアプリを使っているときでも効きます".into()),
-                    self.problem(Field::Hotkey),
-                    div().flex().gap(px(8.)).children(clear).child(record),
-                ),
-                is_disabled,
+            row(
+                "キー",
+                why.or_else(|| Some("どのアプリを使っているときでも効きます".into())),
+                self.problem(Field::Hotkey),
+                dim(keys, is_disabled),
             ),
         ])
     }

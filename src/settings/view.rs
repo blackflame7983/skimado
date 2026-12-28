@@ -131,9 +131,14 @@ pub enum Field {
     /// 並びの見本の下。
     Board,
     PageName,
-    Grid,
+    Columns,
+    Rows,
     /// おすすめの並びの行。
     Arrange,
+    /// ページの順番の行。
+    PageOrder,
+    /// ページを消す行。
+    RemovePage,
     /// ボタンの名前。
     Label,
     Icon,
@@ -684,6 +689,8 @@ impl Settings {
         }
         if self.page != page {
             self.scroll = ScrollHandle::new();
+            // 前のページでの理由。
+            self.problem = None;
         }
         self.page = page;
         match page {
