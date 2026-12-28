@@ -43,6 +43,8 @@ pub enum Change {
     Assistant(bool),
     Page(PageChange),
     Calendar(CalendarEdit),
+    /// 順に当てる。1回で元に戻せる。
+    All(Vec<Change>),
 }
 
 impl Change {
@@ -62,6 +64,10 @@ impl Change {
         let (section, key, value) = match self {
             Self::Page(change) => return change.apply(body),
             Self::Calendar(edit) => return edit.apply(body),
+            Self::All(changes) => {
+                let mut changes = changes.iter();
+                return changes.try_fold(body.to_owned(), |body, change| change.edit(&body));
+            }
             Self::Monitor(MonitorSelector::Auto) => ("monitor", "select", Some("auto".into())),
             Self::Monitor(MonitorSelector::Primary) => {
                 ("monitor", "select", Some("primary".into()))
@@ -619,5 +625,13 @@ id = \"board\"
         for change in [Change::Gap(8), Change::Color(Paint::Accent, None)] {
             assert!(change.apply("version = ").is_err(), "{change:?}");
         }
+    }
+
+    #[test]
+    fn changes_made_together_are_applied_in_order() {
+        let both = Change::All(vec![Change::Gap(4), Change::Radius(2), Change::Gap(6)]);
+        let one_by_one = edited(&edited(BUSY, Change::Radius(2)), Change::Gap(6));
+        assert_eq!(edited(BUSY, both), one_by_one);
+        assert_eq!(edited(BUSY, Change::All(Vec::new())), BUSY);
     }
 }

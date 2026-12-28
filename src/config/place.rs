@@ -98,6 +98,43 @@ impl Page {
     ///
     /// いちばん広く取れる大きさで、上の行から探す。
     pub fn vacancy(&self, width: u8, height: u8) -> Option<Place> {
+        self.search(width, height, |place| self.is_free(place, None))
+    }
+
+    /// 幅 `width`、高さ `height` のタイルを `count` 枚、重ねずに置ける場所。全部は入らなければ `None`。
+    ///
+    /// `over` の列と行のマスが空いていれば、1枚目はそのマスを含む所に置く。
+    pub fn vacancies(
+        &self,
+        (width, height): (u8, u8),
+        count: usize,
+        over: Option<[u8; 2]>,
+    ) -> Option<Vec<Place>> {
+        let cell = over.map(|[column, row]| Place {
+            column,
+            row,
+            width: 1,
+            height: 1,
+        });
+        let cell = cell.filter(|&cell| self.is_free(cell, None));
+        let find = |width, height| {
+            let mut places: Vec<Place> = Vec::new();
+            for index in 0..count {
+                let cell = cell.filter(|_| index == 0);
+                places.push(self.search(width, height, |place| {
+                    self.is_free(place, None)
+                        && places.iter().all(|other| !other.overlaps(place))
+                        && cell.is_none_or(|cell| cell.overlaps(place))
+                })?);
+            }
+            Some(places)
+        };
+        // 広く取ると入りきらなくても、1マスずつなら入ることがある。
+        find(width, height).or_else(|| find(1, 1))
+    }
+
+    /// `fits` に合う場所を、広く取れる大きさから、上の行から探す。
+    fn search(&self, width: u8, height: u8, fits: impl Fn(Place) -> bool) -> Option<Place> {
         let Grid { columns, rows } = self.grid;
         let mut sizes: Vec<_> = sizes(width.min(columns), height.min(rows)).collect();
         sizes.sort_by_key(|&(w, h)| {
@@ -114,7 +151,7 @@ impl Page {
                     width,
                     height,
                 })
-                .find(|&place| self.is_free(place, None))
+                .find(|&place| fits(place))
         })
     }
 }
@@ -241,6 +278,28 @@ mod tests {
         let hooked = page(4, 4, &[[2, 2, 3, 3]]);
         assert_eq!(hooked.vacancy(4, 2), Some(at([1, 1, 4, 1])));
         assert_eq!(hooked.vacancy(2, 4), Some(at([1, 1, 1, 4])));
+    }
+
+    #[test]
+    fn tiles_added_together_start_at_the_cell_and_never_overlap() {
+        let page = page(4, 2, &[[1, 1, 1, 2]]);
+        let find = |size, count, over| page.vacancies(size, count, over);
+        let places = |places: &[[u8; 4]]| Some(places.iter().copied().map(at).collect::<Vec<_>>());
+        assert_eq!(find((1, 2), 1, None), places(&[[2, 1, 1, 2]]));
+        // 下の行のマスを指しても、そのマスを含む所に広く置く。
+        assert_eq!(find((1, 2), 1, Some([3, 2])), places(&[[3, 1, 1, 2]]));
+        assert_eq!(
+            find((1, 2), 2, Some([3, 2])),
+            places(&[[3, 1, 1, 2], [2, 1, 1, 2]])
+        );
+        // ふさがったマスなら、ほかの空いている所。
+        assert_eq!(find((1, 2), 1, Some([1, 1])), places(&[[2, 1, 1, 2]]));
+        // 4枚は、1マスずつなら入る。
+        assert_eq!(
+            find((1, 2), 4, Some([4, 2])),
+            places(&[[4, 2, 1, 1], [2, 1, 1, 1], [3, 1, 1, 1], [4, 1, 1, 1]])
+        );
+        assert_eq!(find((1, 2), 7, None), None);
     }
 
     #[test]

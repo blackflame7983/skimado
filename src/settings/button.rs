@@ -32,6 +32,9 @@ const FIELD: Pixels = px(200.);
 /// 板に出す絵の大きさ。
 const PICTURE: Pixels = px(24.);
 
+/// Unicode で表せない名前。
+pub const UNWRITABLE: &str = "この名前は、設定に書けません";
+
 /// ボタンを押したときにすることの種類。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Does {
@@ -227,6 +230,16 @@ fn target_name(path: &str) -> Option<String> {
         true => Some(folder_name(path)),
         // フォルダーかどうかは、読まないとわからない。つながらない場所だと、画面が止まる。
         false => Some(Path::new(path).file_stem()?.to_str()?.to_owned()),
+    }
+}
+
+/// 開くものにするファイルかフォルダーの、ボタンの名前。
+///
+/// つながらない場所を指していると時間がかかるので、バックグラウンドのスレッドから呼ぶ。
+pub fn place_name(path: &str) -> String {
+    match Path::new(path).is_dir() {
+        true => folder_name(path),
+        false => target_name(path).unwrap_or_else(|| path.to_owned()),
     }
 }
 
@@ -566,7 +579,7 @@ impl Settings {
             let Some(path) = path else { return };
             match path.into_os_string().into_string() {
                 Ok(path) => set(settings, path, window, cx),
-                Err(_) => settings.report(field, "この名前は、設定に書けません", cx),
+                Err(_) => settings.report(field, UNWRITABLE, cx),
             }
         });
     }

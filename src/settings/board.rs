@@ -3,10 +3,11 @@
 use std::{cell::Cell, rc::Rc, sync::Arc};
 
 use gpui::{
-    Anchor, App, Bounds, Context, Div, FocusHandle, FontWeight, InteractiveElement as _,
-    IntoElement as _, KeyDownEvent, Keystroke, MouseButton, ParentElement as _, Pixels, Point,
-    Role, ScrollHandle, SharedString, Stateful, StatefulInteractiveElement as _, Styled as _,
-    Window, canvas, deferred, div, prelude::FluentBuilder as _, px, size,
+    Anchor, App, Bounds, Context, Div, DragMoveEvent, ExternalPaths, FocusHandle, FontWeight,
+    InteractiveElement as _, IntoElement as _, KeyDownEvent, Keystroke, MouseButton,
+    ParentElement as _, Pixels, Point, Role, ScrollHandle, SharedString, Stateful,
+    StatefulInteractiveElement as _, Styled as _, Window, canvas, deferred, div,
+    prelude::FluentBuilder as _, px, size,
 };
 use gpui_kit::{
     base::{InteractiveElementExt as _, Popover},
@@ -17,6 +18,7 @@ use super::{
     button::ButtonPanel,
     chooser::{Opened, Purpose},
     drag::{self, Drag, Held},
+    dropped::{Aim, Over},
     entry::Entry,
     mini::{Face, Mini},
     parts::{self, pressable, title},
@@ -27,8 +29,8 @@ use super::{
 use crate::{
     advice,
     config::{
-        Action, Board, Change, Config, Grid, Kind, Landing, Page, PageChange, PageEdit, Pages,
-        Place, Setting, Tile, TileEdit, Widget,
+        Action, Board, Change, Config, Fields, Grid, Kind, Landing, Page, PageChange, PageEdit,
+        Pages, Place, Setting, Tile, TileEdit, Widget,
     },
     platform::system,
     theme::Theme,
@@ -88,6 +90,8 @@ pub struct Boards {
     dock: Chosen,
     dashboard: Chosen,
     pub drag: Option<Drag>,
+    /// 見本の上に引いてきた、ほかのアプリのファイル。
+    pub over: Option<Over>,
     /// 「＋ タイル」の一覧を出しているか。
     is_adding: bool,
     /// 「移す」の行き先を出しているか。
@@ -106,7 +110,7 @@ pub struct Boards {
     trash: Rc<Cell<Bounds<Pixels>>>,
     pub tabs: ScrollHandle,
     /// 見本。タイルを引いたり、足したり、消したりしたあとに、キーを受け取る。
-    focus: FocusHandle,
+    pub focus: FocusHandle,
 }
 
 impl Boards {
@@ -115,6 +119,7 @@ impl Boards {
             dock: Chosen::default(),
             dashboard: Chosen::default(),
             drag: None,
+            over: None,
             is_adding: false,
             is_sending: false,
             chooser: None,
@@ -256,6 +261,14 @@ fn landing_on(
         })
 }
 
+/// 足すボタンに書く項目。
+pub fn button_fields(label: &str, action: Option<&Action>, pages: &Pages) -> Fields {
+    vec![
+        ("label", Some(Setting::text(label))),
+        ("action", action.map(|action| action.setting(pages))),
+    ]
+}
+
 fn to_name(board: Board) -> &'static str {
     Screen::Board(board).label()
 }
@@ -348,7 +361,12 @@ impl Settings {
     }
 
     /// 見ているページのタイルを選ぶ。`None` なら、ページを選ぶ。
-    fn choose(&mut self, tile: Option<usize>, window: &mut Window, cx: &mut Context<Self>) -> bool {
+    pub fn choose(
+        &mut self,
+        tile: Option<usize>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
         let Some(board) = self.board().filter(|_| self.commit(window, cx)) else {
             return false;
         };
@@ -424,16 +442,13 @@ impl Settings {
         self.boards.is_adding = false;
         cx.notify();
         let Some(shown) = self.shown() else { return };
-        let (mut width, mut height) = about(kind).size;
-        let mut fields = Vec::new();
-        if kind == Kind::Button {
-            fields.push(("label", Some(Setting::text(label))));
-            fields.push(("action", action.map(|action| action.setting(&shown.pages))));
-            // 左右の辺のドックでは、厚さの方向が横になる。
-            if shown.board == Board::Dock && self.config.dock.edge.is_vertical() {
-                (width, height) = (height, width);
-            }
-        }
+        let ((width, height), fields) = match kind {
+            Kind::Button => (
+                self.button_size(shown.board),
+                button_fields(label, action, &shown.pages),
+            ),
+            _ => (about(kind).size, Vec::new()),
+        };
         let Some(place) = shown.page().vacancy(width, height) else {
             return self.report_full(cx);
         };
@@ -441,6 +456,16 @@ impl Settings {
         if self.edit(Field::Board, edit, window, cx) {
             self.choose(Some(shown.page().tiles.len()), window, cx);
             self.boards.focus.focus(window, cx);
+        }
+    }
+
+    /// `board` に足すボタンの、幅と高さ。
+    pub fn button_size(&self, board: Board) -> (u8, u8) {
+        let (width, height) = about(Kind::Button).size;
+        // 左右の辺のドックでは、厚さの方向が横になる。
+        match board == Board::Dock && self.config.dock.edge.is_vertical() {
+            true => (height, width),
+            false => (width, height),
         }
     }
 
@@ -633,7 +658,7 @@ impl Settings {
 
 /// 描画。
 impl Settings {
-    fn mini<'a>(&self, shown: &'a Shown, window: &Window) -> Mini<'a> {
+    pub fn mini<'a>(&self, shown: &'a Shown, window: &Window) -> Mini<'a> {
         let actual = advice::actual(&self.config, self.topology(), shown.board);
         let height = window.viewport_size().height;
         let height = match actual.height > actual.width {
@@ -715,10 +740,10 @@ impl Settings {
             None => parts::small(match (shown.tile, is_tall) {
                 (Some(_), _) => "引っぱると動き、右下の角で大きさが変わります。",
                 (None, true) => {
-                    "タイルを選ぶと、ここに設定が出ます。引っぱると動き、右下の角で大きさが変わります。"
+                    "タイルを選ぶと、ここに設定が出ます。ファイルやフォルダーを見本に落とすと、ボタンになります。"
                 }
                 (None, false) => {
-                    "タイルを選ぶと、下に設定が出ます。引っぱると動き、右下の角で大きさが変わります。"
+                    "タイルを選ぶと、下に設定が出ます。ファイルやフォルダーを見本に落とすと、ボタンになります。"
                 }
             }),
         };
@@ -1004,8 +1029,31 @@ impl Settings {
                 .border_2()
                 .border_color(color)
         };
+        // ほかのアプリから引いてきたファイルを、離すと置く場所。
+        let aimed: Vec<_> = match self.aimed(shown, mini, cx) {
+            Some(Aim::Button(tile)) => vec![page.tiles[tile].place],
+            Some(Aim::Places(places)) => places,
+            None => Vec::new(),
+        };
+        let aimed = aimed
+            .into_iter()
+            .map(|place| outline(mini.bounds(place), style::ACCENT));
+        let aimed: Vec<_> = aimed.collect();
         let board = div()
             .track_focus(&self.boards.focus)
+            .on_drag_move(
+                cx.listener(|settings, event: &DragMoveEvent<ExternalPaths>, _, cx| {
+                    let count = event.drag(cx).paths().len();
+                    // `mini` の位置は、縁の内側から数える。
+                    let position = event.event.position - event.bounds.origin;
+                    let position = position.map(|side| side - BORDER);
+                    let is_over = event.bounds.contains(&event.event.position);
+                    settings.fly_over(is_over.then_some(Over { position, count }), cx);
+                }),
+            )
+            .on_drop(cx.listener(|settings, files: &ExternalPaths, window, cx| {
+                settings.drop_files(files.paths(), window, cx);
+            }))
             // 下の設定にいるときのキーは、受け取らない。
             .on_key_down(cx.listener(|settings, event: &KeyDownEvent, window, cx| {
                 settings.press_key(&event.keystroke, None, window, cx);
@@ -1077,6 +1125,7 @@ impl Settings {
             .children(frame)
             .children(mark)
             .children(lifted)
+            .children(aimed)
             .child(drag::layer(find, cx))
     }
 

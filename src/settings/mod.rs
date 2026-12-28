@@ -10,6 +10,7 @@ mod calendars;
 mod changed;
 mod chooser;
 mod drag;
+mod dropped;
 mod entry;
 mod finger;
 mod fonts;
