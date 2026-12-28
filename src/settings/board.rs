@@ -633,11 +633,6 @@ impl Settings {
 
 /// 描画。
 impl Settings {
-    /// ページの左右の余白を除いた幅。
-    fn width(window: &Window) -> Pixels {
-        window.viewport_size().width - style::SIDE_WIDTH - style::MARGIN * 2.
-    }
-
     fn mini<'a>(&self, shown: &'a Shown, window: &Window) -> Mini<'a> {
         let actual = advice::actual(&self.config, self.topology(), shown.board);
         let height = window.viewport_size().height;
@@ -645,7 +640,7 @@ impl Settings {
             true => height - AROUND,
             false => height * SHARE,
         };
-        let space = size(Self::width(window), height).map(|side| side - BORDER * 2.);
+        let space = size(style::page_width(window), height).map(|side| side - BORDER * 2.);
         let gap = px(self.config.look.gap as f32);
         Mini::fit(shown.page(), actual, gap, space)
     }
@@ -668,10 +663,12 @@ impl Settings {
         let tabs = self.tabs(&shown, window, cx);
         let preview = self.preview(&shown, &mini, window, cx);
         let toolbar = self.toolbar(&shown, is_tall, window, cx);
-        let mut width = Self::width(window);
+        let mut width = style::page_width(window);
         if is_tall {
             width -= mini.size().width + BORDER * 2. + ASIDE;
         }
+        // 見本は、広いほうが触りやすいので、上限を付けない。
+        let width = width.min(style::COLUMN);
         let panels = match shown.tile {
             Some(tile) => self.tile_panels(&shown, tile, width, window, cx),
             None => self.page_panel(&shown, window, cx),
@@ -685,12 +682,21 @@ impl Settings {
                     .items_start()
                     .gap(ASIDE)
                     .child(preview.flex_none())
-                    .child(div().flex_1().min_w_0().child(toolbar).child(panels)),
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .max_w(style::COLUMN)
+                            .child(toolbar)
+                            .child(panels),
+                    ),
             ),
-            false => page
-                .child(preview.mx_auto())
-                .child(toolbar.mt(px(4.)))
-                .child(panels),
+            false => page.child(preview.mx_auto()).child(
+                div()
+                    .max_w(style::COLUMN)
+                    .child(toolbar.mt(px(4.)))
+                    .child(panels),
+            ),
         }
     }
 

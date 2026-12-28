@@ -284,16 +284,19 @@ impl Settings {
 
     /// 見出しと見本。下をスクロールしても、見えるように残す。
     pub fn look_head(&self, window: &Window, cx: &Context<Self>) -> Div {
-        let width = window.viewport_size().width - style::SIDE_WIDTH - style::MARGIN * 2.;
-        div()
+        let width = style::column_width(window);
+        let head = div()
+            .max_w(style::COLUMN)
             .child(title("見た目"))
             .child(preview::draw(&self.shown_look(cx), width, cx))
-            .child(small("ドックの実物も、変えるとすぐに変わります。").mt(px(8.)))
+            .child(small("ドックの実物も、変えるとすぐに変わります。").mt(px(8.)));
+        // 下の線は、幅いっぱいに引く。
+        div().child(head)
     }
 
     pub fn look(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let shown = self.shown_look(cx);
-        let width = window.viewport_size().width - style::SIDE_WIDTH - style::MARGIN * 2.;
+        let width = style::column_width(window);
         let mut rows = Vec::new();
         for paint in Paint::ALL {
             let row = self.paint_row(paint, &shown, window, cx);

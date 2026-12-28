@@ -789,7 +789,10 @@ impl Settings {
             .pt(if above.is_some() { px(4.) } else { px(20.) })
             .pb(px(20.))
             .children(within.map(|head| head.mb(px(16.))))
-            .child(contents);
+            .child(match self.page {
+                Page::Board(_) => contents,
+                _ => contents.max_w(style::COLUMN),
+            });
         let area = div()
             .id(self.page.id())
             .size_full()

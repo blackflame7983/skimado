@@ -1,6 +1,6 @@
 //! 設定画面の色と大きさ。ドックの `[look]` を変えても、変わらない。
 
-use gpui::{App, Pixels, Rgba, px};
+use gpui::{App, Pixels, Rgba, Window, px};
 use gpui_kit::component::{Theme, ThemeMode};
 
 pub const FONT: &str = "Yu Gothic UI";
@@ -55,8 +55,20 @@ pub const TOUCHABLE: Pixels = px(40.);
 pub const SIDE_WIDTH: Pixels = px(164.);
 /// ページの左右の余白。
 pub const MARGIN: Pixels = px(20.);
+/// 行を並べる所の幅の上限。広げすぎると、行の名前と右端の操作が離れて、目で追えない。
+pub const COLUMN: Pixels = px(960.);
 /// 板の縁と、中の文字の間。
 pub const INSET: Pixels = px(16.);
+
+/// ページの左右の余白を除いた幅。
+pub fn page_width(window: &Window) -> Pixels {
+    window.viewport_size().width - SIDE_WIDTH - MARGIN * 2.
+}
+
+/// 行を並べる所の幅。
+pub fn column_width(window: &Window) -> Pixels {
+    page_width(window).min(COLUMN)
+}
 
 const fn color(hex: u32) -> Rgba {
     let [_, red, green, blue] = hex.to_be_bytes();
