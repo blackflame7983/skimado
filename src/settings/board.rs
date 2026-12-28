@@ -292,6 +292,7 @@ impl Settings {
             && self.commit_target(window, cx)
             && self.commit_calendar_names(window, cx)
             && self.commit_theme_name(window, cx)
+            && self.commit_colors(window, cx)
     }
 
     /// 見ているページ。ダッシュボードにページがなければ `None`。
@@ -332,6 +333,18 @@ impl Settings {
         if let Some(tile) = self.shown().and_then(|shown| shown.tile) {
             self.edit(Field::Board, PageEdit::Tile(tile, edit), window, cx);
         }
+    }
+
+    /// 選んだタイルを、欄に書いた文字には触れずに書き換える。
+    pub fn write_tile(&mut self, edit: TileEdit, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(shown) = self.shown() else { return };
+        let Some(tile) = shown.tile else { return };
+        let change = Change::Page(PageChange {
+            board: shown.board,
+            page: shown.index,
+            edit: PageEdit::Tile(tile, edit),
+        });
+        self.change(Field::Board, change, window, cx);
     }
 
     /// 見ているページのタイルを選ぶ。`None` なら、ページを選ぶ。

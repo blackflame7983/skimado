@@ -8,7 +8,7 @@ use gpui::{
 use super::{
     board::{Shown, Step},
     drag::{self, Held},
-    look::{ACCENTS, Picker, TEXTS, TILES, to_rgb},
+    look::{ACCENTS, HARD_TO_READ, Picker, TEXTS, TILES, to_rgb},
     parts::{self, PANEL_ROW, inner, opened, panel, pressable, row, small, stepper, switch},
     style,
     view::{Page, Settings},
@@ -81,7 +81,7 @@ impl Tints {
             |settings: &mut Settings, color, window: &mut Window, cx: &mut Context<Settings>| {
                 if let Some(open) = settings.boards.tints.open {
                     let edit = TileEdit::set(TINTS[open].key, Some(Setting::Color(color)));
-                    settings.edit_tile(edit, window, cx);
+                    settings.write_tile(edit, window, cx);
                 }
             };
         Self {
@@ -93,6 +93,10 @@ impl Tints {
                 cx,
             ),
         }
+    }
+
+    pub fn picker(&mut self) -> &mut Picker {
+        &mut self.picker
     }
 
     /// 出している色の一覧の、つまみ。
@@ -109,7 +113,8 @@ impl Settings {
             && let Some(tile) = shown.tile
         {
             let color = self.color_in(&TINTS[open], &shown.page().tiles[tile].colors);
-            self.boards.tints.picker.follow(color, window, cx);
+            let owner = format!("{:?} {}", shown.owner(), TINTS[open].key);
+            self.boards.tints.picker.follow(owner, color, window, cx);
         }
     }
 
@@ -354,6 +359,9 @@ impl Settings {
             button,
             self.boards.tints.open == Some(index),
             move |settings, window, cx| {
+                if !settings.commit(window, cx) {
+                    return;
+                }
                 let Tints { open, picker } = &mut settings.boards.tints;
                 *open = (*open != Some(index)).then_some(index);
                 picker.close();
@@ -362,7 +370,11 @@ impl Settings {
             },
             cx,
         );
-        row(tint.label, None, None, button)
+        let has_own = colors.background.is_some() || colors.text.is_some();
+        let theme = Theme::new(&self.config.look).with(colors);
+        let is_hard = tint.key == "text" && has_own && theme.is_hard_to_read();
+        let reason = is_hard.then(|| HARD_TO_READ.into());
+        row(tint.label, None, reason, button)
     }
 
     /// 「全体と同じ」と、色の丸と、「ほかの色」。

@@ -515,6 +515,8 @@ impl Settings {
         self.boards.button.restore(window, cx);
         self.themes.restore(window, cx);
         self.calendars.restore(window, cx);
+        self.picker.restore(window, cx);
+        self.boards.tints.picker().restore(window, cx);
         cx.notify();
     }
 

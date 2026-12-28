@@ -14,8 +14,10 @@ pub const CARD: Rgba = color(0x26282c);
 /// ボタンと選択の地。
 pub const FIELD: Rgba = color(0x34373d);
 pub const FIELD_HOVER: Rgba = color(0x3f434a);
-/// オフのスイッチと、一覧で指しているもの。
+/// 一覧で指しているもの。
 pub const FAINT: Rgba = color(0x4b4f57);
+/// オフのスイッチ。板から見分けられて、上の丸も見える明るさ。
+pub const OFF: Rgba = color(0x747a83);
 /// つまみの棒の、まだ通っていない所。
 pub const BAR: Rgba = color(0x3b3b3b);
 pub const BAR_EDGE: Rgba = color(0x858585);
@@ -82,4 +84,23 @@ pub fn apply(cx: &mut App) {
         theme.accent = FAINT.into();
         theme.accent_foreground = TEXT.into();
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::theme::contrast;
+
+    #[test]
+    fn edges_and_switches_stand_out() {
+        for (name, color, ground) in [
+            ("オフのスイッチ", OFF, CARD),
+            ("オフの丸", OFF_THUMB, OFF),
+            ("色の丸の縁", BAR_EDGE, CARD),
+            ("選んだ色の輪", WHITE, CARD),
+        ] {
+            let found = contrast(color, ground);
+            assert!(found >= 3., "{name}: {found}");
+        }
+    }
 }

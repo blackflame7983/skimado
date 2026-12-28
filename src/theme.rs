@@ -465,6 +465,11 @@ impl Theme {
         [self.text, self.accent, self.background].map(|color| contrast(color, self.tile))
     }
 
+    /// 文字とタイルの色が近くて、読みにくいか。自動で決めた文字の色なら、ならない。
+    pub fn is_hard_to_read(&self) -> bool {
+        contrast(self.text, self.usual_ground()) < READABLE
+    }
+
     /// 利用者が選んだ色を、タイルの上で見える明るさに寄せる。カレンダーの色に使う。
     ///
     /// 白の配色では、明るい色がタイルに溶けるため。
@@ -746,7 +751,7 @@ fn to_rgb(color: Rgba) -> Rgb {
 }
 
 /// 2色のコントラスト。1 から 21 まで。WCAG の式で求める。
-fn contrast(a: Rgba, b: Rgba) -> f32 {
+pub fn contrast(a: Rgba, b: Rgba) -> f32 {
     let (a, b) = (luminance(a) + 0.05, luminance(b) + 0.05);
     a.max(b) / a.min(b)
 }
@@ -805,6 +810,52 @@ mod tests {
             assert!(found >= PLATE, "{icon:?} は {found}");
         }
         assert_eq!(theme.plate(None), [theme.button; 2]);
+    }
+
+    #[test]
+    fn only_colors_close_to_each_other_are_hard_to_read() {
+        const WHITE: Rgb = Rgb(0xffffff);
+        const BLACK: Rgb = Rgb(0x000000);
+        for colors in Colors::ALL {
+            for material in [Material::Flat, Material::Soft, Material::Glass] {
+                let look = Look {
+                    material,
+                    ..Look::default().preset(colors)
+                };
+                assert!(
+                    !Theme::new(&look).is_hard_to_read(),
+                    "{colors:?} {material:?}"
+                );
+                // 文字を決めなければ、タイルをどの色にしても読める。
+                for tile in every_color(51) {
+                    let look = Look {
+                        tile: Some(Rgb(tile)),
+                        ..look
+                    };
+                    assert!(!Theme::new(&look).is_hard_to_read(), "{look:?}");
+                }
+            }
+        }
+        for (tile, text, is_hard) in [
+            (WHITE, WHITE, true),
+            (BLACK, BLACK, true),
+            (WHITE, BLACK, false),
+            (BLACK, WHITE, false),
+        ] {
+            let look = Look {
+                tile: Some(tile),
+                text: Some(text),
+                ..Look::default()
+            };
+            assert_eq!(Theme::new(&look).is_hard_to_read(), is_hard);
+            let colors = TileColors {
+                background: Some(tile),
+                text: Some(text),
+                accent: None,
+            };
+            let one = Theme::new(&Look::default()).with(&colors);
+            assert_eq!(one.is_hard_to_read(), is_hard);
+        }
     }
 
     /// どんな壁紙の上でも、透けたタイルの文字を読める。

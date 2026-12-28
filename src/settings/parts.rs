@@ -4,9 +4,10 @@ use std::{ops::RangeInclusive, rc::Rc};
 
 use gpui::{
     AccessibleAction, App, AppContext as _, Bounds, Context, Div, ElementId, Entity, FocusHandle,
-    Focusable as _, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _, Pixels,
-    Rgba, Role, SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, Text,
-    Window, div, point, prelude::FluentBuilder as _, px, relative, size,
+    Focusable as _, FontWeight, Hsla, InteractiveElement as _, IntoElement, ParentElement as _,
+    Pixels, Rgba, Role, SharedString, StatefulInteractiveElement as _, Styled as _, Subscription,
+    Text, Window, div, hsla, linear_color_stop, linear_gradient, point,
+    prelude::FluentBuilder as _, px, relative, size,
 };
 use gpui_kit::{
     base::{
@@ -458,7 +459,7 @@ pub fn switch(
     let left = spring((id.clone(), "thumb"), left, motion, window, cx);
     let (track, thumb) = match is_on {
         true => (style::ACCENT, style::WHITE),
-        false => (style::FAINT, style::OFF_THUMB),
+        false => (style::OFF, style::OFF_THUMB),
     };
     let change = cx.listener(move |settings, &is_on, window, cx| {
         change(settings, is_on, window, cx);
@@ -493,10 +494,33 @@ pub fn switch(
         )
 }
 
+fn hue(share: f32) -> Hsla {
+    hsla(share, 1., 0.5, 1.)
+}
+
+/// 色相の帯。つまみの中心が動く範囲に合わせる。
+fn rainbow() -> Div {
+    let parts = (0..6).map(|part| {
+        let stop = |at: usize, place| linear_color_stop(hue(at as f32 / 6.), place);
+        let fill = linear_gradient(90., stop(part, 0.), stop(part + 1, 1.));
+        div().flex_1().h_full().bg(fill)
+    });
+    let edge = px(Knob::THUMB / 2.);
+    div()
+        .absolute()
+        .left(edge)
+        .right(edge)
+        .h(px(6.))
+        .flex()
+        .children(parts)
+}
+
 /// 引きずって値を変えるつまみ。動かしている間の値は、ここだけが持つ。
 pub struct Knob {
     state: Entity<SliderState>,
     focus: FocusHandle,
+    /// 棒を、色相の帯にするか。
+    is_hue: bool,
     _moved: Subscription,
 }
 
@@ -527,8 +551,15 @@ impl Knob {
         Self {
             state,
             focus: cx.focus_handle().tab_stop(true),
+            is_hue: false,
             _moved: moved,
         }
+    }
+
+    /// 色相を選ぶつまみにする。
+    pub fn hue(mut self) -> Self {
+        self.is_hue = true;
+        self
     }
 
     pub fn value(&self, cx: &Context<Settings>) -> f32 {
@@ -594,7 +625,11 @@ impl Knob {
             .left(px(center - Self::THUMB / 2.))
             .size(px(Self::THUMB))
             .rounded_full()
-            .bg(style::ACCENT)
+            .map(|thumb| match self.is_hue {
+                // 帯のどの色の上でも、見分けられるように。
+                true => thumb.bg(style::SIDE).border_2().border_color(style::WHITE),
+                false => thumb.bg(style::ACCENT),
+            })
             .when(is_marked, |thumb| thumb.focus_ring_style(window, cx));
         let slider = Slider::new(&self.state)
             .track_focus(&self.focus)
@@ -609,8 +644,15 @@ impl Knob {
                     .flex()
                     .items_center()
                     .px(px(Self::THUMB / 2.))
-                    .child(bar(style::BAR).right_0())
-                    .child(bar(style::ACCENT).w(px(center + Self::THUMB / 2.)))
+                    .map(|track| match self.is_hue {
+                        // 両端は、どちらも赤。
+                        true => track
+                            .child(bar(style::BAR).right_0().bg(hue(0.)))
+                            .child(rainbow()),
+                        false => track
+                            .child(bar(style::BAR).right_0())
+                            .child(bar(style::ACCENT).w(px(center + Self::THUMB / 2.))),
+                    })
                     .child(
                         SliderIndicator::new(&self.state)
                             .relative()

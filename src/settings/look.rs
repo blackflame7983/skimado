@@ -7,6 +7,7 @@ use gpui::{
 use gpui_kit::base::Button;
 
 use super::{
+    entry::Entry,
     parts::{self, Knob, card, heading, opened, pressable, row, segments, small, switch, title},
     preview, style,
     view::{Field, Settings},
@@ -57,6 +58,9 @@ pub struct Picker {
     hue: Knob,
     saturation: Knob,
     lightness: Knob,
+    /// 色の番号の欄。相手は、色を選んでいるもの。
+    code: Entry<String>,
+    choose: fn(&mut Settings, Rgb, &mut Window, &mut Context<Settings>),
 }
 
 impl Picker {
@@ -78,9 +82,11 @@ impl Picker {
         Self {
             own,
             is_open: false,
-            hue: knob(360),
+            hue: knob(360).hue(),
             saturation: knob(100),
             lightness: knob(100),
+            code: Entry::new("#5B9DFF", window, cx),
+            choose,
         }
     }
 
@@ -94,6 +100,11 @@ impl Picker {
         ))
     }
 
+    /// 番号の欄にいれば、書きかけの文字を捨てる。
+    pub fn restore(&mut self, window: &mut Window, cx: &mut Context<Settings>) {
+        self.code.restore(window, cx);
+    }
+
     pub fn close(&mut self) {
         self.is_open = false;
     }
@@ -105,8 +116,16 @@ impl Picker {
             .filter(|_| self.is_open)
     }
 
-    /// つまみを `color` に合わせる。
-    pub fn follow(&self, color: Rgb, window: &mut Window, cx: &mut Context<Settings>) {
+    /// つまみと番号を `color` に合わせる。`owner` は、色を選んでいるもの。
+    pub fn follow(
+        &mut self,
+        owner: String,
+        color: Rgb,
+        window: &mut Window,
+        cx: &mut Context<Settings>,
+    ) {
+        self.code
+            .follow(Some((owner, color.to_string())), window, cx);
         // 白や黒は、色相を持たない。合わせ直すと、ほかのつまみまで 0 に戻る。
         if self.color(cx) == color {
             return;
@@ -166,12 +185,26 @@ impl Picker {
     /// 開いていれば、つまみの行。
     pub fn rows(&self, window: &mut Window, cx: &mut Context<Settings>) -> Vec<Div> {
         let labels = ["色相", "鮮やかさ", "明るさ"];
-        labels
-            .into_iter()
-            .zip(self.knobs())
+        let knobs = labels.into_iter().zip(self.knobs());
+        let mut rows: Vec<_> = knobs
             .map(|(label, knob)| row(label, None, None, knob.draw(label, window, cx)))
-            .collect()
+            .collect();
+        if self.is_open {
+            let code = self.code.draw(CODE, window, cx).w(px(120.));
+            rows.push(row(CODE, None, self.code.refusal(cx), code));
+        }
+        rows
     }
+}
+
+const CODE: &str = "色の番号";
+
+/// 書いた色の番号。「#」は、なくてもよい。
+fn parse_code(written: &str) -> Option<Rgb> {
+    Rgb::parse(&format!(
+        "#{}",
+        written.strip_prefix('#').unwrap_or(written)
+    ))
 }
 
 /// 今の見た目に出ている、`paint` の色。
@@ -217,11 +250,35 @@ impl Settings {
         }
     }
 
+    /// 書いた色の番号を、設定に書く。色の番号でなければ、理由を出して `false`。
+    pub fn commit_colors(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let pickers: [fn(&mut Self) -> &mut Picker; 2] = [
+            |settings| &mut settings.picker,
+            |settings| settings.boards.tints.picker(),
+        ];
+        pickers.into_iter().all(|own| {
+            let picker = own(self);
+            let Some((.., written)) = picker.code.written(window, cx).filter(|_| picker.is_open)
+            else {
+                return true;
+            };
+            let Some(color) = parse_code(&written) else {
+                let reason = "#5B9DFF のように、# と6桁の16進数で入れてください".into();
+                picker.code.refuse(Some(reason), window, cx);
+                cx.notify();
+                return false;
+            };
+            (picker.choose)(self, color, window, cx);
+            own(self).code.accept(window, cx);
+            true
+        })
+    }
+
     /// 色のつまみを、開いている行の色に合わせる。
     pub fn follow_paint(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(paint) = self.painting {
             let color = color_of(&self.config.look, paint);
-            self.picker.follow(color, window, cx);
+            self.picker.follow(paint.key().into(), color, window, cx);
         }
     }
 
@@ -360,6 +417,9 @@ impl Settings {
             button,
             self.painting == Some(paint),
             move |settings, window, cx| {
+                if !settings.commit(window, cx) {
+                    return;
+                }
                 settings.painting = (settings.painting != Some(paint)).then_some(paint);
                 settings.picker.close();
                 settings.follow_paint(window, cx);
@@ -371,10 +431,12 @@ impl Settings {
             (Paint::Background, Material::Glass) => Some("ガラスでは、タイルの色合いになります"),
             _ => None,
         };
+        let is_hard = paint == Paint::Text && Theme::new(shown).is_hard_to_read();
         row(
             about(paint).0,
             note.map(Into::into),
-            self.problem(Field::Color(paint)),
+            self.problem(Field::Color(paint))
+                .or(is_hard.then(|| HARD_TO_READ.into())),
             button,
         )
     }
@@ -419,6 +481,9 @@ impl Settings {
     }
 }
 
+/// 文字とタイルの色が近いとき、文字の色の行に出す。
+pub const HARD_TO_READ: &str = "文字が読みにくい色です";
+
 /// 色の丸。選んでいれば、白い輪で囲む。`id` は画面の中で1つだけのもの、`label` は読み上げる名前。
 pub fn dot(
     id: impl Into<SharedString>,
@@ -438,13 +503,30 @@ pub fn dot(
         .when(is_selected, |ring| {
             ring.border_2().border_color(style::WHITE)
         })
-        .child(div().size(px(26.)).rounded_full().bg(rgb(color.0)));
+        .child(
+            div()
+                .size(px(26.))
+                .rounded_full()
+                .border_1()
+                .border_color(style::BAR_EDGE)
+                .bg(rgb(color.0)),
+        );
     parts::option(pressable(id, label, ring, window, cx), is_selected)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn color_code_may_omit_the_hash() {
+        for written in ["#5B9DFF", "5b9dff"] {
+            assert_eq!(parse_code(written), Some(Rgb(0x5b9dff)));
+        }
+        for written in ["", "#", "##5B9DF", "5B9DF", "青", "#5B9DFF00"] {
+            assert_eq!(parse_code(written), None, "{written}");
+        }
+    }
 
     /// つまみの値から色に戻しても、同じ色になる。違うと、触れていないのに変わったことになる。
     #[test]
