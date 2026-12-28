@@ -244,6 +244,10 @@ impl Chooser {
         .detach();
     }
 
+    fn has_query(&self, cx: &Context<Self>) -> bool {
+        !self.input.read(cx).value().is_empty()
+    }
+
     /// 欄に書いてある言葉で、絞り込む。
     fn search(&mut self, cx: &mut Context<Self>) {
         let query = self.input.read(cx).value();
@@ -602,11 +606,18 @@ impl Render for Chooser {
             }))
             .when(is_symbols, |popup| {
                 popup
+                    // 書いた文字があれば、欄の中を動く。
                     .capture_action(cx.listener(|chooser, _: &MoveLeft, _, cx| {
+                        if chooser.has_query(cx) {
+                            return;
+                        }
                         cx.stop_propagation();
                         chooser.step(Step::Previous, cx);
                     }))
                     .capture_action(cx.listener(|chooser, _: &MoveRight, _, cx| {
+                        if chooser.has_query(cx) {
+                            return;
+                        }
                         cx.stop_propagation();
                         chooser.step(Step::Next, cx);
                     }))

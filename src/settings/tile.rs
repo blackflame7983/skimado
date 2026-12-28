@@ -1,9 +1,11 @@
 //! 選んだタイルの設定。
 
 use gpui::{
-    Context, Div, ParentElement as _, Pixels, Point, Rgba, Styled as _, Window, div,
+    Context, Div, InteractiveElement as _, KeyDownEvent, ParentElement as _, Pixels, Point, Rgba,
+    Role, SharedString, Stateful, StatefulInteractiveElement as _, Styled as _, Window, div,
     prelude::FluentBuilder as _, px, rgb,
 };
+use gpui_kit::component::ThemeStyled as _;
 
 use super::{
     board::{Shown, Step},
@@ -192,8 +194,10 @@ impl Settings {
             }
             ItemValue::List(choices) => {
                 let label = small(item.label).px(style::INSET).py(px(4.));
+                let has_grips = shown_rows(choices) > 1;
+                let hint = has_grips.then(|| parts::spoken("つまみを引くと、順番が変わります"));
                 div()
-                    .child(label)
+                    .child(label.children(hint))
                     .child(self.list(index, key, choices, window, cx))
             }
         }
@@ -234,21 +238,29 @@ impl Settings {
                 .disabled(is_last)
                 .when(is_last, |switch| switch.opacity(style::DISABLED));
             let is_held = held.is_some_and(|(from, _)| from == index);
+            let grip = choice.is_on.then(|| {
+                let sort = [
+                    index.checked_sub(1),
+                    Some(index + 1).filter(|&to| to < shown),
+                ];
+                let sort = sort.map(|to| to.map(|to| items::reordered(choices, index, to)));
+                self.grip(key, choice, sort, window, cx)
+            });
+            let line = row(
+                choice.label.clone(),
+                is_last.then(|| "最後の1つは消せません".into()),
+                None,
+                control,
+            );
             rows.push(
-                row(
-                    choice.label.clone(),
-                    is_last.then(|| "最後の1つは消せません".into()),
-                    None,
-                    control,
-                )
-                .relative()
-                .min_h(PANEL_ROW)
-                .h(PANEL_ROW)
-                .py(px(0.))
-                .pl(GRIP)
-                .when(place > 0, |row| row.border_t_1().border_color(style::LINE))
-                .when(is_held, |row| row.bg(style::FIELD))
-                .when(choice.is_on, |row| row.child(grip())),
+                div()
+                    .relative()
+                    .h(PANEL_ROW)
+                    .when(place > 0, |row| row.border_t_1().border_color(style::LINE))
+                    .when(is_held, |row| row.bg(style::FIELD))
+                    // Tab では、左のつまみから先に移る。
+                    .children(grip)
+                    .child(line.min_h_0().h_full().py(px(0.)).pl(GRIP)),
             );
         }
         let find = move |_: &Self, position: Point<Pixels>, _: &Window| {
@@ -263,6 +275,63 @@ impl Settings {
             .h(PANEL_ROW * shown)
             .child(drag::layer(find, cx));
         div().relative().children(rows).child(grips)
+    }
+
+    /// 行を並べ替えるつまみ。マウスと指は、上に重ねた `drag::layer` が受け取る。
+    ///
+    /// `sorted` は、↑ と ↓ で動かしたあとの、オンのもの。端なら `None`。
+    fn grip(
+        &self,
+        key: &'static str,
+        choice: &Choice,
+        sorted: [Option<Vec<String>>; 2],
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        // 順番が変わっても、枠は同じ項目に残る。
+        let id = format!("grip-{key}-{}", choice.name);
+        let (handle, is_marked) = parts::focus(id.clone().into(), window, cx);
+        let mark = div()
+            .relative()
+            .size(px(28.))
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded(style::RADIUS)
+            .text_color(style::GRIP)
+            .font_family("Segoe UI Symbol")
+            .child("⠿")
+            .when(is_marked, |mark| mark.focus_ring_style(window, cx));
+        div()
+            .id(SharedString::from(id))
+            .track_focus(&handle.tab_stop(true))
+            .role(Role::Button)
+            .aria_label(format!("{} の順番。↑ と ↓ で変えます", choice.label))
+            .on_key_down(
+                cx.listener(move |settings, event: &KeyDownEvent, window, cx| {
+                    let pressed = &event.keystroke;
+                    let place = ["up", "down"].iter().position(|name| pressed.key == *name);
+                    let Some(place) = place.filter(|_| !pressed.modifiers.modified()) else {
+                        return;
+                    };
+                    // 端でも、ページをスクロールさせない。
+                    cx.stop_propagation();
+                    if let Some(names) = sorted[place].clone() {
+                        let edit = TileEdit::set(key, Some(items::written(names)));
+                        settings.edit_tile(edit, window, cx);
+                    }
+                }),
+            )
+            .absolute()
+            .left_0()
+            .top_0()
+            .w(GRIP)
+            .h_full()
+            .flex()
+            .items_center()
+            .justify_center()
+            .cursor_grab()
+            .child(mark)
     }
 
     /// `item` 番目の一覧の `row` 番目の行を、`travel` だけ引いて離したときの書き換え。
@@ -428,23 +497,6 @@ fn shown_rows(choices: &[Choice]) -> usize {
 fn landing_row(from: usize, travel: Point<Pixels>, shown: usize) -> usize {
     let rows = (travel.y / PANEL_ROW).round() as isize;
     from.saturating_add_signed(rows).min(shown - 1)
-}
-
-/// 行を並べ替えるつまみの絵。
-fn grip() -> Div {
-    div()
-        .absolute()
-        .left_0()
-        .top_0()
-        .w(GRIP)
-        .h_full()
-        .flex()
-        .items_center()
-        .justify_center()
-        .cursor_grab()
-        .text_color(style::GRIP)
-        .font_family("Segoe UI Symbol")
-        .child("⠿")
 }
 
 #[cfg(test)]
