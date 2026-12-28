@@ -136,6 +136,8 @@ pub struct ButtonPanel {
     /// アイコンの選び方を出しているボタン。
     choosing_icon: Option<Owner>,
     named: Option<Named>,
+    /// 開くものを選び直して、引数を消したボタンと、そのあとの動作。
+    dropped_args: Option<(Owner, Action)>,
     _subscriptions: [Subscription; 2],
 }
 
@@ -163,13 +165,14 @@ impl ButtonPanel {
         ];
         Self {
             label: Entry::new("", window, cx),
-            target: Entry::new("URL、ファイルの場所、shell: など", window, cx),
+            target: Entry::new("場所か、https:// で始まる URL", window, cx),
             args: Entry::new("", window, cx),
             does,
             page,
             draft: None,
             choosing_icon: None,
             named: None,
+            dropped_args: None,
             _subscriptions: subscriptions,
         }
     }
@@ -187,27 +190,50 @@ impl ButtonPanel {
         }
     }
 
-    /// 開くものを選んだときに、ボタンに付けた名前。
-    fn target_name<'a>(&'a self, path: &'a str) -> Option<&'a str> {
-        match Path::new(path).is_absolute() {
-            true => Path::new(path).file_stem()?.to_str(),
-            false => self
-                .named
-                .as_ref()
-                .filter(|named| named.path == path)?
-                .name
-                .as_deref(),
-        }
+    /// `label` が、`path` を選ぶか書いたときに、ボタンに付けた名前か。
+    fn is_target_name(&self, path: &str, label: &str) -> bool {
+        let named = self.named.as_ref().filter(|named| named.path == path);
+        let read = named.and_then(|named| named.name.as_deref());
+        read == Some(label)
+            || target_name(path).as_deref() == Some(label)
+            || folder_name(path) == label
     }
 
     /// 動作を変えたボタンに付ける、`name` と `icon`。利用者が付けたものは残す。
     fn dress(&self, button: &Button, name: &str, icon: &Icon) -> Fields {
         let target = match &button.action {
-            Some(Action::Launch { path, .. }) => self.target_name(path),
+            Some(Action::Launch { path, .. }) => {
+                Some(&*button.label).filter(|label| self.is_target_name(path, label))
+            }
             _ => None,
         };
         dress(button, target, name, icon)
     }
+}
+
+/// 開くものの場所から決める、ボタンの名前。URL なら、サイトの名前。決められなければ `None`。
+fn target_name(path: &str) -> Option<String> {
+    if let Some((_, rest)) = path.split_once("://") {
+        let host = rest.split(['/', '?', '#']).next()?;
+        let host = host.rsplit('@').next()?;
+        let host = host.split(':').next()?;
+        let host = host.strip_prefix("www.").unwrap_or(host);
+        return (!host.is_empty()).then(|| host.to_owned());
+    }
+    if !Path::new(path).is_absolute() {
+        return None;
+    }
+    match path.ends_with(['\\', '/']) {
+        true => Some(folder_name(path)),
+        // フォルダーかどうかは、読まないとわからない。つながらない場所だと、画面が止まる。
+        false => Some(Path::new(path).file_stem()?.to_str()?.to_owned()),
+    }
+}
+
+/// フォルダーの名前。「.」のあとも、名前のうち。ドライブなら、場所そのもの。
+fn folder_name(path: &str) -> String {
+    let name = Path::new(path).file_name().and_then(|name| name.to_str());
+    name.unwrap_or(path).to_owned()
 }
 
 /// `target` は、今開くものの名前。
@@ -349,12 +375,16 @@ impl Settings {
         }
         let (has_target, has_args) = (target.is_some(), args.is_some());
         let args = args.map_or(last_args, |(.., line)| launch::arguments(&line));
+        let name = target_name(&path).filter(|_| has_target);
+        let dress = name.map(|name| self.boards.button.dress(button, &name, &Icon::Target));
+        let mut fields = dress.unwrap_or_default();
         let pages = self.config.pages_of(owner.board);
         let action = pages.map(|pages| Action::Launch { path, args }.setting(pages));
+        fields.push(("action", action));
         let change = Change::Page(PageChange {
             board: owner.board,
             page,
-            edit: PageEdit::Tile(tile, TileEdit::set("action", action)),
+            edit: PageEdit::Tile(tile, TileEdit::Set(fields)),
         });
         let is_written = self.change(Field::Target, change, window, cx);
         let reason = self.take_problem(Field::Target);
@@ -425,7 +455,7 @@ impl Settings {
         }
     }
 
-    /// 選んだアプリかファイルを、開くものにする。引数は消す。
+    /// 選んだアプリ、ファイル、フォルダーを、開くものにする。引数は消す。
     pub fn set_target(
         &mut self,
         path: String,
@@ -436,21 +466,29 @@ impl Settings {
         let Some(shown) = self.shown() else { return };
         let Some(button) = shown.button() else { return };
         let mut fields = self.boards.button.dress(button, name, &Icon::Target);
+        let has_args =
+            matches!(&button.action, Some(Action::Launch { args, .. }) if !args.is_empty());
         let action = Action::Launch {
             path,
             args: Vec::new(),
         };
+        let dropped = has_args.then(|| (shown.owner(), action.clone()));
         fields.push(("action", Some(action.setting(&shown.pages))));
         if self.edit_button(Field::Target, fields, window, cx) {
             let ButtonPanel { target, args, .. } = &mut self.boards.button;
             target.accept(window, cx);
             args.accept(window, cx);
+            self.boards.button.dropped_args = dropped;
         }
     }
 
     fn set_target_file(&mut self, path: String, window: &mut Window, cx: &mut Context<Self>) {
-        let name = Path::new(&path).file_stem().and_then(|name| name.to_str());
-        let name = name.unwrap_or(&path).to_owned();
+        let name = target_name(&path).unwrap_or_else(|| path.clone());
+        self.set_target(path, &name, window, cx);
+    }
+
+    fn set_target_folder(&mut self, path: String, window: &mut Window, cx: &mut Context<Self>) {
+        let name = folder_name(&path);
         self.set_target(path, &name, window, cx);
     }
 
@@ -495,12 +533,23 @@ impl Settings {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.ask_place(field, false, set, window, cx);
+    }
+
+    fn ask_place(
+        &mut self,
+        field: Field,
+        is_folder: bool,
+        set: fn(&mut Self, String, &mut Window, &mut Context<Self>),
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if !self.commit(window, cx) {
             return;
         }
         let asked = cx.prompt_for_paths(PathPromptOptions {
-            files: true,
-            directories: false,
+            files: !is_folder,
+            directories: is_folder,
             multiple: false,
             prompt: None,
         });
@@ -510,14 +559,14 @@ impl Settings {
                 // 選ばずに閉じた。
                 Ok(Ok(None)) | Err(_) => None,
                 Ok(Err(error)) => {
-                    let problem = format!("ファイルを選ぶ画面を出せません: {error:#}");
+                    let problem = format!("選ぶ画面を出せません: {error:#}");
                     return settings.report(field, problem, cx);
                 }
             };
             let Some(path) = path else { return };
             match path.into_os_string().into_string() {
                 Ok(path) => set(settings, path, window, cx),
-                Err(_) => settings.report(field, "この名前のファイルは、設定に書けません", cx),
+                Err(_) => settings.report(field, "この名前は、設定に書けません", cx),
             }
         });
     }
@@ -555,6 +604,7 @@ impl Settings {
         let Some((shown, button)) = selected else {
             state.draft = None;
             state.choosing_icon = None;
+            state.dropped_args = None;
             for entry in [&mut state.label, &mut state.target, &mut state.args] {
                 entry.follow(None, window, cx);
             }
@@ -565,6 +615,9 @@ impl Settings {
             .draft
             .take_if(|draft| draft.owner != owner || draft.action != button.action);
         state.choosing_icon.take_if(|choosing| *choosing != owner);
+        state.dropped_args.take_if(|(dropped, action)| {
+            *dropped != owner || button.action.as_ref() != Some(action)
+        });
         let (path, args) = match &button.action {
             Some(Action::Launch { path, args }) => (path.clone(), launch::command_line(args)),
             _ => Default::default(),
@@ -754,21 +807,29 @@ impl Settings {
             target,
             args,
             named,
+            dropped_args,
             ..
         } = &self.boards.button;
         let name = match &button.action {
             Some(Action::Launch { path, .. }) => {
                 let named = named.as_ref().filter(|named| named.path == *path);
                 let name = named.and_then(|named| named.name.clone());
-                name.unwrap_or_else(|| path.clone())
+                Some(name.unwrap_or_else(|| path.clone()))
             }
-            _ => NOT_CHOSEN.to_owned(),
+            _ => None,
+        };
+        let unsaved = name.is_none().then(|| UNSAVED.into());
+        let args_note = match dropped_args {
+            Some(_) => "開くものを選び直したので、前の引数は消しました",
+            None => "ふつうは空",
         };
         let mut pick = |id: &'static str, label: &'static str| {
             let name = format!("開くもの {label}");
             pressable(id, name, parts::face(id, label), window, cx)
         };
-        let (app, file) = (pick("pick-app", "アプリ"), pick("pick-file", "ファイル"));
+        let app = pick("pick-app", "アプリ");
+        let file = pick("pick-file", "ファイル");
+        let folder = pick("pick-folder", "フォルダー");
         let picks = div()
             .flex()
             .flex_none()
@@ -778,6 +839,9 @@ impl Settings {
             })))
             .child(file.on_click(cx.listener(|settings, _, window, cx| {
                 settings.ask_file(Field::Target, Self::set_target_file, window, cx);
+            })))
+            .child(folder.on_click(cx.listener(|settings, _, window, cx| {
+                settings.ask_place(Field::Target, true, Self::set_target_folder, window, cx);
             })));
         let target_refusal = target.refusal(cx);
         // 一緒に書いて断られたときは、同じ理由を2つ出さない。
@@ -787,12 +851,14 @@ impl Settings {
         vec![
             row(
                 "開くもの",
-                Some(name.into()),
-                target_refusal.or_else(|| self.problem(Field::Target)),
+                name.map(Into::into),
+                target_refusal
+                    .or_else(|| self.problem(Field::Target))
+                    .or(unsaved),
                 picks,
             ),
             div().px(style::INSET).child(target),
-            row("引数", Some("ふつうは空".into()), args_refusal, args),
+            row("引数", Some(args_note.into()), args_refusal, args),
         ]
     }
 
@@ -804,11 +870,12 @@ impl Settings {
             _ => &[],
         });
         let note = match chords {
-            _ if is_recording => "押した順に入ります。最後に「終わる」を押します".to_owned(),
-            [] => NOT_CHOSEN.to_owned(),
-            [chord] => chord_text(*chord),
-            chords => format!("{} 個を順に押します", chords.len()),
+            _ if is_recording => Some("押した順に入ります。最後に「終わる」を押します".to_owned()),
+            [] => None,
+            [chord] => Some(chord_text(*chord)),
+            chords => Some(format!("{} 個を順に押します", chords.len())),
         };
+        let unsaved = note.is_none().then(|| UNSAVED.into());
         // 押し始めたのと同じ部品でないと、押したことにならない。ID を変えて、終えたあとに始め直すのを防ぐ。
         let record = match is_recording {
             true => {
@@ -876,8 +943,8 @@ impl Settings {
             .collect();
         let mut rows = vec![row(
             "送るキー",
-            Some(note.into()),
-            self.problem(Field::Keys),
+            note.map(Into::into),
+            self.problem(Field::Keys).or(unsaved),
             record,
         )];
         if is_recording || chords.len() > 1 {
@@ -900,7 +967,7 @@ impl Settings {
 const NO_OTHER_PAGE: &str = "ほかのページがありません。先に、「＋ ページ」で足してください";
 
 /// 種類だけを選んで、中身がまだないとき。
-const NOT_CHOSEN: &str = "まだ選ばれていません";
+const UNSAVED: &str = "選ぶまで保存されません";
 
 /// 折り返して並べる、押して選ぶもの。
 fn chips() -> Div {
@@ -970,6 +1037,29 @@ mod tests {
         let (name, icon) = dress_of(Some(&Action::Dashboard)).unwrap();
         let dashboard = dressed(name, icon, Some(Action::Dashboard));
         assert_eq!(dashboard, ["label", "icon"], "前の動作で付いたもの");
+    }
+
+    #[test]
+    fn target_gives_its_last_name_or_its_site() {
+        for (path, name) in [
+            (r"C:\Apps\メモ.exe", Some("メモ")),
+            (r"C:\仕事", Some("仕事")),
+            (r"C:\仕事\v1.2\", Some("v1.2")),
+            (r"\\server\share\資料", Some("資料")),
+            (r"C:\", Some(r"C:\")),
+            ("https://www.youtube.com/watch?v=1", Some("youtube.com")),
+            ("https://example.com", Some("example.com")),
+            ("http://a:b@localhost:8080?x=1", Some("localhost")),
+            ("https://", None),
+            ("file:///C:/a.txt", None),
+            ("ms-settings:sound", None),
+            (r"shell:AppsFolder\Example!App", None),
+            ("メモ.exe", None),
+        ] {
+            assert_eq!(target_name(path).as_deref(), name, "{path}");
+        }
+        assert_eq!(folder_name(r"C:\仕事\v1.2"), "v1.2");
+        assert_eq!(folder_name(r"D:\"), r"D:\");
     }
 
     #[test]
