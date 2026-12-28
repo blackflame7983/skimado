@@ -319,7 +319,7 @@ impl Drafts<'_> {
         let Some((from, tile)) = self.at(key).filter(|(from, _)| *from != page) else {
             return Ok(());
         };
-        let to = TileEdit::MoveTo(self.pages[page].board, self.number(page));
+        let to = TileEdit::MoveTo(self.pages[page].board, self.number(page), None);
         self.edit(from, PageEdit::Tile(tile, to))?;
         self.pages[from].tiles.remove(tile);
         self.pages[page].tiles.push(key);

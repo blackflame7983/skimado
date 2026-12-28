@@ -691,7 +691,7 @@ impl Settings {
     }
 
     /// `page` へ移る。書きかけの文字を書けなければ、移らずに理由を見せる。
-    fn open_page(&mut self, page: Page, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn open_page(&mut self, page: Page, window: &mut Window, cx: &mut Context<Self>) {
         if !self.commit(window, cx) {
             return;
         }

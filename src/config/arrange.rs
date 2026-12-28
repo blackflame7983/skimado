@@ -59,8 +59,8 @@ pub enum TileEdit {
     /// 同じ中身のタイルを、次の番号に足す。
     Copy(Place),
     Remove,
-    /// このページの、最後のタイルにする。場所は、このあとで決める。
-    MoveTo(Board, usize),
+    /// このページの、最後のタイルにする。場所を渡さなければ、このあとで決める。
+    MoveTo(Board, usize, Option<Place>),
     Set(Fields),
 }
 
@@ -233,9 +233,12 @@ impl PageChange {
                         tiles.insert(tile + 1, copy)
                     }),
                     TileEdit::Remove => remove_table(body, &path),
-                    &TileEdit::MoveTo(board, page) => edit(body, |root| {
+                    &TileEdit::MoveTo(board, page, place) => edit(body, |root| {
                         let from = self::path(self.board, self.page);
-                        let moved = Tables::of(find_mut(root, &from)?, "tiles")?.take(tile)?;
+                        let mut moved = Tables::of(find_mut(root, &from)?, "tiles")?.take(tile)?;
+                        if let Some(place) = place {
+                            set_place(&mut moved, place);
+                        }
                         let to = find_mut(root, &self::path(board, page))?;
                         let mut tiles = Tables::of(to, "tiles")?;
                         tiles.insert(tiles.len(), moved)
@@ -1080,7 +1083,7 @@ action = { type = \"page\", to = \"a\" }
                 pages.get(pages.id(page)).tiles.len()
             };
             let last = count(&old, board, to);
-            let moved = edited(text, dock(from, Tile(0, TileEdit::MoveTo(board, to))));
+            let moved = edited(text, dock(from, Tile(0, TileEdit::MoveTo(board, to, None))));
             // 置いたあとで、空いている所へ動かす。
             let grid = Grid {
                 columns: 24,
@@ -1103,6 +1106,29 @@ action = { type = \"page\", to = \"a\" }
                     "{comment}"
                 );
             }
+        }
+    }
+
+    #[test]
+    fn tile_moved_to_a_place_changes_nothing_but_the_place() {
+        // どちらも、行き先に空きがある。
+        for (from, (board, to), place) in [
+            ((Board::Dock, 0), (Board::Dock, 1), [5, 1, 1, 1]),
+            ((Board::Dock, 1), (Board::Dock, 0), [6, 1, 1, 2]),
+            ((Board::Dashboard, 0), (Board::Dock, 0), [6, 1, 2, 2]),
+        ] {
+            let page = |config: &Config, (board, page)| {
+                let pages = config.pages_of(board).unwrap().clone();
+                (pages.id(page), pages)
+            };
+            let change = Tile(0, TileEdit::MoveTo(board, to, Some(at(place))));
+            let after = read(&edited(EXAMPLE, on(from.0, from.1, change)));
+            let (id, pages) = page(&read(EXAMPLE), from);
+            let old = &pages.get(id).tiles[0];
+            let (id, pages) = page(&after, (board, to));
+            let new = pages.get(id).tiles.last().unwrap();
+            assert_eq!(new.place, at(place));
+            assert_eq!((&new.widget, new.colors), (&old.widget, old.colors));
         }
     }
 

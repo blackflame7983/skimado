@@ -3,7 +3,7 @@
 use std::{cell::Cell, rc::Rc, sync::Arc};
 
 use gpui::{
-    Anchor, Bounds, Context, Div, FocusHandle, FontWeight, InteractiveElement as _,
+    Anchor, App, Bounds, Context, Div, FocusHandle, FontWeight, InteractiveElement as _,
     IntoElement as _, KeyDownEvent, Keystroke, MouseButton, ParentElement as _, Pixels, Point,
     Role, ScrollHandle, SharedString, Stateful, StatefulInteractiveElement as _, Styled as _,
     Window, canvas, deferred, div, prelude::FluentBuilder as _, px, size,
@@ -22,13 +22,13 @@ use super::{
     parts::{self, pressable, title},
     style,
     tile::Tints,
-    view::{Field, Settings},
+    view::{Field, Page as Screen, Settings},
 };
 use crate::{
     advice,
     config::{
         Action, Board, Change, Config, Grid, Kind, Landing, Page, PageChange, PageEdit, Pages,
-        Place, Setting, TileEdit, Widget,
+        Place, Setting, Tile, TileEdit, Widget,
     },
     platform::system,
     theme::Theme,
@@ -90,6 +90,8 @@ pub struct Boards {
     pub drag: Option<Drag>,
     /// 「＋ タイル」の一覧を出しているか。
     is_adding: bool,
+    /// 「移す」の行き先を出しているか。
+    is_sending: bool,
     pub chooser: Option<Opened>,
     /// 並べ直した結果を伝える文。ほかのことをすると、消える。
     pub advice: Option<SharedString>,
@@ -114,6 +116,7 @@ impl Boards {
             dashboard: Chosen::default(),
             drag: None,
             is_adding: false,
+            is_sending: false,
             chooser: None,
             advice: None,
             name: Entry::new("", window, cx),
@@ -217,6 +220,66 @@ impl Step {
 fn new_name(pages: Option<&Pages>) -> String {
     let used = pages.into_iter().flat_map(Pages::iter);
     advice::new_names(used.map(|page| &*page.id), 1).remove(0)
+}
+
+/// `board` のタイル `tile` を、`to` のページの空いている所へ移したときの場所。移せなければ、その理由。
+///
+/// `pages` と `others` は、今のページの並びと、行き先のページの並び。
+fn landing_on(
+    (board, pages): (Board, &Pages),
+    tile: &Tile,
+    (to, others): (Board, &Pages),
+    index: usize,
+) -> Result<Place, String> {
+    if let Widget::Button(button) = &tile.widget
+        && let Some(Action::Page(page)) = button.action
+        && board != to
+    {
+        let name = &pages.get(page).id;
+        // 同じ名前のページがあっても、別のページ。
+        return Err(format!(
+            "「{name}」のページを開くボタンは、「{}」へは移せません。先に「押したとき」を変えてください",
+            to_name(to)
+        ));
+    }
+    let page = others.get(others.id(index));
+    let Place { width, height, .. } = tile.place;
+    let place = page.vacancy(width, height);
+    // 縮めて置くと、見た目が変わる。
+    place
+        .filter(|place| (place.width, place.height) == (width, height))
+        .ok_or_else(|| {
+            format!(
+                "「{}」に、幅 {width}、高さ {height} の空きがありません。小さくするか、空けてください",
+                page.id
+            )
+        })
+}
+
+fn to_name(board: Board) -> &'static str {
+    Screen::Board(board).label()
+}
+
+/// 押すと開く一覧の板。
+fn menu(cx: &App) -> Div {
+    div()
+        .w(px(190.))
+        .p(px(4.))
+        .font_family(style::FONT)
+        .text_size(style::TEXT_SIZE)
+        .popover_style(cx)
+}
+
+/// `menu` の1行。
+fn menu_row(id: &str) -> Div {
+    div()
+        .size_full()
+        .px(px(12.))
+        .flex()
+        .items_center()
+        .gap(px(8.))
+        .rounded(style::RADIUS)
+        .group_hover(id.to_owned(), |row| row.bg(style::FAINT))
 }
 
 /// 選んだものの書き換え。
@@ -377,6 +440,48 @@ impl Settings {
         if self.edit(Field::Board, edit, window, cx) {
             self.choose(Some(tile + 1), window, cx);
             // 続けて、矢印で動かせるようにする。
+            self.boards.focus.focus(window, cx);
+        }
+    }
+
+    /// 選んだタイルを移せる、ほかのページ。
+    fn destinations(&self, shown: &Shown) -> Vec<(Board, usize, String)> {
+        let boards = [Board::Dock, Board::Dashboard].into_iter();
+        let pages = boards.filter_map(|board| Some((board, self.config.pages_of(board)?)));
+        pages
+            .flat_map(|(board, pages)| {
+                let pages = pages.iter().enumerate();
+                pages.map(move |(index, page)| (board, index, page.id.clone()))
+            })
+            .filter(|&(board, index, _)| (board, index) != (shown.board, shown.index))
+            .collect()
+    }
+
+    /// 選んだタイルを、`to` の `index` 番目のページへ移して、そこで選ぶ。
+    fn send(&mut self, to: Board, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+        self.boards.is_sending = false;
+        cx.notify();
+        // 書きかけの文字も、一緒に移す。
+        if !self.commit(window, cx) {
+            return;
+        }
+        let (Some(shown), Some(others)) = (self.shown(), self.config.pages_of(to).cloned()) else {
+            return;
+        };
+        let Some(tile) = shown.tile else { return };
+        let moved = &shown.page().tiles[tile];
+        let place = match landing_on((shown.board, &shown.pages), moved, (to, &others), index) {
+            Ok(place) => place,
+            Err(reason) => return self.report(Field::Board, reason, cx),
+        };
+        let edit = PageEdit::Tile(tile, TileEdit::MoveTo(to, index, Some(place)));
+        if self.edit(Field::Board, edit, window, cx) {
+            *self.boards.chosen(to) = Chosen {
+                page: index,
+                tile: Some(others.get(others.id(index)).tiles.len()),
+            };
+            self.boards.tabs.scroll_to_item(index);
+            self.open_page(Screen::Board(to), window, cx);
             self.boards.focus.focus(window, cx);
         }
     }
@@ -625,11 +730,55 @@ impl Settings {
         let back = pressable("page-settings", "ページの設定へ", face, window, cx).on_click(
             cx.listener(move |settings, _, window, cx| settings.turn_to(index, window, cx)),
         );
+        let send = self.send_menu(shown, window, cx);
         bar.child(back)
+            .child(send)
             .child(copy.on_click(cx.listener(|settings, _, window, cx| settings.copy(window, cx))))
             .child(
                 remove.on_click(cx.listener(|settings, _, window, cx| settings.remove(window, cx))),
             )
+    }
+
+    /// 「移す」と、行き先のページの一覧。
+    fn send_menu(&self, shown: &Shown, window: &mut Window, cx: &mut Context<Self>) -> Popover {
+        let destinations = self.destinations(shown);
+        let has_none = destinations.is_empty();
+        let mut heading = None;
+        let mut rows = Vec::new();
+        for (board, index, name) in destinations {
+            if heading.replace(board) != Some(board) {
+                let text = parts::small(to_name(board)).px(px(12.)).py(px(4.));
+                rows.push(text.into_any_element());
+            }
+            let id = format!("send-{board:?}-{index}");
+            let label = format!("{}の「{name}」へ移す", to_name(board));
+            let row = pressable(id.clone(), label, menu_row(&id).child(name), window, cx);
+            let row = row
+                .w_full()
+                .on_click(cx.listener(move |settings, _, window, cx| {
+                    settings.send(board, index, window, cx);
+                }));
+            rows.push(row.into_any_element());
+        }
+        let menu = menu(cx)
+            .id("destinations")
+            .max_h(px(320.))
+            .overflow_y_scroll()
+            .children(rows);
+        let send = parts::face("send", "移す");
+        Popover::new("send-menu")
+            .anchor(Anchor::TopRight)
+            .open(self.boards.is_sending)
+            .on_open_change(cx.listener(move |settings, &is_open, _, cx| {
+                settings.boards.is_sending = is_open && !has_none;
+                if is_open && has_none {
+                    let reason = "ほかのページがありません。先に、「＋ ページ」で足してください";
+                    settings.report(Field::Board, reason, cx);
+                }
+                cx.notify();
+            }))
+            .trigger(pressable("send", "タイルを移す", send, window, cx))
+            .content(|_, _, _| menu)
     }
 
     /// 引いているタイルを離すと消える所。
@@ -749,16 +898,7 @@ impl Settings {
     /// 「＋ タイル」と、足せる種類の一覧。
     fn add_menu(&self, window: &mut Window, cx: &mut Context<Self>) -> Popover {
         let mut row = |id: &'static str, symbol, name: &'static str| {
-            let row = div()
-                .size_full()
-                .px(px(12.))
-                .flex()
-                .items_center()
-                .gap(px(8.))
-                .rounded(style::RADIUS)
-                .group_hover(id, |row| row.bg(style::FAINT))
-                .child(glyph(symbol, px(16.)))
-                .child(name);
+            let row = menu_row(id).child(glyph(symbol, px(16.))).child(name);
             pressable(id, name, row, window, cx).w_full()
         };
         // 一番よく足すものを、一番上に置く。
@@ -777,14 +917,7 @@ impl Settings {
                 settings.add(kind, name, None, window, cx);
             }))
         });
-        let menu = div()
-            .w(px(190.))
-            .p(px(4.))
-            .font_family(style::FONT)
-            .text_size(style::TEXT_SIZE)
-            .popover_style(cx)
-            .child(app)
-            .children(kinds);
+        let menu = menu(cx).child(app).children(kinds);
         let add = parts::chosen("add", parts::face("add", "＋ タイル"));
         Popover::new("add-menu")
             .anchor(Anchor::TopRight)
@@ -1018,6 +1151,46 @@ mod tests {
             }
         }
         config::parse(&text, Path::new("")).unwrap().pages
+    }
+
+    #[test]
+    fn tile_is_sent_only_where_it_fits_as_it_is() {
+        let text = "version = 1
+[[pages]]
+id = \"a\"
+[[pages.tiles]]
+widget = \"clock\"
+pos = [1, 1]
+span = [2, 2]
+[[pages.tiles]]
+widget = \"button\"
+pos = [3, 1]
+label = \"\"
+action = { type = \"page\", to = \"b\" }
+[[pages]]
+id = \"b\"
+grid = { columns = 3, rows = 2 }
+[[pages.tiles]]
+widget = \"clock\"
+pos = [1, 1]
+[[dashboard.pages]]
+id = \"b\"
+grid = { columns = 1, rows = 6 }
+";
+        let config = config::parse(text, Path::new("")).unwrap();
+        let send = |tile: usize, to| {
+            let (dock, others) = (&config.pages, config.pages_of(to).unwrap());
+            let index = others.last();
+            let tile = &dock.get(dock.id(0)).tiles[tile];
+            landing_on((Board::Dock, dock), tile, (to, others), index)
+                .map(|place| [place.column, place.row, place.width, place.height])
+        };
+        assert_eq!(send(0, Board::Dock), Ok([2, 1, 2, 2]));
+        let narrow = send(0, Board::Dashboard).unwrap_err();
+        assert!(narrow.contains("幅 2、高さ 2 の空き"), "{narrow}");
+        assert_eq!(send(1, Board::Dock), Ok([2, 1, 1, 1]));
+        let other = send(1, Board::Dashboard).unwrap_err();
+        assert!(other.contains("「b」のページを開くボタン"), "{other}");
     }
 
     #[test]
