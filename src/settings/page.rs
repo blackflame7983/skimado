@@ -32,7 +32,8 @@ impl Settings {
 
     /// 書いた名前を、設定に書く。使えない名前なら、理由を出して `false`。
     pub fn commit_name(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        let Some((Owner { board, .. }, name, written)) = self.boards.name.written(cx) else {
+        let Some((Owner { board, .. }, name, written)) = self.boards.name.written(window, cx)
+        else {
             return true;
         };
         let find = |id: &str| {
@@ -45,14 +46,19 @@ impl Settings {
             None => written.is_empty().then_some("名前を入れてください"),
         };
         if let Some(problem) = problem {
-            self.boards.name.settle(false, window, cx);
-            self.report(Field::PageName, problem, cx);
+            self.boards.name.refuse(Some(problem.into()), window, cx);
+            cx.notify();
             return false;
         }
         let edit = PageEdit::Rename(written);
         let change = Change::Page(PageChange { board, page, edit });
         let is_written = self.change(Field::PageName, change, window, cx);
-        self.boards.name.settle(is_written, window, cx);
+        if is_written {
+            self.boards.name.accept(window, cx);
+        } else {
+            let reason = self.take_problem(Field::PageName);
+            self.boards.name.refuse(reason, window, cx);
+        }
         is_written
     }
 
@@ -199,7 +205,7 @@ impl Settings {
         panel(
             "ページ",
             [
-                row("名前", None, self.problem(Field::PageName), name),
+                row("名前", None, self.boards.name.refusal(cx), name),
                 row("列の数", None, self.problem(Field::Grid), columns),
                 row("行の数", None, None, rows),
                 row(

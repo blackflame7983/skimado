@@ -117,8 +117,8 @@ async fn show(path: PathBuf, cx: &mut AsyncApp) -> gpui::Result<()> {
             let closing = settings.downgrade();
             window.on_window_should_close(cx, move |window, cx| {
                 // 文字は、欄を離れたときに書く。書いたまま閉じると、その前に終わってしまう。
-                let _ = closing.update(cx, |settings, cx| settings.commit(window, cx));
-                true
+                let may_close = closing.update(cx, |settings, cx| settings.may_close(window, cx));
+                may_close.unwrap_or(true)
             });
             settings
         })

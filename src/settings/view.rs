@@ -15,6 +15,7 @@ use gpui::{
 use gpui_kit::{
     base::Button,
     component::{
+        input::Escape,
         scroll::ScrollableElement as _,
         select::{SelectEvent, SelectState},
     },
@@ -462,6 +463,33 @@ impl Settings {
         (*at == field).then(|| problem.clone())
     }
 
+    /// `field` の理由を、欄のほうに移すために取り出す。
+    pub fn take_problem(&mut self, field: Field) -> Option<SharedString> {
+        self.problem
+            .take_if(|(at, _)| *at == field)
+            .map(|(_, problem)| problem)
+    }
+
+    /// 欄で Esc を押した。書きかけの文字を捨てて、設定の値に戻す。
+    fn restore(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.boards.name.restore(window, cx);
+        self.boards.button.restore(window, cx);
+        self.themes.restore(window, cx);
+        self.calendars.restore(window, cx);
+        cx.notify();
+    }
+
+    /// ウィンドウを閉じてよいか。書きかけの文字を書けなければ、1回目は閉じずに、理由を見せる。
+    pub fn may_close(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        // 設定ファイルに誤りがあれば、直すまで何も書けない。
+        if self.commit(window, cx) || self.error.is_some() {
+            return true;
+        }
+        // 欄を離れると、断った文字は書こうとしないので、次は閉じられる。
+        self.focus.focus(window, cx);
+        false
+    }
+
     pub fn set_autostart(&mut self, is_on: bool, cx: &mut Context<Self>) {
         self.problem = None;
         if let Err(error) = autostart::set(is_on) {
@@ -790,6 +818,7 @@ impl Render for Settings {
         parts::screen()
             .track_focus(&self.focus)
             .on_action(cx.listener(|settings, _: &Undo, window, cx| settings.undo(window, cx)))
+            .on_action(cx.listener(|settings, _: &Escape, window, cx| settings.restore(window, cx)))
             // 文字の欄にいるときは、欄が先に受け取る。
             .on_action(cx.listener(|settings, _: &Paste, window, cx| {
                 if settings.page == Page::Events {

@@ -75,6 +75,11 @@ impl Themes {
         }
     }
 
+    /// 名前の欄にいれば、書きかけの文字を捨てる。
+    pub fn restore(&mut self, window: &mut Window, cx: &mut Context<Settings>) {
+        self.renamed.restore(window, cx);
+    }
+
     /// 削除を確かめるのを、やめる。
     pub fn forget_removal(&mut self) {
         self.removing = None;
@@ -108,7 +113,7 @@ impl Settings {
 
     /// 書きかけの名前に、テーマの名前を変える。変えられなければ `false`。
     pub fn commit_theme_name(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        let Some((file, _, name)) = self.themes.renamed.written(cx) else {
+        let Some((file, _, name)) = self.themes.renamed.written(window, cx) else {
             return true;
         };
         let mut saved = self.themes.saved.iter();
@@ -122,12 +127,13 @@ impl Settings {
                 self.problem = None;
                 self.themes.picked = Some(path);
                 self.read_themes(window, cx);
+                self.themes.renamed.accept(window, cx);
             }
             Err(error) => {
-                self.report(Field::ChosenTheme, error.message().to_owned(), cx);
+                let reason = error.message().to_owned().into();
+                self.themes.renamed.refuse(Some(reason), window, cx);
             }
         }
-        self.themes.renamed.settle(is_renamed, window, cx);
         cx.notify();
         is_renamed
     }
@@ -255,7 +261,10 @@ impl Settings {
         row(
             "使っているテーマ",
             Some(note.into()),
-            self.problem(Field::ChosenTheme),
+            self.themes
+                .renamed
+                .refusal(cx)
+                .or_else(|| self.problem(Field::ChosenTheme)),
             buttons([name.w(px(180.)), div().child(export), div().child(remove)]),
         )
     }

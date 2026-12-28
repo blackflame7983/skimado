@@ -59,6 +59,15 @@ pub struct Calendars {
     pasting: Option<Option<usize>>,
 }
 
+impl Calendars {
+    /// 名前の欄にいれば、書きかけの文字を捨てる。
+    pub fn restore(&mut self, window: &mut Window, cx: &mut Context<Settings>) {
+        for entry in &mut self.names {
+            entry.restore(window, cx);
+        }
+    }
+}
+
 /// 1本のカレンダーを、この画面で読んだ結果。
 #[derive(Clone, PartialEq, Eq)]
 enum Status {
@@ -250,7 +259,9 @@ impl Settings {
         let color = calendar.color.unwrap_or(calendar_color(index));
         let is_pasting = self.calendars.pasting.is_some();
 
-        let name = match self.calendars.names.get(index) {
+        let entry = self.calendars.names.get(index);
+        let refusal = entry.and_then(|entry| entry.refusal(cx));
+        let name = match entry {
             Some(entry) => entry.draw("カレンダーの名前", window, cx).w(px(240.)),
             None => div(),
         };
@@ -307,7 +318,7 @@ impl Settings {
         );
         let host = self.calendars_host(calendar);
         card([
-            row("名前", None, None, name),
+            row("名前", None, refusal, name),
             row(
                 format!("{host}非公開 URL"),
                 Some("暗号化して、この PC にだけ保存しています".into()),
@@ -485,7 +496,7 @@ impl Settings {
             .names
             .iter()
             .enumerate()
-            .filter_map(|(index, entry)| Some((index, entry.written(cx)?)))
+            .filter_map(|(index, entry)| Some((index, entry.written(window, cx)?)))
             .collect();
         for (at, (Sealed(owner), old, written)) in written {
             let calendars = &self.config.calendars;
@@ -500,8 +511,12 @@ impl Settings {
             let name = (!written.is_empty()).then_some(written);
             let change = Change::Calendar(CalendarEdit::Name(index, name));
             let is_written = self.change(Field::Calendar(index), change, window, cx);
+            let reason = self.take_problem(Field::Calendar(index));
             if let Some(entry) = self.calendars.names.get_mut(at) {
-                entry.settle(is_written, window, cx);
+                match is_written {
+                    true => entry.accept(window, cx),
+                    false => entry.refuse(reason, window, cx),
+                }
             }
             if !is_written {
                 return false;

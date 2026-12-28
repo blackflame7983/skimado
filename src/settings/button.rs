@@ -179,6 +179,13 @@ impl ButtonPanel {
         draft.unwrap_or(Does::of(button.action.as_ref()))
     }
 
+    /// 今いる欄の、書きかけの文字を捨てる。
+    pub fn restore(&mut self, window: &mut Window, cx: &mut Context<Settings>) {
+        for entry in [&mut self.label, &mut self.target, &mut self.args] {
+            entry.restore(window, cx);
+        }
+    }
+
     /// 開くものを選んだときに、ボタンに付けた名前。
     fn target_name<'a>(&'a self, path: &'a str) -> Option<&'a str> {
         match Path::new(path).is_absolute() {
@@ -287,7 +294,7 @@ impl Settings {
 
     /// 書いたボタンの名前を、設定に書く。書けなければ、理由を出して `false`。
     pub fn commit_label(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        let Some((owner, old, written)) = self.boards.button.label.written(cx) else {
+        let Some((owner, old, written)) = self.boards.button.label.written(window, cx) else {
             return true;
         };
         let button = self.button_of(&owner);
@@ -301,14 +308,19 @@ impl Settings {
             edit: PageEdit::Tile(tile, edit),
         });
         let is_written = self.change(Field::Label, change, window, cx);
-        self.boards.button.label.settle(is_written, window, cx);
+        if is_written {
+            self.boards.button.label.accept(window, cx);
+        } else {
+            let reason = self.take_problem(Field::Label);
+            self.boards.button.label.refuse(reason, window, cx);
+        }
         is_written
     }
 
     /// 書いた「開くもの」と引数を、設定に書く。書けなければ、理由を出して `false`。
     pub fn commit_target(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let ButtonPanel { target, args, .. } = &self.boards.button;
-        let (target, args) = (target.written(cx), args.written(cx));
+        let (target, args) = (target.written(window, cx), args.written(window, cx));
         let written = target.as_ref().or(args.as_ref());
         let Some((owner, ..)) = written.cloned() else {
             return true;
@@ -329,10 +341,12 @@ impl Settings {
             (None, None) => return true,
         };
         if path.is_empty() {
-            self.boards.button.target.settle(false, window, cx);
-            self.report(Field::Target, "開くものを入れてください", cx);
+            let reason = "開くものを入れてください".into();
+            self.boards.button.target.refuse(Some(reason), window, cx);
+            cx.notify();
             return false;
         }
+        let (has_target, has_args) = (target.is_some(), args.is_some());
         let args = args.map_or(last_args, |(.., line)| launch::arguments(&line));
         let pages = self.config.pages_of(owner.board);
         let action = pages.map(|pages| Action::Launch { path, args }.setting(pages));
@@ -342,9 +356,16 @@ impl Settings {
             edit: PageEdit::Tile(tile, TileEdit::set("action", action)),
         });
         let is_written = self.change(Field::Target, change, window, cx);
+        let reason = self.take_problem(Field::Target);
         let ButtonPanel { target, args, .. } = &mut self.boards.button;
-        target.settle(is_written, window, cx);
-        args.settle(is_written, window, cx);
+        for (entry, is_changed) in [(target, has_target), (args, has_args)] {
+            match is_written {
+                // 前に断った文字は、残しておく。
+                _ if !is_changed => {}
+                true => entry.accept(window, cx),
+                false => entry.refuse(reason.clone(), window, cx),
+            }
+        }
         is_written
     }
 
@@ -421,8 +442,8 @@ impl Settings {
         fields.push(("action", Some(action.setting(&shown.pages))));
         if self.edit_button(Field::Target, fields, window, cx) {
             let ButtonPanel { target, args, .. } = &mut self.boards.button;
-            target.settle(true, window, cx);
-            args.settle(true, window, cx);
+            target.accept(window, cx);
+            args.accept(window, cx);
         }
     }
 
@@ -623,7 +644,12 @@ impl Settings {
         let does = self.boards.button.shown_does(button);
         let label = self.boards.button.label.draw("ボタンの名前", window, cx);
         let mut rows = vec![
-            row("名前", None, self.problem(Field::Label), label.w(FIELD)),
+            row(
+                "名前",
+                None,
+                self.boards.button.label.refusal(cx),
+                label.w(FIELD),
+            ),
             self.icon_row(button, window, cx),
         ];
         if self.boards.button.choosing_icon.is_some() {
@@ -734,17 +760,20 @@ impl Settings {
             .child(file.on_click(cx.listener(|settings, _, window, cx| {
                 settings.ask_file(Field::Target, Self::set_target_file, window, cx);
             })));
+        let target_refusal = target.refusal(cx);
+        // 一緒に書いて断られたときは、同じ理由を2つ出さない。
+        let args_refusal = args.refusal(cx).filter(|_| target_refusal.is_none());
         let target = target.draw("開くものの場所", window, cx).w_full();
         let args = args.draw("引数", window, cx).w(FIELD);
         vec![
             row(
                 "開くもの",
                 Some(name.into()),
-                self.problem(Field::Target),
+                target_refusal.or_else(|| self.problem(Field::Target)),
                 picks,
             ),
             div().px(style::INSET).child(target),
-            row("引数", Some("ふつうは空".into()), None, args),
+            row("引数", Some("ふつうは空".into()), args_refusal, args),
         ]
     }
 

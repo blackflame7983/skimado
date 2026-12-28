@@ -437,12 +437,15 @@ impl Settings {
 /// 引く操作。
 impl Settings {
     pub fn hold(&mut self, drag: Drag, window: &mut Window, cx: &mut Context<Self>) {
-        if let Held::Tile(tile) = drag.held
-            && !self.choose(Some(tile), window, cx)
-        {
+        let is_ready = match drag.held {
+            Held::Tile(tile) => self.choose(Some(tile), window, cx),
+            Held::Corner(_) | Held::Row { .. } => true,
+        };
+        // 欄の文字を書けずに断ったときも、欄を離れる。もう一度押せば、選べる。
+        self.boards.focus.focus(window, cx);
+        if !is_ready {
             return;
         }
-        self.boards.focus.focus(window, cx);
         self.boards.drag = Some(drag);
         cx.notify();
     }
