@@ -30,6 +30,7 @@ use crate::{
     plugin::music::{self, Music},
     surface::{self, PhysRect, Plan, Topology},
     ui::DockView,
+    widgets::source::Source,
 };
 
 /// 配置に失敗してから、やり直すまでの時間。
@@ -61,8 +62,8 @@ pub enum AppEvent {
     Music(music::Event),
     /// ダッシュボードを開くか、閉じる。
     ToggleDashboard,
-    /// 設定画面を開くボタンが押された。
-    OpenSettings,
+    /// 設定画面を開くボタンか、まだ何も出せないタイルが押された。タイルなら、支度をするページ。
+    OpenSettings(Option<Source>),
     /// 指で払って、閉じたダッシュボードを開き始めた（`true`）か、閉じるほうへ離した（`false`）。
     DashboardSwiped(bool),
     /// `Dock::write` が、設定ファイルに書いた。
@@ -134,7 +135,7 @@ pub async fn run(
     dock.report_visibility(cx);
     // 出すモニターがないと、起動しても何も見えない。配置をやり直すときは、このあとで出る。
     if by_user && matches!(dock.applied, Applied::Detached) && dock.retry_at.is_none() {
-        dock.open_settings(cx);
+        dock.open_settings(None, cx);
     }
     while let Ok(event) = next_event(&received, dock.retry_at, cx).await {
         log::debug!("{event:?}");
@@ -150,9 +151,8 @@ pub async fn run(
                 dock.detach(cx);
                 dock.refresh(cx);
             }
-            (AppEvent::Tray(TrayCommand::Settings) | AppEvent::OpenSettings, _) => {
-                dock.open_settings(cx);
-            }
+            (AppEvent::Tray(TrayCommand::Settings), _) => dock.open_settings(None, cx),
+            (AppEvent::OpenSettings(source), _) => dock.open_settings(source, cx),
             (AppEvent::Tray(TrayCommand::Quit), _) => cx.update(|cx| cx.quit()),
             (AppEvent::Tray(TrayCommand::RefreshCalendars), _) => {
                 // 失敗するのは、終了中でウィンドウがないときだけ。
@@ -259,10 +259,18 @@ fn load_config(
 }
 
 /// 設定画面を開く、実行ファイルと引数。
-fn settings_command(config: Result<PathBuf, ConfigError>) -> gpui::Result<(String, Vec<String>)> {
+fn settings_command(
+    config: Result<PathBuf, ConfigError>,
+    source: Option<Source>,
+) -> gpui::Result<(String, Vec<String>)> {
     let config = config?.to_string_lossy().into_owned();
     let exe = env::current_exe()?.to_string_lossy().into_owned();
-    Ok((exe, vec!["--settings".into(), "--config".into(), config]))
+    let page = source
+        .into_iter()
+        .flat_map(|source| ["--page", source.key()]);
+    let args = ["--settings"].into_iter().chain(page);
+    let args = args.chain(["--config", &config]).map(str::to_owned);
+    Ok((exe, args.collect()))
 }
 
 struct Dock {
@@ -290,9 +298,9 @@ struct Dock {
 }
 
 impl Dock {
-    /// 設定画面を、別のプロセスとして開く。もう開いていれば、それが手前に出る。
-    fn open_settings(&self, cx: &mut AsyncApp) {
-        match settings_command(self.config_path.clone()) {
+    /// 設定画面を、別のプロセスとして開く。もう開いていれば、それが手前に出て、`source` へ移る。
+    fn open_settings(&self, source: Option<Source>, cx: &mut AsyncApp) {
+        match settings_command(self.config_path.clone(), source) {
             // 失敗したら、`action::launch` がログに書く。
             Ok((exe, args)) => cx
                 .update(|cx| action::launch(exe, args, self.events.clone(), cx))

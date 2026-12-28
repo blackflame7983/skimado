@@ -14,14 +14,15 @@ use windows::{
             HiDpi::{GetDpiForWindow, GetSystemMetricsForDpi},
             Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass},
             WindowsAndMessaging::{
-                FindWindowW, GetClientRect, HICON, ICON_BIG, ICON_SMALL, IsIconic, SM_CXICON,
-                SM_CXSMICON, SW_RESTORE, SendMessageW, SetForegroundWindow, ShowWindow,
-                WM_DISPLAYCHANGE, WM_NCDESTROY, WM_POINTERCAPTURECHANGED, WM_POINTERDOWN,
-                WM_POINTERENTER, WM_POINTERLEAVE, WM_SETICON, WM_SETTINGCHANGE,
+                FindWindowW, GetClientRect, HICON, ICON_BIG, ICON_SMALL, IsIconic, PostMessageW,
+                RegisterWindowMessageW, SM_CXICON, SM_CXSMICON, SW_RESTORE, SendMessageW,
+                SetForegroundWindow, ShowWindow, WM_DISPLAYCHANGE, WM_NCDESTROY,
+                WM_POINTERCAPTURECHANGED, WM_POINTERDOWN, WM_POINTERENTER, WM_POINTERLEAVE,
+                WM_SETICON, WM_SETTINGCHANGE,
             },
         },
     },
-    core::{BOOL, HSTRING, Owned, Result, w},
+    core::{BOOL, HSTRING, Owned, PCWSTR, Result, w},
 };
 
 use super::{
@@ -32,11 +33,15 @@ use super::{
 pub const TITLE: &str = "Skimado の設定";
 
 const SUBCLASS_ID: usize = 1;
+/// ページを求めるメッセージの名前。番号は、`WPARAM` に入れる。
+const ASK: PCWSTR = w!("Skimado.ShowPage");
 
 #[derive(Debug)]
 pub enum WindowEvent {
     /// 指が画面に触れたか、動いたか、離れた。タイトルバーと枠に触れた指は含まない。
     Touch(TouchSample),
+    /// もう1つの起動が、`show_running` で番号のページを求めた。
+    PageAsked(usize),
     /// モニターがつながったか、外れたか、大きさが変わった。
     MonitorsChanged,
 }
@@ -45,6 +50,8 @@ pub enum WindowEvent {
 struct Hook {
     on_event: Box<dyn Fn(WindowEvent)>,
     caption: COLORREF,
+    /// `ASK` の番号。
+    ask: u32,
     /// タイトルバーでも枠でもない所から触れ始めた指。
     fingers: RefCell<Vec<u32>>,
     _icons: [Owned<HICON>; 2],
@@ -65,6 +72,8 @@ pub fn install(
     let hook = Box::into_raw(Box::new(Hook {
         on_event: Box::new(on_event),
         caption,
+        // SAFETY: 名前は NUL で終わる定数。
+        ask: unsafe { RegisterWindowMessageW(ASK) },
         fingers: RefCell::default(),
         _icons: set_icons(hwnd)?,
     })) as usize;
@@ -75,8 +84,8 @@ pub fn install(
     Ok(())
 }
 
-/// 動いている設定画面を、手前に出す。まだ開いていなければ、何もしない。
-pub fn show_running() {
+/// 動いている設定画面を手前に出し、`page` があれば、その番号のページを求める。まだ開いていなければ、何もしない。
+pub fn show_running(page: Option<usize>) {
     // SAFETY: クラス名とタイトルは NUL で終わる。ほかは、無効な HWND を渡してもよい関数。
     unsafe {
         let Ok(hwnd) = FindWindowW(w!("Zed::Window"), &HSTRING::from(TITLE)) else {
@@ -86,6 +95,10 @@ pub fn show_running() {
             let _ = ShowWindow(hwnd, SW_RESTORE);
         }
         let _ = SetForegroundWindow(hwnd);
+        let ask = RegisterWindowMessageW(ASK);
+        if let Some(page) = page.filter(|_| ask != 0) {
+            let _ = PostMessageW(Some(hwnd), ask, WPARAM(page), LPARAM(0));
+        }
     }
 }
 
@@ -171,6 +184,10 @@ unsafe extern "system" fn subclass_proc(
         if let Some(sample) = touch::read(hwnd, message, wparam, lparam) {
             (hook.on_event)(WindowEvent::Touch(sample));
         }
+        return LRESULT(0);
+    }
+    if message == hook.ask && hook.ask != 0 {
+        (hook.on_event)(WindowEvent::PageAsked(wparam.0));
         return LRESULT(0);
     }
     if message == WM_NCDESTROY {

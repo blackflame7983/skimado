@@ -15,15 +15,18 @@ use super::{
     look::dot,
     parts::{self, card, pressable, row, small, title},
     style,
-    view::{Field, Settings},
+    view::{Field, Page, Settings},
 };
 use crate::{
-    config::{Calendar, CalendarEdit, Change, ProtectedUrl, Rgb, calendar_color},
+    config::{Board, Calendar, CalendarEdit, Change, Kind, ProtectedUrl, Rgb, calendar_color},
     platform::{
         clock::{self, LocalTime},
         protect, tray,
     },
-    widgets::schedule::{self, Checked},
+    widgets::{
+        schedule::{self, Checked},
+        source,
+    },
 };
 
 /// 選べる色。並び順で決まる色と同じ6つ。
@@ -219,6 +222,16 @@ impl Settings {
                     .mb(px(12.))
                     .child(self.calendar_card(index, calendar, window, cx)),
             );
+        }
+        if !calendars.is_empty() && !source::is_placed(&[Kind::Events], &self.config) {
+            let guide = self.guide(
+                "予定を並べるタイルが、まだありません",
+                "「＋ タイル」から「予定」を足すと、ドックに出ます",
+                Page::Board(Board::Dock),
+                window,
+                cx,
+            );
+            page = page.child(card([guide]).mb(px(12.)));
         }
         let is_pasting = self.calendars.pasting.is_some();
         let label = match (is_pasting, calendars.is_empty()) {

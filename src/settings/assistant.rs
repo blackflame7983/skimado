@@ -103,6 +103,7 @@ impl Settings {
             more: clients
                 .map(|client| self.connect(client, window, cx))
                 .collect(),
+            guide: None,
         };
         self.feature_row(feature, window, cx)
     }

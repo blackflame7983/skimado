@@ -334,7 +334,7 @@ impl Deck {
         let index = tile::at(position, page, area, self.theme.tile_gap)?;
         let tile = &page.tiles[index];
         let bounds = tile::bounds(tile.place, page.grid, area, self.theme.tile_gap);
-        if widgets::needs_setup(&tile.widget, values) {
+        if widgets::needs_setup(&tile.widget, values).is_some() {
             return Some(Target {
                 tile: index,
                 piece: None,
@@ -459,7 +459,7 @@ impl Deck {
                 let _ = self.events.try_send(AppEvent::ToggleDashboard);
             }
             Action::Settings => {
-                let _ = self.events.try_send(AppEvent::OpenSettings);
+                let _ = self.events.try_send(AppEvent::OpenSettings(None));
             }
         }
     }
@@ -698,13 +698,13 @@ impl Deck {
                     .children(marks)
             }
         };
-        if !widgets::needs_setup(&tile.widget, values) {
+        let Some(source) = widgets::needs_setup(&tile.widget, values) else {
             return drawn;
-        }
+        };
         self.pressable(drawn, id, None, &theme)
-            .on_click(cx.listener(|deck, _, _, _| {
+            .on_click(cx.listener(move |deck, _, _, _| {
                 // 受け手がなくなるのは、終了するときだけ。
-                let _ = deck.events.try_send(AppEvent::OpenSettings);
+                let _ = deck.events.try_send(AppEvent::OpenSettings(Some(source)));
             }))
     }
 

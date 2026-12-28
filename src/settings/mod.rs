@@ -45,6 +45,7 @@ use crate::{
         settings_window::{self, WindowEvent},
         single_instance,
     },
+    widgets::source::Source,
 };
 
 /// 画面の外から届く知らせ。
@@ -58,11 +59,13 @@ enum Event {
 }
 
 /// 設定画面を出し、閉じられるまで動かす。もう動いていれば、それを手前に出す。
-pub fn run(config_path: Result<PathBuf, ConfigError>) -> ExitCode {
+///
+/// `source` があれば、それを決めるページを見せる。
+pub fn run(config_path: Result<PathBuf, ConfigError>, source: Option<Source>) -> ExitCode {
     match single_instance::acquire(single_instance::SETTINGS) {
         Ok(true) => log_file::init("settings"),
         Ok(false) => {
-            settings_window::show_running();
+            settings_window::show_running(source.map(|source| source as usize));
             return ExitCode::SUCCESS;
         }
         Err(error) => {
@@ -92,7 +95,7 @@ pub fn run(config_path: Result<PathBuf, ConfigError>) -> ExitCode {
             ]);
             cx.on_window_closed(|cx, _| cx.quit()).detach();
             cx.spawn(async move |cx| {
-                if let Err(error) = show(path, cx).await {
+                if let Err(error) = show(path, source, cx).await {
                     log::error!("設定画面を出せません: {error:#}");
                     exit_code.set(ExitCode::FAILURE);
                     cx.update(|cx| cx.quit());
@@ -104,7 +107,7 @@ pub fn run(config_path: Result<PathBuf, ConfigError>) -> ExitCode {
     exit_code.get()
 }
 
-async fn show(path: PathBuf, cx: &mut AsyncApp) -> gpui::Result<()> {
+async fn show(path: PathBuf, source: Option<Source>, cx: &mut AsyncApp) -> gpui::Result<()> {
     let (events, received) = async_channel::unbounded();
     let opening = cx.update(|cx| {
         let (events, path) = (events.clone(), path.clone());
@@ -114,6 +117,11 @@ async fn show(path: PathBuf, cx: &mut AsyncApp) -> gpui::Result<()> {
                 log::warn!("指の操作を受け取れません: {error}");
             }
             let settings = cx.new(|cx| Settings::new(path, events, window, cx));
+            if let Some(source) = source {
+                settings.update(cx, |settings, cx| {
+                    settings.turn_to_source(source, window, cx)
+                });
+            }
             let closing = settings.downgrade();
             window.on_window_should_close(cx, move |window, cx| {
                 // 文字は、欄を離れたときに書く。書いたまま閉じると、その前に終わってしまう。

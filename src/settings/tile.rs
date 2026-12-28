@@ -11,12 +11,15 @@ use super::{
     look::{ACCENTS, Picker, TEXTS, TILES, to_rgb},
     parts::{self, PANEL_ROW, inner, opened, panel, pressable, row, small, stepper, switch},
     style,
-    view::Settings,
+    view::{Page, Settings},
 };
 use crate::{
     config::{Rgb, Setting, TileColors, TileEdit, Widget},
     theme::Theme,
-    widgets::items::{self, Choice, Item, ItemValue, about},
+    widgets::{
+        items::{self, Choice, Item, ItemValue, about},
+        source::{self, Source},
+    },
 };
 
 /// 2枚の板を横に並べる、最小の幅。
@@ -143,13 +146,19 @@ impl Settings {
         let own = match widget {
             Widget::Button(button) => self.button_panel(button, window, cx),
             _ => {
+                let kind = widget.kind();
+                let guide = source::missing(kind, &self.config).map(|source| {
+                    let note = match source {
+                        Source::Calendars => "カレンダーを足すと、予定が出ます",
+                        Source::Plugins => "渡す製品をオンにすると出ます",
+                    };
+                    self.guide("まだ何も出ません", note, Page::of(source), window, cx)
+                });
                 let items = items::items(widget, &self.boards.drives);
-                let rows: Vec<_> = items
-                    .iter()
-                    .enumerate()
-                    .map(|(index, item)| self.item(index, item, window, cx))
-                    .collect();
-                panel(about(widget.kind()).name, rows)
+                let items = items.iter().enumerate();
+                let items = items.map(|(index, item)| self.item(index, item, window, cx));
+                let rows: Vec<_> = guide.into_iter().chain(items).collect();
+                panel(about(kind).name, rows)
             }
         };
         let look = self.look_panel(shown, tile, window, cx);

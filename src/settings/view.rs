@@ -48,12 +48,13 @@ use crate::{
         settings_window::WindowEvent,
     },
     surface::Topology,
+    widgets::source::Source,
 };
 
 actions!(settings, [Undo, Paste]);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Page {
+pub enum Page {
     General,
     Look,
     Board(Board),
@@ -66,6 +67,26 @@ enum Page {
 }
 
 impl Page {
+    /// 左の一覧に出す名前。
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::General => "全般",
+            Self::Look => "見た目",
+            Self::Board(Board::Dock) => "ドック",
+            Self::Board(Board::Dashboard) => "ダッシュボード",
+            Self::Events => "予定",
+            Self::Plugins => "追加機能",
+            Self::About => "このアプリについて",
+        }
+    }
+
+    pub fn of(source: Source) -> Self {
+        match source {
+            Source::Calendars => Self::Events,
+            Source::Plugins => Self::Plugins,
+        }
+    }
+
     fn id(self) -> &'static str {
         match self {
             Self::General => "general",
@@ -285,6 +306,11 @@ impl Settings {
             Event::Window(WindowEvent::MonitorsChanged) => {
                 self.read_monitors();
                 self.follow_config(window, cx);
+            }
+            Event::Window(WindowEvent::PageAsked(page)) => {
+                if let Some(&source) = Source::ALL.get(page) {
+                    self.turn_to_source(source, window, cx);
+                }
             }
             // 画面を更新している間は、GPUI に渡せない。`mod.rs` が、外で渡す。
             Event::Window(WindowEvent::Touch(_)) => {}
@@ -651,6 +677,52 @@ impl Settings {
         .detach();
     }
 
+    /// `page` へ移る。書きかけの文字を書けなければ、移らずに理由を見せる。
+    fn open_page(&mut self, page: Page, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.commit(window, cx) {
+            return;
+        }
+        if self.page != page {
+            self.scroll = ScrollHandle::new();
+        }
+        self.page = page;
+        match page {
+            Page::Events => self.check_unread_calendars(cx),
+            Page::Look => {
+                self.open_themes(window, cx);
+                self.find_fonts(window, cx);
+            }
+            _ => {}
+        }
+        self.follow_choice(window, cx);
+    }
+
+    /// ドックのタイルから求められたページへ移る。
+    pub fn turn_to_source(&mut self, source: Source, window: &mut Window, cx: &mut Context<Self>) {
+        self.finish_recording(window, cx);
+        self.boards.chooser = None;
+        self.open_page(Page::of(source), window, cx);
+    }
+
+    /// 続きを `page` でする、案内の行。
+    pub fn guide(
+        &self,
+        label: impl Into<SharedString>,
+        note: impl Into<SharedString>,
+        page: Page,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let label = label.into();
+        let id = format!("guide-{label}");
+        let text = format!("「{}」へ", page.label());
+        let face = parts::face(id.clone(), text.clone());
+        let go = parts::pressable(id, text, face, window, cx).on_click(
+            cx.listener(move |settings, _, window, cx| settings.open_page(page, window, cx)),
+        );
+        parts::row(label, Some(note.into()), None, go)
+    }
+
     /// 左の一覧と、選んだページ。
     fn pages(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let contents = match self.page {
@@ -724,7 +796,8 @@ impl Settings {
                         .px(px(12.) - px(2.))
                 })
         };
-        let page = |label, page| {
+        let page = |page: Page| {
+            let label = page.label();
             let is_shown = self.page == page;
             item(label, label)
                 .child(label)
@@ -736,21 +809,7 @@ impl Settings {
                         .font_weight(gpui::FontWeight::SEMIBOLD)
                 })
                 .on_click(cx.listener(move |settings, _, window, cx| {
-                    if settings.commit(window, cx) {
-                        if settings.page != page {
-                            settings.scroll = ScrollHandle::new();
-                        }
-                        settings.page = page;
-                        match page {
-                            Page::Events => settings.check_unread_calendars(cx),
-                            Page::Look => {
-                                settings.open_themes(window, cx);
-                                settings.find_fonts(window, cx);
-                            }
-                            _ => {}
-                        }
-                        settings.follow_choice(window, cx);
-                    }
+                    settings.open_page(page, window, cx);
                 }))
         };
         let can_undo = self.editor.can_undo();
@@ -763,13 +822,13 @@ impl Settings {
             .px(px(8.))
             .py(px(8.))
             .bg(style::SIDE)
-            .child(page("全般", Page::General))
-            .child(page("見た目", Page::Look))
-            .child(page("ドック", Page::Board(Board::Dock)))
-            .child(page("ダッシュボード", Page::Board(Board::Dashboard)))
-            .child(page("予定", Page::Events))
-            .child(page("追加機能", Page::Plugins))
-            .child(page("このアプリについて", Page::About))
+            .child(page(Page::General))
+            .child(page(Page::Look))
+            .child(page(Page::Board(Board::Dock)))
+            .child(page(Page::Board(Board::Dashboard)))
+            .child(page(Page::Events))
+            .child(page(Page::Plugins))
+            .child(page(Page::About))
             .child(div().flex_1())
             .children(self.problem(Field::Undo).map(parts::problem))
             .child(

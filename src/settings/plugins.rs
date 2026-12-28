@@ -1,7 +1,5 @@
 //! 「追加機能」のページ。
 
-use std::iter;
-
 use gpui::{
     AnyElement, AppContext as _, Context, Div, InteractiveElement as _, IntoElement as _,
     ParentElement as _, SharedString, Styled as _, Window, div, px,
@@ -10,12 +8,13 @@ use gpui::{
 use super::{
     parts::{self, card, pressable, small, switch, title},
     style,
-    view::{Field, Settings},
+    view::{Field, Page, Settings},
 };
 use crate::{
-    config::{Change, Plugin},
+    config::{Board, Change, Plugin},
     plugin,
     ui::tile::glyph,
+    widgets::{items, source},
 };
 
 /// 1つの追加機能の説明。
@@ -86,6 +85,8 @@ pub struct Feature {
     pub facts: Vec<(&'static str, &'static str)>,
     /// 説明の下に出す行。
     pub more: Vec<Div>,
+    /// 説明を閉じていても、行の下に出す案内。
+    pub guide: Option<Div>,
 }
 
 impl Settings {
@@ -115,6 +116,20 @@ impl Settings {
             window,
             cx,
         );
+        let kinds: Vec<_> = source::shown_in(plugin).collect();
+        let is_hidden = self.config.plugins.contains(&plugin)
+            && !kinds.is_empty()
+            && !source::is_placed(&kinds, &self.config);
+        let guide = is_hidden.then(|| {
+            let names = kinds
+                .iter()
+                .map(|&kind| format!("「{}」", items::about(kind).name));
+            let names = names.collect::<Vec<_>>().join("か");
+            let note = format!("「＋ タイル」から{names}を足すと、ドックに出ます");
+            let page = Page::Board(Board::Dock);
+            let label = format!("{} を出すタイルが、まだありません", about.name);
+            self.guide(label, note, page, window, cx)
+        });
         let feature = Feature {
             field: Field::Plugin(plugin),
             name: about.name,
@@ -126,6 +141,7 @@ impl Settings {
                 ("外へ送るもの", about.sends),
             ],
             more: Vec::new(),
+            guide,
         };
         self.feature_row(feature, window, cx)
     }
@@ -178,7 +194,10 @@ impl Settings {
         let note = Some(feature.note.into());
         let row = parts::row(feature.name, note, self.problem(field), control);
         if !is_open {
-            return row;
+            return match feature.guide {
+                Some(guide) => parts::opened(row, [guide]),
+                None => row,
+            };
         }
         let fact = |(label, text): (&'static str, &'static str)| {
             div()
@@ -193,7 +212,8 @@ impl Settings {
             .gap(px(6.))
             .px(style::INSET)
             .children(feature.facts.into_iter().map(fact));
-        parts::opened(row, iter::once(facts).chain(feature.more))
+        let rest = feature.guide.into_iter().chain([facts]);
+        parts::opened(row, rest.chain(feature.more))
     }
 
     /// オンにするときは、要る許可を先に求める。
