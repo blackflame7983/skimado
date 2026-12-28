@@ -21,6 +21,7 @@ mod surface;
 mod test_dir;
 mod theme;
 mod ui;
+mod weather;
 mod widgets;
 
 use std::{

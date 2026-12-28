@@ -10,12 +10,13 @@ use std::{
 use gpui::{AppContext as _, Context, Task, ease_out_quint};
 
 use super::{
+    forecast::{self, Station, Weather},
     schedule::{self, Calendars, Schedule, Step},
     timer::{Command, Timer},
     volume::{self, Slide},
 };
 use crate::{
-    config::{Calendar, Metric, Plugin},
+    config::{Calendar, Metric, Plugin, Spot},
     date::Date,
     platform::{
         alarm::Alarm,
@@ -55,6 +56,8 @@ pub struct Values {
     pub time: Option<LocalTime>,
     /// 予定。読めていなければ空。隠れても、前に読めたものは残る。
     pub schedule: Schedule,
+    /// 天気。隠れても、前に読めたものは残る。
+    pub weather: Weather,
     /// 音量。アプリは、画面に並べる順。隠れても、前に読めたものは残る。
     pub sound: Sound,
     pub timer: Timer,
@@ -190,6 +193,8 @@ pub struct Needs {
     pub seconds: bool,
     /// 予定を使うタイルが見えているか。
     pub events: bool,
+    /// 天気のタイルが見えているか。
+    pub weather: bool,
     /// 音量を使うタイルが見えているか。
     pub sound: bool,
     /// タイマーのタイルが見えているか。
@@ -218,10 +223,13 @@ pub struct Live {
     needs: Needs,
     /// 取ってきたカレンダー。隠れている間も残す。
     calendars: Calendars,
+    /// 読めた天気。隠れている間も残す。
+    station: Station,
     /// 読み続ける処理。破棄すると止まる。
     clock: Option<Task<()>>,
     meter: Option<Task<()>>,
     events: Option<Task<()>>,
+    weather: Option<Task<()>>,
     mixer: Option<(Mixer, Task<()>)>,
     /// 指かマウスが、音量の帯か、エージェントの一覧を押しているか。
     is_pressed: bool,
@@ -284,6 +292,49 @@ impl Live {
         cx.notify();
     }
 
+    /// 設定の場所に合わせる。変わっていれば、すぐに読み直す。
+    pub fn set_weather(&mut self, spot: Option<&Spot>, cx: &mut Context<Self>) {
+        if self.station.follow(spot) {
+            self.values.weather = self.station.weather().clone();
+            self.follow_weather(cx);
+            cx.notify();
+        }
+    }
+
+    /// 天気のタイルが見えていて、場所があれば、読み続ける。
+    fn follow_weather(&mut self, cx: &Context<Self>) {
+        self.weather = self.needs.weather.then(|| Self::read_weather(cx));
+    }
+
+    fn read_weather(cx: &Context<Self>) -> Task<()> {
+        cx.spawn(async move |live, cx| {
+            loop {
+                let step = live.update(cx, |live, _| live.station.next(Instant::now()));
+                let spot = match step {
+                    Ok(Some(forecast::Step::Read(spot))) => spot,
+                    Ok(Some(forecast::Step::Wait(wait))) => {
+                        cx.background_executor().timer(wait).await;
+                        continue;
+                    }
+                    Ok(None) | Err(_) => return,
+                };
+                let asked = spot.clone();
+                let got = cx
+                    .background_spawn(async move { forecast::read(&asked) })
+                    .await;
+                let stored = live.update(cx, |live, cx| {
+                    let time = live.values.time.unwrap_or_else(|| clock::now().0);
+                    live.station.store(&spot, got, time, Instant::now());
+                    live.values.weather = live.station.weather().clone();
+                    cx.notify();
+                });
+                if stored.is_err() {
+                    return;
+                }
+            }
+        })
+    }
+
     /// ほかのプロセスからの「今すぐ読んで」。
     pub fn refresh_calendars(&mut self, cx: &mut Context<Self>) {
         log::info!("カレンダーを読み直します");
@@ -320,6 +371,9 @@ impl Live {
         let last = mem::replace(&mut self.needs, needs);
         if self.needs.events != last.events {
             self.wake_events(cx);
+        }
+        if self.needs.weather != last.weather {
+            self.follow_weather(cx);
         }
         if self.needs.sound != last.sound {
             self.mixer = self.needs.sound.then(|| Self::listen(cx)).flatten();

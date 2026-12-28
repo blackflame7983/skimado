@@ -242,6 +242,7 @@ impl DockView {
         }
         self.live.update(cx, |live, cx| {
             live.set_calendars(config.calendars.clone(), cx);
+            live.set_weather(config.weather.as_ref(), cx);
             live.set_plugins(&config.plugins, cx);
         });
         let decks = self.decks.as_ref();

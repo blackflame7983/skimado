@@ -13,16 +13,19 @@ use crate::{
 pub enum Source {
     Calendars,
     Plugins,
+    /// 天気の場所。天気のタイルの設定で選ぶ。
+    Weather,
 }
 
 impl Source {
-    pub const ALL: [Self; 2] = [Self::Calendars, Self::Plugins];
+    pub const ALL: [Self; 3] = [Self::Calendars, Self::Plugins, Self::Weather];
 
     /// 設定画面を開くときに、`--page` のあとに書く名前。
     pub fn key(self) -> &'static str {
         match self {
             Self::Calendars => "events",
             Self::Plugins => "plugins",
+            Self::Weather => "weather",
         }
     }
 
@@ -35,6 +38,7 @@ impl Source {
         match kind {
             Kind::Events => Some(Self::Calendars),
             Kind::Agents | Kind::Usage => Some(Self::Plugins),
+            Kind::Weather => Some(Self::Weather),
             _ => None,
         }
     }
@@ -47,6 +51,7 @@ pub fn missing(kind: Kind, config: &Config) -> Option<Source> {
         Kind::Events => !config.calendars.is_empty(),
         Kind::Agents => is_on(&AGENTS),
         Kind::Usage => is_on(&USAGE),
+        Kind::Weather => config.weather.is_some(),
         _ => true,
     };
     Source::of(kind).filter(|_| !is_ready)
@@ -57,6 +62,20 @@ pub fn shown_in(plugin: Plugin) -> impl Iterator<Item = Kind> {
     let agents = AGENTS.contains(&plugin).then_some(Kind::Agents);
     let usage = USAGE.contains(&plugin).then_some(Kind::Usage);
     agents.into_iter().chain(usage)
+}
+
+/// `kind` のタイルのうち、最初のもの。どの画面の、何番目のページの、何番目のタイルか。
+pub fn first(kind: Kind, config: &Config) -> Option<(Board, usize, usize)> {
+    [Board::Dock, Board::Dashboard]
+        .into_iter()
+        .find_map(|board| {
+            let mut pages = config.pages_of(board)?.iter().enumerate();
+            pages.find_map(|(index, page)| {
+                let mut tiles = page.tiles.iter();
+                let tile = tiles.position(|tile| tile.widget.kind() == kind)?;
+                Some((board, index, tile))
+            })
+        })
 }
 
 /// `kinds` のどれかのタイルが、ドックかダッシュボードにあるか。
@@ -104,6 +123,10 @@ mod tests {
         let dashboard = config(&format!(
             "[[pages]]\nid = \"a\"\n[[dashboard.pages]]\nid = \"b\"\n[[dashboard.pages.{tile}"
         ));
+        assert_eq!(first(Kind::Events, &dock), Some((Board::Dock, 0, 0)));
+        let there = first(Kind::Events, &dashboard);
+        assert_eq!(there, Some((Board::Dashboard, 0, 0)));
+        assert_eq!(first(Kind::Weather, &dock), None);
         for config in [dock, dashboard] {
             assert!(is_placed(&[Kind::Agents, Kind::Events], &config));
             assert!(!is_placed(&[Kind::Agents], &config));

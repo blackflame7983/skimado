@@ -268,6 +268,30 @@ fn secrets_are_never_shown() {
     assert!(shown.contains("page:main"));
     assert_eq!(
         client.layout()["not_set_up"],
+        json!(["events", "agents", "usage", "weather"])
+    );
+}
+
+/// 天気の場所からは、住んでいる所がわかる。
+#[test]
+fn place_of_the_weather_is_never_shown() {
+    let place =
+        "\n[weather]\nplace = { name = \"ないしょ市\", latitude = 35.45, longitude = 139.64 }\n";
+    let mut client = Client::with("mcp-weather", &format!("{CONFIG}{place}"));
+    let change = json!({ "remove": ["dock/main/1", "dock/main/2"], "pages": [{ "page": "dock/main", "arrange": true, "tiles": [
+        { "tile": "dock/main/0" },
+        { "kind": "weather" },
+    ] }] });
+    let changed = client.change(change).unwrap().to_string();
+    let shown = client.layout().to_string();
+    for text in [changed, shown] {
+        assert!(text.contains("\"weather\""), "{text}");
+        for secret in ["ないしょ", "35.45", "139.64"] {
+            assert!(!text.contains(secret), "{text}");
+        }
+    }
+    assert_eq!(
+        client.layout()["not_set_up"],
         json!(["events", "agents", "usage"])
     );
 }

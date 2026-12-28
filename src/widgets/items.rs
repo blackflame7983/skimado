@@ -17,7 +17,7 @@ pub struct About {
 }
 
 /// 「＋ タイル」で選べる種類。
-pub const ADDABLE: [Kind; 10] = [
+pub const ADDABLE: [Kind; 11] = [
     Kind::Button,
     Kind::Media,
     Kind::Volume,
@@ -25,6 +25,7 @@ pub const ADDABLE: [Kind; 10] = [
     Kind::Timer,
     Kind::Calendar,
     Kind::Events,
+    Kind::Weather,
     Kind::System,
     Kind::Agents,
     Kind::Usage,
@@ -42,6 +43,7 @@ pub fn about(kind: Kind) -> About {
         Kind::Timer => ("タイマー", '\u{E916}', (2, 2)),
         Kind::Agents => ("AI エージェント", '\u{E99A}', (5, 2)),
         Kind::Usage => ("AI の使用量", '\u{E9D2}', (3, 2)),
+        Kind::Weather => ("天気", '\u{E753}', (3, 2)),
     };
     About { name, symbol, size }
 }
@@ -81,7 +83,7 @@ pub fn items(widget: &Widget, drives: &[char]) -> Vec<Item> {
         value: ItemValue::Switch(is_on),
     };
     match *widget {
-        Widget::Button(_) | Widget::Volume => Vec::new(),
+        Widget::Button(_) | Widget::Volume | Widget::View(View::Weather) => Vec::new(),
         Widget::Timer(ref minutes) => vec![Item {
             key: "minutes",
             label: "並べる時間",

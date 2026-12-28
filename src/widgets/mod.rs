@@ -4,6 +4,7 @@ pub mod agents;
 pub mod calendar;
 pub mod clock;
 mod events;
+mod forecast;
 pub mod items;
 pub mod live;
 pub mod media;
@@ -14,6 +15,7 @@ pub mod system;
 pub mod timer;
 pub mod usage;
 pub mod volume;
+pub mod weather;
 
 use gpui::{Bounds, Div, Pixels, Size};
 
@@ -49,6 +51,10 @@ pub fn add_needs(view: &View, needs: &mut Needs) {
             needs.time = true;
             needs.usage = true;
         }
+        View::Weather => {
+            needs.time = true;
+            needs.weather = true;
+        }
     }
 }
 
@@ -58,6 +64,7 @@ pub fn needs_setup(widget: &Widget, values: &Values) -> Option<Source> {
         Widget::Agents { .. } => values.agents.is_empty() && values.agents_feed == Feed::Off,
         Widget::View(View::Events { .. }) => values.schedule.state() == State::Missing,
         Widget::View(View::Usage(products)) => usage::is_off(products, values),
+        Widget::View(View::Weather) => values.weather.is_missing(),
         _ => false,
     };
     Source::of(widget.kind()).filter(|_| is_empty)
@@ -88,9 +95,14 @@ pub fn draw(view: &View, values: &Values, tile: Size<Pixels>, theme: &Theme) -> 
         (&View::Events { location }, Some(time)) => {
             events::parts(time, &values.schedule, location, tile, theme)
         }
+        (View::Weather, Some(time)) => weather::parts(time, &values.weather, tile, theme),
         (View::Usage(products), Some(time)) => usage::parts(products, values, time, tile, theme),
         (
-            View::Clock { .. } | View::Calendar { .. } | View::Events { .. } | View::Usage(_),
+            View::Clock { .. }
+            | View::Calendar { .. }
+            | View::Events { .. }
+            | View::Usage(_)
+            | View::Weather,
             None,
         ) => Vec::new(),
         (View::System(metrics), _) => system::parts(metrics, values, tile, theme),

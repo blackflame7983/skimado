@@ -395,6 +395,22 @@ impl Settings {
         }
     }
 
+    /// `page` 番目のページの、`tile` 番目のタイルを選ぶ。`board` を見ていなければ、何もしない。
+    pub fn look_at_tile(
+        &mut self,
+        board: Board,
+        page: usize,
+        tile: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.board() == Some(board) {
+            let tile = Some(tile);
+            *self.boards.chosen(board) = Chosen { page, tile };
+            self.follow_choice(window, cx);
+        }
+    }
+
     /// 選んだものに、部品の値を合わせる。
     pub fn follow_choice(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.follow_name(window, cx);

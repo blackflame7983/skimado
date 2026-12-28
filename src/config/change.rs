@@ -6,12 +6,14 @@ use toml_edit::{Array, InlineTable, Item, Table, TableLike, Value};
 
 use super::{
     Animation, CalendarEdit, ConfigError, Edge, FontName, Grid, IconStyle, KeyChord, Look,
-    Material, MonitorSelector, PageChange, Paint, Plugin, Rgb,
+    Material, MonitorSelector, PageChange, Paint, Plugin, Rgb, Spot,
     document::{Step, edit, missing, number, remove, set, tables},
 };
 
 /// 表を書き足すときの並び。`example.toml` と同じ。
-const SECTIONS: [&str; 6] = ["monitor", "dock", "hotkeys", "swipe", "look", "plugins"];
+const SECTIONS: [&str; 7] = [
+    "monitor", "dock", "hotkeys", "swipe", "look", "plugins", "weather",
+];
 
 /// 設定の1つの値を変える先か、ページの書き換え。
 #[derive(Debug, Clone, PartialEq)]
@@ -43,6 +45,8 @@ pub enum Change {
     Assistant(bool),
     Page(PageChange),
     Calendar(CalendarEdit),
+    /// 天気を読む場所。
+    Weather(Spot),
     /// 順に当てる。1回で元に戻せる。
     All(Vec<Change>),
 }
@@ -127,6 +131,7 @@ impl Change {
             Self::Gap(gap) => ("look", "gap", Some(number(*gap))),
             Self::Smooth(on) => ("look", "smooth", Some((*on).into())),
             Self::Plugin(plugin, on) => ("plugins", plugin.key(), Some((*on).into())),
+            Self::Weather(spot) => ("weather", "place", Some(spot.value())),
             Self::Assistant(on) => ("plugins", "assistant", Some((*on).into())),
         };
         let Some(value) = value else {

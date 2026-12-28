@@ -11,6 +11,8 @@ use super::items;
 use crate::{
     config::{Grid, Kind},
     theme::Theme,
+    ui::tile::glyph,
+    weather::Sky,
 };
 
 /// 文字の大きさの下限。
@@ -44,6 +46,14 @@ pub enum Shape {
         color: Rgba,
         weight: FontWeight,
         align: Align,
+    },
+    /// 空の様子の絵。正方形の場所に描く。
+    Sky {
+        sky: Sky,
+        is_night: bool,
+        color: Rgba,
+        /// 雨、雪、稲妻の色。
+        accent: Rgba,
     },
 }
 
@@ -95,6 +105,24 @@ impl Part {
         }
     }
 
+    pub fn sky(
+        bounds: Bounds<Pixels>,
+        sky: Sky,
+        is_night: bool,
+        color: Rgba,
+        accent: Rgba,
+    ) -> Self {
+        Self {
+            bounds,
+            shape: Shape::Sky {
+                sky,
+                is_night,
+                color,
+                accent,
+            },
+        }
+    }
+
     /// 文字の太さを変える。
     pub fn weight(mut self, new: FontWeight) -> Self {
         if let Shape::Text { weight, .. } = &mut self.shape {
@@ -126,7 +154,64 @@ impl Part {
                 .text_color(color)
                 .font_weight(weight)
                 .child(text),
+            Shape::Sky {
+                sky,
+                is_night,
+                color,
+                accent,
+            } => place.text_color(color).children(painting(
+                sky,
+                is_night,
+                self.bounds.size.width,
+                color,
+                accent,
+            )),
         }
+    }
+}
+
+/// 一辺が `side` の、空の様子の絵。
+///
+/// Segoe Fluent Icons には、雨と雪と霧の絵がないので、雲に描き足す。
+fn painting(sky: Sky, is_night: bool, side: Pixels, color: Rgba, accent: Rgba) -> Vec<Div> {
+    const SUN: char = '\u{E706}';
+    const MOON: char = '\u{E708}';
+    const CLOUD: char = '\u{E753}';
+    const BOLT: char = '\u{E945}';
+    // 場所と大きさは、どれも `side` に対する割合。
+    let at = |x: f32, y: f32, width: f32, height: f32| {
+        let corner = point(side * x, side * y);
+        placed(Bounds::new(corner, size(side * width, side * height)))
+    };
+    let picture = |symbol, x, y, share| at(x, y, share, share).child(glyph(symbol, side * share));
+    let bar = |x, y, width, height, color| at(x, y, width, height).rounded_full().bg(color);
+    let light = if is_night { MOON } else { SUN };
+    let cloud = picture(CLOUD, 0.08, -0.04, 0.84);
+    match sky {
+        Sky::Clear => vec![picture(light, 0., 0., 1.)],
+        Sky::Partly => vec![
+            picture(light, 0.52, 0., 0.48),
+            picture(CLOUD, 0., 0.2, 0.84),
+        ],
+        Sky::Cloudy => vec![picture(CLOUD, 0., 0., 1.)],
+        Sky::Fog => vec![
+            cloud,
+            bar(0.18, 0.76, 0.64, 0.06, color),
+            bar(0.3, 0.9, 0.4, 0.06, color),
+        ],
+        Sky::Rain => vec![
+            cloud,
+            bar(0.28, 0.74, 0.07, 0.22, accent),
+            bar(0.47, 0.74, 0.07, 0.22, accent),
+            bar(0.66, 0.74, 0.07, 0.22, accent),
+        ],
+        Sky::Snow => vec![
+            cloud,
+            bar(0.26, 0.74, 0.11, 0.11, accent),
+            bar(0.45, 0.87, 0.11, 0.11, accent),
+            bar(0.64, 0.74, 0.11, 0.11, accent),
+        ],
+        Sky::Thunder => vec![cloud, picture(BOLT, 0.31, 0.62, 0.38).text_color(accent)],
     }
 }
 
@@ -300,7 +385,7 @@ pub mod tests {
             .iter()
             .filter_map(|part| match &part.shape {
                 Shape::Text { text, .. } => Some(text.as_str()),
-                Shape::Fill(_) | Shape::Plate { .. } => None,
+                Shape::Fill(_) | Shape::Plate { .. } | Shape::Sky { .. } => None,
             })
             .collect()
     }

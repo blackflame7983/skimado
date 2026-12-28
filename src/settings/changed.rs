@@ -1,7 +1,10 @@
 //! 元に戻したかやり直したときに、変わった所のあるページを探す。
 
 use super::view::Page;
-use crate::config::{Board, Config, Pages};
+use crate::{
+    config::{Board, Config, Kind, Pages},
+    widgets::source,
+};
 
 /// `old` から `new` で変わった所のあるページ。`Page::Board` には、変わったページの番号も付く。
 ///
@@ -20,6 +23,8 @@ pub fn page(old: &Config, new: &Config, now: Page) -> Option<(Page, Option<usize
         || dashboard.is_some_and(|(old, new)| {
             (old.hotkey, old.animation) != (new.hotkey, new.animation)
         });
+    // 場所は、天気のタイルで選ぶ。
+    let weather = source::first(Kind::Weather, new).filter(|_| old.weather != new.weather);
     let found = [
         board(Board::Dock),
         board(Board::Dashboard),
@@ -30,6 +35,7 @@ pub fn page(old: &Config, new: &Config, now: Page) -> Option<(Page, Option<usize
             Page::Plugins,
             old.plugins != new.plugins || old.assistant != new.assistant,
         ),
+        weather.map(|(board, page, _)| (Page::Board(board), Some(page))),
     ];
     let found = found.into_iter().flatten();
     let is_now = |(page, _): &(Page, _)| *page == now;
@@ -124,6 +130,19 @@ mod tests {
             assert_eq!(page(&old, &new, Page::About), Some(expected), "{from}");
             assert_eq!(page(&new, &old, Page::About), Some(expected), "{from}");
         }
+    }
+
+    #[test]
+    fn changed_weather_is_found_on_its_tile() {
+        let read = |place: &str| {
+            read(&format!(
+                "version = 1\n{place}\n[[pages]]\nid = \"a\"\n[[pages]]\nid = \"b\"\n\
+                 [[pages.tiles]]\nwidget = \"weather\"\npos = [1, 1]"
+            ))
+        };
+        let new = read("[weather]\nplace = { name = \"a\", latitude = 35.0, longitude = 139.0 }");
+        let found = page(&read(""), &new, Page::Look);
+        assert_eq!(found, Some((Page::Board(Board::Dock), Some(1))));
     }
 
     #[test]

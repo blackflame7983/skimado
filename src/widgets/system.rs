@@ -500,7 +500,7 @@ mod tests {
                 .into_iter()
                 .filter_map(|part| match part.shape {
                     Shape::Fill(color) => Some((part.bounds.size.width.as_f32().round(), color)),
-                    Shape::Text { .. } | Shape::Plate { .. } => None,
+                    Shape::Text { .. } | Shape::Plate { .. } | Shape::Sky { .. } => None,
                 })
                 .collect()
         };

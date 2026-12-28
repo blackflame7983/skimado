@@ -27,6 +27,22 @@ pub struct Config {
     pub dashboard: Dashboard,
     #[serde(default)]
     pub calendars: Vec<Calendar>,
+    #[serde(default)]
+    pub weather: Weather,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Weather {
+    pub place: Option<Spanned<Spot>>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Spot {
+    pub name: String,
+    pub latitude: f64,
+    pub longitude: f64,
 }
 
 #[derive(Deserialize)]
@@ -209,6 +225,7 @@ pub enum Kind {
     Timer,
     Agents,
     Usage,
+    Weather,
 }
 
 impl Kind {
@@ -225,6 +242,7 @@ impl Kind {
             Self::Timer => "timer",
             Self::Agents => "agents",
             Self::Usage => "usage",
+            Self::Weather => "weather",
         }
     }
 }

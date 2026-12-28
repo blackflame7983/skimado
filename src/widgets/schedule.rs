@@ -447,7 +447,7 @@ fn window(today: Date) -> (Date, Date) {
     (first, until)
 }
 
-fn stamp(time: LocalTime) -> Stamp {
+pub fn stamp(time: LocalTime) -> Stamp {
     Stamp::new(
         time.date,
         u16::from(time.hour) * 60 + u16::from(time.minute),

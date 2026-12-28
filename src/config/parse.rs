@@ -8,6 +8,7 @@ use super::{
     Action, Animation, Board, Button, Config, ConfigError, Dashboard, DockConfig, Edge, Grid, Icon,
     Key, KeyChord, Kind, MonitorSelector, Page, PageId, Pages, Place, Plugin, Swipe, Tile,
     TileColors, View, Widget, calendar, explain::explain, look, schema, system, timer, usage,
+    weather,
 };
 
 /// ダッシュボードを開く指定があるのに、ページがないときの文。
@@ -59,6 +60,7 @@ pub fn parse(text: &str, dir: &Path) -> Result<Config, ConfigError> {
         .collect(),
         assistant: raw.plugins.assistant.unwrap_or_default(),
         calendars: Arc::new(calendar::calendars(source, raw.calendars)?),
+        weather: weather::spot(source, raw.weather.place)?,
     })
 }
 
@@ -434,6 +436,7 @@ fn widget(
             replies: is_on(replies, true),
         },
         Kind::Usage => Widget::View(View::Usage(usage::products(source, show)?)),
+        Kind::Weather => Widget::View(View::Weather),
     };
     let frame = Frame {
         pos,
@@ -714,6 +717,7 @@ action = { type = "keys", keys = "Ctrl+M" }
         };
         let expected = Config {
             calendars: Arc::new(Vec::new()),
+            weather: None,
             monitor: MonitorSelector::Name("14T-N72".into()),
             dock: DockConfig {
                 edge: Edge::Left,

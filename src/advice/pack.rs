@@ -544,6 +544,7 @@ mod tests {
                 events: true,
             }),
             Widget::View(View::Events { location: true }),
+            Widget::View(View::Weather),
         ]
     }
 

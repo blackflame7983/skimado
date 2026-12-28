@@ -16,7 +16,7 @@ use super::{
     view::{Page, Settings},
 };
 use crate::{
-    config::{Rgb, Setting, TileColors, TileEdit, Widget},
+    config::{Rgb, Setting, TileColors, TileEdit, View, Widget},
     theme::Theme,
     widgets::{
         items::{self, Choice, Item, ItemValue, about},
@@ -152,14 +152,17 @@ impl Settings {
         let widget = &shown.page().tiles[tile].widget;
         let own = match widget {
             Widget::Button(button) => self.button_panel(button, window, cx),
+            Widget::View(View::Weather) => self.weather_panel(window, cx),
             _ => {
                 let kind = widget.kind();
-                let guide = source::missing(kind, &self.config).map(|source| {
+                let guide = source::missing(kind, &self.config).and_then(|source| {
                     let note = match source {
                         Source::Calendars => "カレンダーを足すと、予定が出ます",
                         Source::Plugins => "渡す製品をオンにすると出ます",
+                        // 場所は、このタイルの板で選ぶ。
+                        Source::Weather => return None,
                     };
-                    self.guide("まだ何も出ません", note, Page::of(source), window, cx)
+                    Some(self.guide("まだ何も出ません", note, Page::of(source), window, cx))
                 });
                 let items = items::items(widget, &self.boards.drives);
                 let items = items.iter().enumerate();

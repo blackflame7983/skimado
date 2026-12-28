@@ -1,4 +1,4 @@
-//! WinHTTP で、カレンダーの本文を取ってくる。同期なので、専用のスレッドから呼ぶ。
+//! WinHTTP で、カレンダーと天気の本文を取ってくる。同期なので、専用のスレッドから呼ぶ。
 //!
 //! URL は、戻り値にもログにも出さない。WinHTTP は WinINet と違って、ディスクにキャッシュを残さない。
 
@@ -13,8 +13,7 @@ use windows::{
         Foundation::GetLastError,
         Networking::WinHttp::{
             ERROR_WINHTTP_INVALID_URL, ERROR_WINHTTP_TIMEOUT, ERROR_WINHTTP_UNRECOGNIZED_SCHEME,
-            URL_COMPONENTS, WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
-            WINHTTP_DECOMPRESSION_FLAG_DEFLATE, WINHTTP_DECOMPRESSION_FLAG_GZIP,
+            URL_COMPONENTS, WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_DECOMPRESSION_FLAG_GZIP,
             WINHTTP_DISABLE_COOKIES, WINHTTP_FLAG_SECURE, WINHTTP_INTERNET_SCHEME_HTTP,
             WINHTTP_INTERNET_SCHEME_HTTPS, WINHTTP_OPEN_REQUEST_FLAGS,
             WINHTTP_OPTION_DECOMPRESSION, WINHTTP_OPTION_DISABLE_FEATURE,
@@ -37,6 +36,9 @@ pub const MAX_BODY: usize = 50 * 1024 * 1024;
 /// すでに始まっている段は待つので、最悪は `STEP_TIMEOUT` の分だけ延びる。
 const TIMEOUT: Duration = Duration::from_secs(30);
 
+/// JSON の応答の上限。天気も地名の検索も、数 KB で済む。
+const MAX_JSON: usize = 1024 * 1024;
+
 /// 1つ1つの段にかける時間。ミリ秒。
 const STEP_TIMEOUT: i32 = 10_000;
 
@@ -57,12 +59,12 @@ pub enum FetchError {
     Status(u16),
     /// 本文が大きすぎる。
     TooLarge,
-    /// URL の形が違うか、本文がカレンダーの形でない。
+    /// URL の形が違うか、本文が求めた形でない。
     Malformed,
 }
 
 impl FetchError {
-    /// 利用者に見せる1行。URL を含まない。
+    /// カレンダーを読めなかったときに、利用者に見せる1行。URL を含まない。
     pub fn reason(self) -> String {
         match self {
             Self::Unreachable => "カレンダーのサーバーにつながりません".to_owned(),
@@ -85,6 +87,12 @@ impl FetchError {
 /// `url` から本文を取ってくる。URL は、戻り値にもログにも出さない。
 pub fn fetch(url: &str) -> Result<String, FetchError> {
     fetch_within(url, MAX_BODY)
+}
+
+/// `url` から、JSON の本文を取ってくる。URL は、戻り値にもログにも出さない。
+pub fn fetch_json(url: &str) -> Result<String, FetchError> {
+    let body = body_within(url, MAX_JSON)?;
+    String::from_utf8(body).map_err(|_| FetchError::Malformed)
 }
 
 /// 取ってくる先。URL を、WinHTTP に渡せる形に分けたもの。
@@ -227,6 +235,10 @@ fn text_of(pointer: PWSTR, length: u32) -> String {
 
 /// `fetch` の中身。上限を選べるのは、試験のためだけ。
 fn fetch_within(url: &str, max_body: usize) -> Result<String, FetchError> {
+    calendar(body_within(url, max_body)?)
+}
+
+fn body_within(url: &str, max_body: usize) -> Result<Vec<u8>, FetchError> {
     let target = target(url)?;
     let started = Instant::now();
     let session = session()?;
@@ -247,7 +259,7 @@ fn fetch_within(url: &str, max_body: usize) -> Result<String, FetchError> {
     unsafe { WinHttpReceiveResponse(request.0, ptr::null_mut()) }.map_err(fault)?;
     in_time(started)?;
     match status(&request)? {
-        200 => calendar(body(&request, started, max_body)?),
+        200 => body(&request, started, max_body),
         code => Err(FetchError::Status(code)),
     }
 }
@@ -261,7 +273,9 @@ fn in_time(started: Instant) -> Result<(), FetchError> {
     }
 }
 
-/// プロキシを自動で決め、gzip と deflate を展開し、https から http への転送を禁じたセッション。
+/// プロキシを自動で決め、gzip を展開し、https から http への転送を禁じたセッション。
+///
+/// deflate は頼まない。zlib の形で返すサーバー（Open-Meteo）があり、WinHTTP はそれを展開できない。
 fn session() -> Result<Handle, FetchError> {
     // SAFETY: AGENT は静的な文字列。自動のプロキシでは、名前と除外の一覧に null を渡す。
     let session = Handle::new(unsafe {
@@ -287,7 +301,7 @@ fn session() -> Result<Handle, FetchError> {
     set_option(
         &session,
         WINHTTP_OPTION_DECOMPRESSION,
-        WINHTTP_DECOMPRESSION_FLAG_GZIP | WINHTTP_DECOMPRESSION_FLAG_DEFLATE,
+        WINHTTP_DECOMPRESSION_FLAG_GZIP,
     )?;
     set_option(
         &session,
@@ -402,7 +416,7 @@ fn fault(error: Error) -> FetchError {
     } else {
         FetchError::Unreachable
     };
-    log::warn!("カレンダーを取ってこられません（{reason:?}）: {error}");
+    log::warn!("本文を取ってこられません（{reason:?}）: {error}");
     reason
 }
 
@@ -612,6 +626,7 @@ mod tests {
             "{head}"
         );
         assert!(head.contains("Accept: text/calendar"), "{head}");
+        assert!(!head.contains("deflate"), "{head}");
         // 利用者の名前も PC の名前も名乗らない。
         assert!(head.contains("User-Agent: Skimado\r\n"), "{head}");
         assert!(!head.to_lowercase().contains("cookie"), "{head}");

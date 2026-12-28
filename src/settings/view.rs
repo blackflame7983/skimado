@@ -36,11 +36,12 @@ use super::{
     parts::{self, Choices, Knob},
     style::{self, TOUCHABLE},
     themes::Themes,
+    weather::Places,
 };
 use crate::{
     config::{
-        self, Board, Change, Config, ConfigError, Editor, Key, KeyChord, Look, MonitorSelector,
-        Paint, Plugin,
+        self, Board, Change, Config, ConfigError, Editor, Key, KeyChord, Kind, Look,
+        MonitorSelector, Paint, Plugin,
     },
     platform::{
         autostart,
@@ -49,7 +50,7 @@ use crate::{
         settings_window::WindowEvent,
     },
     surface::Topology,
-    widgets::source::Source,
+    widgets::source::{self, Source},
 };
 
 actions!(settings, [Undo, Redo, Paste]);
@@ -85,6 +86,8 @@ impl Page {
         match source {
             Source::Calendars => Self::Events,
             Source::Plugins => Self::Plugins,
+            // 天気のタイルを選ぶと、場所を決められる。
+            Source::Weather => Self::Board(Board::Dock),
         }
     }
 
@@ -153,6 +156,10 @@ pub enum Field {
     Calendars,
     /// 番号のカレンダーの板。
     Calendar(usize),
+    /// 天気の場所を探す行。
+    Weather,
+    /// 天気の提供元の行。
+    WeatherCredit,
     Plugin(Plugin),
     /// AI からの変更。
     Assistant,
@@ -193,6 +200,7 @@ pub struct Settings {
     pub picker: Picker,
     pub boards: Boards,
     pub calendars: Calendars,
+    pub places: Places,
     /// 追加機能をオンにする前に、使えるかを確かめている間だけある。
     pub enabling: Vec<(Plugin, Task<()>)>,
     /// 説明を開いている追加機能。
@@ -273,6 +281,7 @@ impl Settings {
             ),
             boards: Boards::new(window, cx),
             calendars: Calendars::default(),
+            places: Places::new(window, cx),
             enabling: Vec::new(),
             explained: None,
             copied: None,
@@ -540,6 +549,7 @@ impl Settings {
         self.boards.button.restore(window, cx);
         self.themes.restore(window, cx);
         self.calendars.restore(window, cx);
+        self.places.restore(window, cx);
         self.picker.restore(window, cx);
         self.boards.tints.picker().restore(window, cx);
         cx.notify();
@@ -743,7 +753,17 @@ impl Settings {
     pub fn turn_to_source(&mut self, source: Source, window: &mut Window, cx: &mut Context<Self>) {
         self.finish_recording(window, cx);
         self.boards.chooser = None;
-        self.open_page(Page::of(source), window, cx);
+        let tile = match source {
+            Source::Weather => source::first(Kind::Weather, &self.config),
+            Source::Calendars | Source::Plugins => None,
+        };
+        match tile {
+            Some((board, page, tile)) => {
+                self.open_page(Page::Board(board), window, cx);
+                self.look_at_tile(board, page, tile, window, cx);
+            }
+            None => self.open_page(Page::of(source), window, cx),
+        }
     }
 
     /// 続きを `page` でする、案内の行。

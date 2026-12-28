@@ -37,7 +37,7 @@ fn shapes(kind: Kind) -> &'static [(&'static str, Shape)] {
         Kind::Calendar => &[("holidays", Shape::Switch), ("events", Shape::Switch)],
         Kind::Events => &[("location", Shape::Switch)],
         Kind::System | Kind::Usage => &[("show", Shape::Names)],
-        Kind::Volume => &[],
+        Kind::Volume | Kind::Weather => &[],
         Kind::Timer => &[("minutes", Shape::Minutes)],
         Kind::Agents => &[("replies", Shape::Switch)],
     }
@@ -50,7 +50,8 @@ pub fn shown(widget: &Widget, pages: &Pages) -> Map<String, Value> {
             json!({ "label": label, "opens": opens(action.as_ref(), pages) })
         }
         Widget::Media { artwork } => json!({ "artwork": artwork }),
-        Widget::Volume => json!({}),
+        // 天気の場所は、住んでいる所がわかるので見せない。
+        Widget::Volume | Widget::View(View::Weather) => json!({}),
         Widget::Timer(minutes) => json!({ "minutes": minutes }),
         Widget::Agents { replies } => json!({ "replies": replies }),
         Widget::View(View::Clock { date, seconds }) => json!({ "date": date, "seconds": seconds }),

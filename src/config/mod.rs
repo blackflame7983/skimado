@@ -17,6 +17,7 @@ mod timer;
 pub mod trace;
 mod usage;
 mod watch;
+mod weather;
 
 use std::{
     error::Error,
@@ -43,6 +44,7 @@ pub use self::{
     themes::{SavedTheme, ThemeFolder},
     usage::Product,
     watch::{ConfigFile, Watch, fingerprint, read},
+    weather::Spot,
 };
 
 /// 設定ファイルがないときに書き出す例。
@@ -65,6 +67,8 @@ pub struct Config {
     pub assistant: bool,
     /// 予定を取ってくるカレンダー。書いた順。
     pub calendars: Arc<Vec<Calendar>>,
+    /// 天気を読む場所。
+    pub weather: Option<Spot>,
 }
 
 impl Config {
@@ -382,6 +386,7 @@ impl Widget {
             Self::View(View::Events { .. }) => Kind::Events,
             Self::View(View::System(_)) => Kind::System,
             Self::View(View::Usage(_)) => Kind::Usage,
+            Self::View(View::Weather) => Kind::Weather,
         }
     }
 }
@@ -407,6 +412,8 @@ pub enum View {
     System(Vec<Metric>),
     /// AI の製品の使用量。出す順に並べる。空でなく、重複もない。
     Usage(Vec<Product>),
+    /// 今の天気と、この先の予報。場所は `Config::weather`。
+    Weather,
 }
 
 #[derive(Debug, PartialEq)]

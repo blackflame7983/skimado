@@ -208,6 +208,18 @@ fn of_view(view: &View, tile: Size<Pixels>, theme: &Theme) -> Sight {
                 ..Sight::new(share, "この先の予定の一部", [340., 280.])
             }
         }
+        View::Weather => {
+            let is_whole = tile.width >= px(260.) && tile.height >= px(230.);
+            let share = match (is_whole, tile.width.max(tile.height) >= px(200.)) {
+                (true, _) => 1.,
+                (false, true) => 0.85,
+                (false, false) => 0.6,
+            };
+            Sight {
+                widest: 2.5,
+                ..Sight::new(share, "この先の日の予報", [340., 260.])
+            }
+        }
         View::System(metrics) => {
             let parts = system::parts(metrics, &Values::default(), tile, theme);
             let shown = |metric: &&Metric| has(&parts, &system::name(**metric));

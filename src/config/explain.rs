@@ -84,6 +84,7 @@ fn wrong_value(message: &str) -> Option<String> {
     let wanted = match wanted {
         "u32" => "0 以上の整数",
         "a boolean" => "true か false ",
+        "f64" => "数",
         "a string" => "\" で囲んだ文字",
         "a sequence" => "[ ] で囲んだ並び",
         _ if wanted.contains("struct ") || wanted.contains("enum ") => "{ } で囲んだ項目",
