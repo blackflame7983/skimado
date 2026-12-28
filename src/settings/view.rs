@@ -738,7 +738,7 @@ impl Settings {
                         match page {
                             Page::Events => settings.check_unread_calendars(cx),
                             Page::Look => {
-                                settings.read_themes(window, cx);
+                                settings.open_themes(window, cx);
                                 settings.find_fonts(window, cx);
                             }
                             _ => {}

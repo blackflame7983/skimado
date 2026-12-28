@@ -302,7 +302,6 @@ impl Settings {
             switch(smooth, shown.smooth, set_smooth, window, cx),
         );
         div()
-            .child(heading("テーマ").mt(px(0.)))
             .child(self.theme_cards(width, window, cx))
             .child(heading("自分で決める"))
             .child(card(rows))

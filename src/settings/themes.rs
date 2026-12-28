@@ -3,8 +3,9 @@
 use std::path::{Path, PathBuf};
 
 use gpui::{
-    AppContext as _, ClickEvent, Context, Div, Entity, FontWeight, ParentElement as _, Pixels,
-    SharedString, Styled as _, Subscription, Window, div, prelude::FluentBuilder as _, px,
+    AppContext as _, ClickEvent, Context, Div, Entity, FontWeight, InteractiveElement as _,
+    ParentElement as _, Pixels, SharedString, Styled as _, Subscription, Window, div,
+    prelude::FluentBuilder as _, px,
 };
 use gpui_kit::{
     base::Button,
@@ -20,19 +21,116 @@ use super::{
 use crate::{
     config::{Change, Colors, ConfigError, Look, SavedTheme, ThemeFolder},
     theme::Theme,
-    ui::material,
+    ui::{material, tile::glyph},
 };
 
 /// テーマの札の、最小の幅。
 const CARD: Pixels = px(190.);
 const CARD_GAP: Pixels = px(12.);
+/// 札の右下の、星を押せる所の一辺。
+const STAR: Pixels = style::TOUCHABLE;
 /// 札の中の、見本の高さ。
 const SAMPLE: Pixels = px(58.);
+
+/// お気に入りの星。線だけのものと、塗ったもの。
+const STARS: [char; 2] = ['\u{E734}', '\u{E735}'];
+
+/// テーマの札の順番。押そうとした札が動かないように、星を付けても、すぐには並べ替えない。
+#[derive(Debug, Default, PartialEq, Eq)]
+struct Order {
+    /// テーマの `key`。お気に入り、取っておいたもの、初めから選べるものの順。
+    keys: Vec<String>,
+    /// 並べたときの、お気に入りの数。
+    favored: usize,
+    /// 並べたときに使っていたテーマ。
+    used: Option<String>,
+}
+
+impl Order {
+    /// `saved` は、取っておいたテーマの `key`。もうないものは、お気に入りにあっても入れない。
+    fn new(saved: &[String], favorites: &[String], used: Option<String>) -> Self {
+        let presets = Colors::ALL.iter().map(|colors| colors.key().to_owned());
+        let all: Vec<_> = saved.iter().cloned().chain(presets).collect();
+        let favorites = favorites.iter().filter(|key| all.contains(key));
+        let mut keys: Vec<_> = favorites.cloned().collect();
+        let favored = keys.len();
+        for key in all {
+            if !keys.contains(&key) {
+                keys.push(key);
+            }
+        }
+        Self {
+            keys,
+            favored,
+            used,
+        }
+    }
+
+    /// テーマのファイルが増えたか減った。残っているものの順番は、変えない。
+    fn follow(&mut self, saved: &[String]) {
+        let is_preset = |key: &String| Colors::ALL.iter().any(|colors| colors.key() == key);
+        let is_left = |key: &String| is_preset(key) || saved.contains(key);
+        self.favored = self.keys[..self.favored]
+            .iter()
+            .filter(|key| is_left(key))
+            .count();
+        self.keys.retain(is_left);
+        let new: Vec<_> = saved
+            .iter()
+            .filter(|key| !self.keys.contains(key))
+            .cloned()
+            .collect();
+        self.keys.splice(self.favored..self.favored, new);
+    }
+
+    /// `old` の名前が `new` に変わった。
+    fn rename(&mut self, old: &str, new: &str) {
+        for key in self.keys.iter_mut().chain(&mut self.used) {
+            if key == old {
+                new.clone_into(key);
+            }
+        }
+    }
+
+    /// 畳んだときに出すもの。お気に入りの全部か、`columns` 枚の1段。
+    ///
+    /// 使っているテーマ `now` は、その中になければ、お気に入りでないものと入れ替えて、必ず出す。
+    fn folded<'a>(&'a self, columns: usize, now: Option<&'a str>) -> Vec<&'a str> {
+        let count = self.favored.max(columns).min(self.keys.len());
+        let mut shown: Vec<_> = self.keys[..count].iter().map(String::as_str).collect();
+        // 出ているほかのものを選んだときは、並べたときに使っていたものを残す。消すと、札が動く。
+        let used = now
+            .filter(|now| !shown.contains(now))
+            .or(self.used.as_deref())
+            .filter(|used| self.keys.iter().any(|key| key == used) && !shown.contains(used));
+        if let Some(used) = used {
+            if count > self.favored {
+                shown.pop();
+            }
+            shown.push(used);
+        }
+        shown
+    }
+}
+
+/// 1枚の札。
+struct Card {
+    key: String,
+    name: SharedString,
+    look: Look,
+    /// 初めから選べるものなら `None`。
+    file: Option<PathBuf>,
+}
 
 /// 取っておいたテーマと、名前を書く欄。
 pub struct Themes {
     saved: Vec<SavedTheme>,
     broken: Vec<ConfigError>,
+    /// お気に入りの、テーマの `key`。
+    favorites: Vec<String>,
+    order: Order,
+    /// 全部の札を出しているか。
+    is_open: bool,
     /// 新しく取っておくテーマの名前。
     name: Entity<InputState>,
     /// 使っているテーマの名前。書き換えると、名前が変わる。
@@ -67,6 +165,9 @@ impl Themes {
         Self {
             saved: Vec::new(),
             broken: Vec::new(),
+            favorites: Vec::new(),
+            order: Order::default(),
+            is_open: false,
             name,
             renamed: Entry::new("", window, cx),
             picked: None,
@@ -92,12 +193,60 @@ impl Themes {
 }
 
 impl Settings {
+    /// ページを開いた。テーマのフォルダーを読み直して、札を並べ直す。
+    pub fn open_themes(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.read_themes(window, cx);
+        self.sort_themes();
+    }
+
+    fn sort_themes(&mut self) {
+        let used = self.used_theme();
+        let Themes {
+            saved, favorites, ..
+        } = &self.themes;
+        let saved: Vec<_> = saved.iter().map(SavedTheme::key).collect();
+        self.themes.order = Order::new(&saved, favorites, used);
+    }
+
+    /// 今の見た目と同じテーマの `key`。
+    fn used_theme(&self) -> Option<String> {
+        let look = self.config.look;
+        let is_used = |colors: &&Colors| look.preset(**colors) == look;
+        let preset = || Colors::ALL.iter().find(is_used);
+        self.chosen_theme()
+            .map(SavedTheme::key)
+            .or_else(|| preset().map(|colors| colors.key().to_owned()))
+    }
+
+    /// 残りの札を、出すか畳む。押した人は、並びが変わるとわかっているので、並べ直す。
+    fn fold_themes(&mut self, cx: &mut Context<Self>) {
+        self.themes.is_open = !self.themes.is_open;
+        self.sort_themes();
+        cx.notify();
+    }
+
+    /// `key` のテーマを、お気に入りにするか、外す。
+    fn star_theme(&mut self, key: &str, cx: &mut Context<Self>) {
+        self.problem = None;
+        match self.theme_folder().toggle_favorite(key) {
+            Ok(favorites) => self.themes.favorites = favorites,
+            Err(error) => self.report(Field::Theme, error.message().to_owned(), cx),
+        }
+        cx.notify();
+    }
+
     /// テーマのフォルダーを読み直す。
-    pub fn read_themes(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    fn read_themes(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let (saved, broken) = self.theme_folder().list();
         for error in &broken {
             log::warn!("{error}");
         }
+        match self.theme_folder().favorites() {
+            Ok(favorites) => self.themes.favorites = favorites,
+            Err(error) => log::warn!("{error}"),
+        }
+        let keys: Vec<_> = saved.iter().map(SavedTheme::key).collect();
+        self.themes.order.follow(&keys);
         self.themes.saved = saved;
         self.themes.broken = broken;
         self.themes.removing = None;
@@ -125,6 +274,8 @@ impl Settings {
         match renamed {
             Ok(path) => {
                 self.problem = None;
+                let new = path.file_name().unwrap_or_default().to_string_lossy();
+                self.themes.order.rename(&theme.key(), &new);
                 self.themes.picked = Some(path);
                 self.read_themes(window, cx);
                 self.themes.renamed.accept(window, cx);
@@ -167,44 +318,102 @@ impl Settings {
         cx.notify();
     }
 
-    /// テーマの札。幅は、全部で `width`。
-    pub fn theme_cards(&self, width: Pixels, window: &mut Window, cx: &mut Context<Self>) -> Div {
+    fn cards(&self) -> Vec<Card> {
         let look = self.config.look;
-        let columns = ((width + CARD_GAP) / (CARD + CARD_GAP)).floor().max(1.);
-        let side = ((width - CARD_GAP * (columns - 1.)) / columns).floor();
-        let chosen = self.chosen_theme().map(|theme| theme.path.clone());
-        let presets = Colors::ALL.map(|colors| {
-            let preset = look.preset(colors);
-            let id = format!("theme-{}", colors.key());
-            let is_chosen = chosen.is_none() && preset == look;
-            (id, colors.label().into(), preset, is_chosen, None)
+        let presets = Colors::ALL.iter().map(|&colors| Card {
+            key: colors.key().to_owned(),
+            name: colors.label().into(),
+            look: look.preset(colors),
+            file: None,
         });
-        let saved = self.themes.saved.iter().map(|theme| {
-            let id = format!("theme-{}", theme.path.display());
-            let is_chosen = chosen.as_ref() == Some(&theme.path);
-            let look = theme.fitted(&look, self.config.max_gap());
-            let file = Some(theme.path.clone());
-            (id, theme.name.clone().into(), look, is_chosen, file)
+        let saved = self.themes.saved.iter().map(|theme| Card {
+            key: theme.key(),
+            name: theme.name.clone().into(),
+            look: theme.fitted(&look, self.config.max_gap()),
+            file: Some(theme.path.clone()),
         });
-        let cards: Vec<_> = presets
-            .into_iter()
-            .chain(saved)
-            .map(|(id, name, look, is_chosen, file)| {
-                theme_card(id, name, look, is_chosen, side, window, cx).on_click(cx.listener(
-                    move |settings, _, window, cx| {
-                        settings.pick_theme(file.clone(), look, window, cx);
-                    },
-                ))
-            })
-            .collect();
-        let cards = div().flex().flex_wrap().gap(CARD_GAP).children(cards);
-        let reason = self.problem(Field::Theme);
-        div()
-            .child(cards)
-            .children(reason.map(|reason| parts::problem(reason).mt(px(6.))))
+        presets.chain(saved).collect()
     }
 
-    /// 今の見た目を取っておく行と、選んでいるテーマの行。
+    /// 見出しと、テーマの札。取っておいたものを使っていれば、その設定も出す。幅は、全部で `width`。
+    pub fn theme_cards(&self, width: Pixels, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        let columns = ((width + CARD_GAP) / (CARD + CARD_GAP)).floor().max(1.);
+        let side = ((width - CARD_GAP * (columns - 1.)) / columns).floor();
+        let Themes {
+            order,
+            favorites,
+            is_open,
+            ..
+        } = &self.themes;
+        let used = self.used_theme();
+        let folded = order.folded(columns as usize, used.as_deref());
+        let has_more = folded.len() < order.keys.len();
+        let shown = match is_open {
+            true => order.keys.iter().map(String::as_str).collect(),
+            false => folded,
+        };
+        let mut all = self.cards();
+        let cards: Vec<_> = shown
+            .into_iter()
+            .filter_map(|key| {
+                let index = all.iter().position(|card| card.key == key)?;
+                Some(all.swap_remove(index))
+            })
+            .map(|card| {
+                let Card {
+                    key,
+                    name,
+                    look,
+                    file,
+                } = card;
+                let is_favorite = favorites.contains(&key);
+                let is_used = used.as_ref() == Some(&key);
+                let star = star(format!("star-{key}"), &name, is_favorite, window, cx);
+                let id = format!("theme-{key}");
+                let card = theme_card(id, name, look, is_used, side, window, cx);
+                let card = card.on_click(cx.listener(move |settings, _, window, cx| {
+                    settings.pick_theme(file.clone(), look, window, cx);
+                }));
+                let star = star.on_click(cx.listener(move |settings, _, _, cx| {
+                    settings.star_theme(&key, cx);
+                }));
+                let star = div()
+                    .absolute()
+                    .right_0()
+                    .bottom_0()
+                    // 星を押したときに、下の札を選ばない。
+                    .block_mouse_except_scroll()
+                    .child(star);
+                div().relative().child(card).child(star)
+            })
+            .collect();
+        let fold = has_more.then(|| {
+            let text = match is_open {
+                true => "畳む".to_owned(),
+                false => format!("すべて見る（{}）", order.keys.len()),
+            };
+            pressable("theme-fold", parts::face("theme-fold", text), window, cx)
+                .on_click(cx.listener(|settings, _, _, cx| settings.fold_themes(cx)))
+        });
+        let head = div()
+            .flex()
+            .items_center()
+            .justify_between()
+            .min_h(style::TOUCHABLE)
+            .mb(px(4.))
+            .child(parts::heading("テーマ").my(px(0.)))
+            .children(fold);
+        let reason = self.problem(Field::Theme);
+        let chosen = self.chosen_theme();
+        let chosen = chosen.map(|theme| card([self.chosen_row(theme, window, cx)]).mt(px(12.)));
+        div()
+            .child(head)
+            .child(div().flex().flex_wrap().gap(CARD_GAP).children(cards))
+            .children(reason.map(|reason| parts::problem(reason).mt(px(6.))))
+            .children(chosen)
+    }
+
+    /// 今の見た目を取っておく行と、もらったものを足す行。
     pub fn theme_rows(&self, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let is_taken = self.themes.has(&self.themes.name.read(cx).value());
         let save = parts::face("theme-save", if is_taken { "上書き" } else { "保存" });
@@ -220,7 +429,7 @@ impl Settings {
         let broken = self.themes.broken.first();
         let broken = broken.map(|error| error.to_string().into());
         let unread = self.problem(Field::ThemeFile).or(broken);
-        let mut rows = vec![
+        card([
             row(
                 "今の見た目を、テーマにする",
                 Some("色、質感、フォント、アイコン、角の丸み、タイルの間隔を、名前を付けて取っておきます".into()),
@@ -228,11 +437,7 @@ impl Settings {
                 buttons([name, div().child(save)]),
             ),
             row("もらったテーマを足す", None, unread, import),
-        ];
-        if let Some(theme) = self.chosen_theme() {
-            rows.insert(0, self.chosen_row(theme, window, cx));
-        }
-        card(rows)
+        ])
     }
 
     /// 選んでいるテーマを、渡すか消す行。
@@ -331,7 +536,7 @@ impl Settings {
             return cx.notify();
         }
         self.problem = None;
-        if let Err(error) = theme.remove() {
+        if let Err(error) = self.theme_folder().remove(&theme) {
             self.report(Field::ChosenTheme, error.message().to_owned(), cx);
         }
         self.read_themes(window, cx);
@@ -358,6 +563,7 @@ fn theme_card(
     window: &mut Window,
     cx: &mut Context<Settings>,
 ) -> Button {
+    // 星の下に、名前を敷かない。
     let line = match is_chosen {
         true => style::ACCENT,
         false => style::LINE,
@@ -371,7 +577,8 @@ fn theme_card(
         .child(sample(&Theme::shown(&look, cx)))
         .child(
             div()
-                .px(px(4.))
+                .pl(px(4.))
+                .pr(STAR)
                 .pt(px(4.))
                 .pb(px(2.))
                 .overflow_hidden()
@@ -384,6 +591,36 @@ fn theme_card(
         .h_auto()
         .selected(is_chosen)
         .accessibility_label(name)
+}
+
+/// 札の右下に重ねる、お気に入りの星。
+fn star(
+    id: String,
+    name: &str,
+    is_favorite: bool,
+    window: &mut Window,
+    cx: &mut Context<Settings>,
+) -> Button {
+    let [line, filled] = STARS;
+    let (symbol, color) = match is_favorite {
+        true => (filled, style::TEXT),
+        false => (line, style::MUTED),
+    };
+    let face = div()
+        .size(STAR)
+        .flex()
+        .items_end()
+        .justify_end()
+        .p(px(8.))
+        .rounded(style::RADIUS)
+        .text_color(color)
+        .group_hover(SharedString::from(id.clone()), |face| {
+            face.text_color(style::TEXT)
+        })
+        .child(glyph(symbol, px(14.)));
+    pressable(id, face, window, cx)
+        .selected(is_favorite)
+        .accessibility_label(format!("{name}をお気に入りにする"))
 }
 
 /// 文字、棒、押した色が見える、小さなドック。
@@ -445,4 +682,65 @@ fn sample(theme: &Theme) -> Div {
                 .child(material::raised(button(theme.button), theme))
                 .child(button(theme.pressed)),
         )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn keys(keys: &[&str]) -> Vec<String> {
+        keys.iter().map(|&key| key.to_owned()).collect()
+    }
+
+    fn order(saved: &[&str], favorites: &[&str], used: Option<&str>) -> Order {
+        Order::new(&keys(saved), &keys(favorites), used.map(Into::into))
+    }
+
+    #[test]
+    fn favorites_come_first_and_then_the_saved_ones() {
+        let order = order(
+            &["a.toml", "b.toml"],
+            &["night", "gone.toml", "b.toml"],
+            None,
+        );
+        assert_eq!(order.keys[..4], ["night", "b.toml", "a.toml", "gray"]);
+        assert_eq!(order.favored, 2);
+        assert_eq!(order.keys.len(), Colors::ALL.len() + 2);
+    }
+
+    #[test]
+    fn folded_themes_fill_one_line_or_show_every_favorite() {
+        assert_eq!(
+            order(&[], &[], Some("gray")).folded(4, Some("gray")),
+            ["gray", "black", "navy", "forest"]
+        );
+        let many = ["night", "dawn", "slate", "clay", "sakura"];
+        assert_eq!(order(&[], &many, None).folded(4, None), many);
+    }
+
+    #[test]
+    fn theme_in_use_is_never_folded_away() {
+        let mine = order(&[], &["night"], Some("sakura"));
+        let shown = ["night", "gray", "black", "sakura"];
+        assert_eq!(mine.folded(4, Some("sakura")), shown);
+        // 出ているほかのものを選んでも、札は動かない。
+        assert_eq!(mine.folded(4, Some("gray")), shown);
+        // お気に入りは、押し出さない。
+        let many = ["night", "dawn", "slate", "clay"];
+        let full = order(&[], &many, None);
+        assert_eq!(full.folded(4, Some("gray"))[..4], many);
+        assert_eq!(full.folded(4, Some("gray"))[4], "gray");
+    }
+
+    #[test]
+    fn cards_keep_their_places_when_a_theme_is_saved_renamed_or_removed() {
+        let mut order = order(&["a.toml", "b.toml"], &["b.toml"], Some("b.toml"));
+        order.rename("b.toml", "c.toml");
+        order.follow(&keys(&["a.toml", "c.toml", "d.toml"]));
+        assert_eq!(order.keys[..4], ["c.toml", "d.toml", "a.toml", "gray"]);
+        assert_eq!(order.used.as_deref(), Some("c.toml"));
+        order.follow(&keys(&["a.toml"]));
+        assert_eq!((order.favored, &*order.keys[0]), (0, "a.toml"));
+        assert_eq!(order.folded(4, None)[0], "a.toml", "消したものは出さない");
+    }
 }
