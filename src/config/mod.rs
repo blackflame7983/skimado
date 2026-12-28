@@ -5,6 +5,7 @@ mod calendar;
 mod change;
 mod document;
 mod editor;
+mod explain;
 mod keys;
 mod look;
 mod parse;

@@ -7,7 +7,7 @@ use toml::Spanned;
 use super::{
     Action, Animation, Board, Button, Config, ConfigError, Dashboard, DockConfig, Edge, Grid, Icon,
     Key, KeyChord, Kind, MonitorSelector, Page, PageId, Pages, Place, Plugin, Swipe, Tile,
-    TileColors, View, Widget, calendar, look, schema, system, timer, usage,
+    TileColors, View, Widget, calendar, explain::explain, look, schema, system, timer, usage,
 };
 
 /// ダッシュボードを開く指定があるのに、ページがないときの文。
@@ -82,8 +82,8 @@ pub fn widgets(text: &str, dir: &Path, board: Board) -> Result<Vec<Vec<Widget>>,
 }
 
 fn read(source: Source) -> Result<schema::Config, ConfigError> {
-    let raw: schema::Config =
-        toml::from_str(source.text).map_err(|error| source.error(error.span(), error.message()))?;
+    let raw: schema::Config = toml::from_str(source.text)
+        .map_err(|error| source.error(error.span(), explain(error.message())))?;
     match raw.version.get_ref() {
         1 => Ok(raw),
         _ => Err(source.error(raw.version.span(), "version は 1 にしてください")),

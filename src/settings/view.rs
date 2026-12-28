@@ -466,6 +466,14 @@ impl Settings {
         }
     }
 
+    /// 誤りのある設定ファイルを、最後に使えた中身に戻す。
+    fn recover(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        match self.editor.recover() {
+            Ok(config) => self.show(Ok(config), window, cx),
+            Err(error) => self.report(Field::File, error.message().to_owned(), cx),
+        }
+    }
+
     fn undo(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !self.commit(window, cx) || !self.catch_up(window, cx) || !self.editor.can_undo() {
             return;
@@ -856,7 +864,24 @@ impl Settings {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Div {
-        let open = parts::face("open-broken", "設定ファイルを開く");
+        const OPEN: &str = "設定ファイルを開く";
+        const RECOVER: &str = "最後に使えた設定に戻す";
+        let can_recover = self.editor.can_recover();
+        let note = match can_recover {
+            true => {
+                "直して保存すると、この画面は自動で元に戻ります。直さずに戻すときは、\
+                 今のファイルの写しを、同じフォルダーに config.broken.toml などの名前で残します"
+            }
+            false => "直して保存すると、この画面は自動で元に戻ります",
+        };
+        let open = parts::face("open-broken", OPEN);
+        let open = parts::pressable("open-broken", OPEN, open, window, cx)
+            .on_click(cx.listener(|settings, _, _, cx| settings.open_file(cx)));
+        let recover = can_recover.then(|| {
+            let recover = parts::face("recover", RECOVER);
+            parts::pressable("recover", RECOVER, recover, window, cx)
+                .on_click(cx.listener(|settings, _, window, cx| settings.recover(window, cx)))
+        });
         div()
             .size_full()
             .flex()
@@ -873,9 +898,14 @@ impl Settings {
                     .child(parts::spoken(error)),
             )
             .child(
-                parts::pressable("open-broken", "設定ファイルを開く", open, window, cx)
-                    .on_click(cx.listener(|settings, _, _, cx| settings.open_file(cx))),
+                div()
+                    .max_w(px(640.))
+                    .text_size(style::TEXT_SIZE)
+                    .text_center()
+                    .text_color(style::MUTED)
+                    .child(parts::spoken(note)),
             )
+            .child(div().flex().gap(px(8.)).child(open).children(recover))
             .children(self.problem(Field::File).map(parts::problem))
     }
 }

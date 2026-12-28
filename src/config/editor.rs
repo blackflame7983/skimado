@@ -1,7 +1,9 @@
 //! 設定画面から、設定ファイルを書き換える。
 
 use std::{
-    io, mem,
+    fs::{self, File},
+    io::{self, Write as _},
+    mem,
     path::{Path, PathBuf},
 };
 
@@ -15,6 +17,8 @@ pub struct Editor {
     path: PathBuf,
     /// 最後に読むか書いた中身。まだ読めていないか、最後に読めなかったら `None`。
     text: Option<String>,
+    /// 最後に使えた中身。まだ1度も使えていなければ `None`。
+    good: Option<String>,
     /// 書き換える前の中身。新しいものほど後ろ。
     history: Vec<String>,
 }
@@ -24,6 +28,7 @@ impl Editor {
         Self {
             path,
             text: None,
+            good: None,
             history: Vec::new(),
         }
     }
@@ -82,6 +87,56 @@ impl Editor {
         Ok(config)
     }
 
+    /// 設定ファイルに誤りがあるときに、`recover` で戻せるか。
+    pub fn can_recover(&self) -> bool {
+        self.good.is_some()
+    }
+
+    /// 最後に使えた中身に戻す。今のファイルは、写しを隣に残す。もう直っていれば、戻さずに、今の設定を返す。
+    pub fn recover(&mut self) -> Result<Config, ConfigError> {
+        exclusively(&self.path.clone(), || self.recover_now())
+    }
+
+    fn recover_now(&mut self) -> Result<Config, ConfigError> {
+        let (error, text) = match (self.load(), self.good.clone()) {
+            (Ok((config, _)), _) => return Ok(config),
+            (Err(error), None) => return Err(error),
+            (Err(error), Some(text)) => (error, text),
+        };
+        log::info!("最後に使えた設定に戻します: {error}");
+        let config = parse(&text, folder(&self.path))?;
+        self.keep_broken()
+            .map_err(|error| self.failure("戻せません。今のファイルの写しを残せず", &error))?;
+        self.write(text)?;
+        Ok(config)
+    }
+
+    /// 今のファイルの写しを、空いている名前で隣に残す。ファイルがなければ、残すものもない。
+    fn keep_broken(&self) -> io::Result<()> {
+        // 文字として読めないファイルも、そのまま写す。
+        let broken = match fs::read(&self.path) {
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
+            broken => broken?,
+        };
+        let mut names = (1..).map(|count| match count {
+            1 => "broken.toml".to_owned(),
+            _ => format!("broken-{count}.toml"),
+        });
+        loop {
+            let copy = self.path.with_extension(names.next().unwrap_or_default());
+            match File::create_new(&copy) {
+                Ok(mut file) => return file.write_all(&broken).and_then(|()| file.sync_all()),
+                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
+                    // 同じ中身の写しは、増やさない。
+                    if fs::read(&copy).is_ok_and(|kept| kept == broken) {
+                        return Ok(());
+                    }
+                }
+                Err(error) => return Err(error),
+            }
+        }
+    }
+
     /// 今の設定と、その元の中身。最後に読むか書いたものと違えば、AI が書いた分のほかは、履歴を捨てる。
     fn load(&mut self) -> Result<(Config, String), ConfigError> {
         let text = read(&self.path);
@@ -92,11 +147,15 @@ impl Editor {
             None => self.history.clear(),
         }
         let text = text.map_err(|error| self.failure("読めません", &error))?;
-        Ok((parse(&text, folder(&self.path))?, text))
+        let config = parse(&text, folder(&self.path))?;
+        self.good = Some(text.clone());
+        Ok((config, text))
     }
 
+    /// `text` は、読めるとわかっているもの。
     fn write(&mut self, text: String) -> Result<(), ConfigError> {
         replace(&self.path, &text).map_err(|error| self.failure("書き換えられません", &error))?;
+        self.good = Some(text.clone());
         self.text = Some(text);
         Ok(())
     }
@@ -251,6 +310,60 @@ mod tests {
         assert!(!opened.editor.can_undo());
         opened.write(EXAMPLE);
         assert!(matches!(opened.editor.sync(), Some(Ok(_))));
+    }
+
+    #[test]
+    fn broken_file_goes_back_to_the_last_usable_text() {
+        let mut opened = Opened::new("editor-recover");
+        let good = format!("\u{feff}{}", EXAMPLE.replace('\n', "\r\n"));
+        opened.write(&good);
+        assert!(matches!(opened.editor.sync(), Some(Ok(_))));
+        let copy = |name: &str| fs::read(opened.dir.path().join(name)).ok();
+        // 文字として読めないものも、そのまま残す。
+        let broken: [&[u8]; 3] = [b"version = 1\n[dock", b"\xff\xfe", b"version = 1\n[dock"];
+        for broken in broken {
+            fs::write(opened.editor.path(), broken).unwrap();
+            assert!(matches!(opened.editor.sync(), Some(Err(_))));
+            assert!(opened.editor.can_recover());
+            opened.editor.recover().unwrap();
+            assert_eq!(opened.text(), good, "1バイトも違わない");
+            assert_eq!(opened.editor.sync(), None);
+        }
+        assert_eq!(copy("config.broken.toml").unwrap(), broken[0]);
+        assert_eq!(copy("config.broken-2.toml").unwrap(), broken[1]);
+        assert_eq!(copy("config.broken-3.toml"), None, "同じ中身は、増やさない");
+    }
+
+    #[test]
+    fn lost_file_comes_back_and_a_mended_one_is_kept() {
+        let mut opened = Opened::new("editor-mended");
+        opened.editor.apply(&Change::Gap(8)).unwrap();
+        let good = opened.text();
+        fs::remove_file(opened.editor.path()).unwrap();
+        assert!(matches!(opened.editor.sync(), Some(Err(_))));
+        opened.editor.recover().unwrap();
+        assert_eq!(opened.text(), good);
+
+        opened.write("version = 1");
+        assert!(matches!(opened.editor.sync(), Some(Err(_))));
+        let mended = good.replace("gap = 8", "gap = 16");
+        opened.write(&mended);
+        assert_eq!(opened.editor.recover().unwrap().look.gap, 16);
+        assert_eq!(opened.text(), mended);
+        let files = fs::read_dir(opened.dir.path()).unwrap().count();
+        assert_eq!(files, 1, "写しは要らない");
+    }
+
+    #[test]
+    fn file_broken_from_the_start_has_nothing_to_go_back_to() {
+        let dir = TestDir::new("editor-never-read");
+        let path = dir.path().join("config.toml");
+        fs::write(&path, "version = 1").unwrap();
+        let mut editor = Editor::new(path.clone());
+        assert!(editor.load_or_create().is_err());
+        assert!(!editor.can_recover());
+        assert!(editor.recover().is_err());
+        assert_eq!(fs::read_to_string(&path).unwrap(), "version = 1");
     }
 
     #[test]
