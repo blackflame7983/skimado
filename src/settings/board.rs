@@ -4,9 +4,9 @@ use std::{cell::Cell, rc::Rc, sync::Arc};
 
 use gpui::{
     Anchor, Bounds, Context, Div, FocusHandle, FontWeight, InteractiveElement as _,
-    IntoElement as _, Keystroke, MouseButton, ParentElement as _, Pixels, Point, ScrollHandle,
-    SharedString, Stateful, StatefulInteractiveElement as _, Styled as _, Window, canvas, deferred,
-    div, prelude::FluentBuilder as _, px, size,
+    IntoElement as _, KeyDownEvent, Keystroke, MouseButton, ParentElement as _, Pixels, Point,
+    ScrollHandle, SharedString, Stateful, StatefulInteractiveElement as _, Styled as _, Window,
+    canvas, deferred, div, prelude::FluentBuilder as _, px, size,
 };
 use gpui_kit::{
     base::{InteractiveElementExt as _, Popover},
@@ -376,6 +376,8 @@ impl Settings {
         let edit = PageEdit::Tile(tile, TileEdit::Copy(place));
         if self.edit(Field::Board, edit, window, cx) {
             self.choose(Some(tile + 1), window, cx);
+            // 続けて、矢印で動かせるようにする。
+            self.boards.focus.focus(window, cx);
         }
     }
 
@@ -394,10 +396,25 @@ impl Settings {
         );
     }
 
-    fn press_key(&mut self, key: &Keystroke, window: &mut Window, cx: &mut Context<Self>) {
-        // 文字を直したり、選択肢を選んだりするキー。
-        if self.boards.button.is_focused(window, cx) {
+    /// 見本の中で押したキー。`focused` は、枠のあるタイル。なければ、選んだタイルを動かすか消す。
+    fn press_key(
+        &mut self,
+        key: &Keystroke,
+        focused: Option<usize>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let step = Step::from_key(key);
+        let is_delete = key.key == "delete" && !key.modifiers.modified();
+        if step.is_none() && !is_delete {
             return;
+        }
+        // 別のタイルを選んでいても、変えるのは枠のあるタイル。
+        if focused.is_some()
+            && self.shown().is_some_and(|shown| shown.tile != focused)
+            && !self.choose(focused, window, cx)
+        {
+            return cx.stop_propagation();
         }
         let Some((shown, tile)) = self
             .shown()
@@ -405,14 +422,13 @@ impl Settings {
         else {
             return;
         };
-        if let Some(step) = Step::from_key(key) {
-            // 動かせないときも、ページをスクロールさせない。
-            cx.stop_propagation();
+        // 動かせないときも、ページをスクロールさせない。
+        cx.stop_propagation();
+        if let Some(step) = step {
             if let Some(edit) = step.edit(shown.page(), tile) {
                 self.edit_tile(edit, window, cx);
             }
-        } else if key.key == "delete" && !key.modifiers.modified() {
-            cx.stop_propagation();
+        } else {
             self.remove(window, cx);
         }
     }
@@ -532,13 +548,7 @@ impl Settings {
             Some(tile) => self.tile_panels(&shown, tile, width, window, cx),
             None => self.page_panel(&shown, window, cx),
         };
-        let page = page
-            .on_key_down(
-                cx.listener(|settings, event: &gpui::KeyDownEvent, window, cx| {
-                    settings.press_key(&event.keystroke, window, cx);
-                }),
-            )
-            .child(tabs);
+        let page = page.child(tabs);
         match is_tall {
             // 下に置くと、見本と設定を一度に見られない。
             true => page.child(
@@ -819,6 +829,10 @@ impl Settings {
         };
         let board = div()
             .track_focus(&self.boards.focus)
+            // 下の設定にいるときのキーは、受け取らない。
+            .on_key_down(cx.listener(|settings, event: &KeyDownEvent, window, cx| {
+                settings.press_key(&event.keystroke, None, window, cx);
+            }))
             .relative()
             .w(mini.size().width + BORDER * 2.)
             .h(mini.size().height + BORDER * 2.)
@@ -935,6 +949,11 @@ impl Settings {
             .line_height(Face::LINE)
             .cursor_grab()
             .when(is_marked, |tile| tile.focus_ring_style(window, cx))
+            .on_key_down(
+                cx.listener(move |settings, event: &KeyDownEvent, window, cx| {
+                    settings.press_key(&event.keystroke, Some(index), window, cx);
+                }),
+            )
             // マウスと指は、上の層が受け取る。ここに届くのは、キーボードだけ。
             .on_click(cx.listener(move |settings, _, window, cx| {
                 settings.choose(Some(index), window, cx);

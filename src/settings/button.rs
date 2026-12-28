@@ -3,8 +3,8 @@
 use std::path::Path;
 
 use gpui::{
-    AppContext as _, Context, Div, Focusable as _, ParentElement as _, PathPromptOptions, Pixels,
-    Styled as _, Subscription, Task, Window, div, prelude::FluentBuilder as _, px,
+    AppContext as _, Context, Div, ParentElement as _, PathPromptOptions, Pixels, Styled as _,
+    Subscription, Task, Window, div, prelude::FluentBuilder as _, px,
 };
 use gpui_kit::component::select::{SelectEvent, SelectState};
 
@@ -177,15 +177,6 @@ impl ButtonPanel {
     fn shown_does(&self, button: &Button) -> Does {
         let draft = self.draft.as_ref().map(|draft| draft.does);
         draft.unwrap_or(Does::of(button.action.as_ref()))
-    }
-
-    /// 矢印や Delete のキーを、板の部品が使うか。
-    pub fn is_focused(&self, window: &Window, cx: &Context<Settings>) -> bool {
-        [&self.label, &self.target, &self.args]
-            .into_iter()
-            .any(|entry| entry.is_focused(window, cx))
-            || self.does.focus_handle(cx).contains_focused(window, cx)
-            || self.page.focus_handle(cx).contains_focused(window, cx)
     }
 
     /// 開くものを選んだときに、ボタンに付けた名前。
