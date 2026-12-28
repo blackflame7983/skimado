@@ -612,7 +612,7 @@ Explorer による回復は、測った PC での観測です。公式文書に�
 | トレイのメニュー | 「設定」と「終了」。「設定」は、設定画面（3.11）を開く。ドックへの設定の入口は、ここだけ |
 | トレイのメニューの前面化 | 持ち主のウィンドウを前面にしないと、外側をクリックしてもメニューが閉じない（[公式文書](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-trackpopupmenu)）。見えない専用のウィンドウだけを前面にする。ドックは前面にしない |
 | 自動起動 | `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` に登録する。オンかオフかはレジストリだけが持ち、設定ファイルには書かない。初めはオフ。設定画面で切り替える。登録するのは実行ファイルの場所と、自動起動の印（`--autostart`）だけで、`--config` は引き継がない。Store から入れたものは、別の仕組みを使う（5.6） |
-| ログ | `%LOCALAPPDATA%\Skimado\` に書く。Store から入れたものは、別の場所に書く（5.6）。ドックは `skimado.log`、設定画面は `settings.log`。どちらも、前回の分を1つだけ残す |
+| ログ | `%LOCALAPPDATA%\Skimado\` に書く。Store から入れたものは、別の場所に書く（5.6）。ドックは `skimado.log`、設定画面は `settings.log`。どちらも、起動したときと、1MB まで書いたときに `<名前>.old.log` へ移し、1つ前の分だけを残す |
 
 ### 3.8 再生中の曲
 
