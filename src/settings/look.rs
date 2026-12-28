@@ -144,13 +144,18 @@ impl Picker {
             .h(px(26.))
             .px(px(8.))
             .when(is_custom, |face| parts::chosen("other", face));
-        let other = pressable("other", other, window, cx).on_click(cx.listener(
-            move |settings, _, _, cx| {
+
+        let button = pressable("other", "ほかの色", other, window, cx);
+        let other = parts::unfold(
+            button,
+            self.is_open,
+            move |settings, _, cx| {
                 let picker = own(settings);
                 picker.is_open = !picker.is_open;
                 cx.notify();
             },
-        ));
+            cx,
+        );
         div()
             .flex()
             .items_center()
@@ -261,7 +266,15 @@ impl Settings {
             "質感",
             note.map(Into::into),
             self.problem(Field::Material),
-            segments(&materials, shown.material, false, set_material, window, cx),
+            segments(
+                "質感",
+                &materials,
+                shown.material,
+                false,
+                set_material,
+                window,
+                cx,
+            ),
         ));
         let plate = "ボタンのアイコンを台に載せる";
         let set_icons =
@@ -335,19 +348,25 @@ impl Settings {
             .border_1()
             .border_color(style::BAR_EDGE)
             .bg(rgb(color_of(shown, paint).0));
+
         let button = pressable(
             id,
-            parts::face(id, text).gap(px(8.)).child(color),
+            format!("{} {text}", about(paint).0),
+            parts::face(id, text.clone()).gap(px(8.)).child(color),
             window,
             cx,
-        )
-        .selected(self.painting == Some(paint))
-        .on_click(cx.listener(move |settings, _, window, cx| {
-            settings.painting = (settings.painting != Some(paint)).then_some(paint);
-            settings.picker.close();
-            settings.follow_paint(window, cx);
-            cx.notify();
-        }));
+        );
+        let button = parts::unfold(
+            button,
+            self.painting == Some(paint),
+            move |settings, window, cx| {
+                settings.painting = (settings.painting != Some(paint)).then_some(paint);
+                settings.picker.close();
+                settings.follow_paint(window, cx);
+                cx.notify();
+            },
+            cx,
+        );
         let note = match (paint, shown.material) {
             (Paint::Background, Material::Glass) => Some("ガラスでは、タイルの色合いになります"),
             _ => None,
@@ -379,13 +398,14 @@ impl Settings {
             Paint::Text => "自動",
             _ => "テーマの色",
         };
-        let none = parts::face("none", none)
+        let face = parts::face("none", none)
             .h(px(26.))
             .px(px(8.))
             .when(value.is_none(), |face| parts::chosen("none", face));
-        let none = pressable("none", none, window, cx).on_click(
-            cx.listener(move |settings, _, window, cx| choose(settings, None, window, cx)),
-        );
+        let none = parts::option(pressable("none", none, face, window, cx), value.is_none())
+            .on_click(
+                cx.listener(move |settings, _, window, cx| choose(settings, None, window, cx)),
+            );
         let dots = about(paint).1.iter();
         let dots = dots.map(|&(label, color)| (label, color, Some(color)));
         div()
@@ -402,7 +422,7 @@ impl Settings {
 /// 色の丸。選んでいれば、白い輪で囲む。`id` は画面の中で1つだけのもの、`label` は読み上げる名前。
 pub fn dot(
     id: impl Into<SharedString>,
-    label: &'static str,
+    label: impl Into<SharedString>,
     color: Rgb,
     is_selected: bool,
     window: &mut Window,
@@ -419,9 +439,7 @@ pub fn dot(
             ring.border_2().border_color(style::WHITE)
         })
         .child(div().size(px(26.)).rounded_full().bg(rgb(color.0)));
-    pressable(id, ring, window, cx)
-        .selected(is_selected)
-        .accessibility_label(label)
+    parts::option(pressable(id, label, ring, window, cx), is_selected)
 }
 
 #[cfg(test)]

@@ -157,11 +157,17 @@ impl Settings {
             .group_hover(id.clone(), |face| face.bg(style::FAINT))
             .child(label)
             .child(glyph(mark, px(10.)));
-        let explain =
-            pressable(id, face, window, cx).on_click(cx.listener(move |settings, _, _, cx| {
+
+        let button = pressable(id, format!("{} {label}", feature.name), face, window, cx);
+        let explain = parts::unfold(
+            button,
+            is_open,
+            move |settings, _, cx| {
                 settings.explained = (settings.explained != Some(field)).then_some(field);
                 cx.notify();
-            }));
+            },
+            cx,
+        );
         let control = div()
             .flex()
             .flex_none()
@@ -179,7 +185,7 @@ impl Settings {
                 .flex()
                 .gap(px(12.))
                 .child(small(label).flex_none().w(px(84.)))
-                .child(div().flex_1().min_w_0().child(text))
+                .child(div().flex_1().min_w_0().child(parts::spoken(text)))
         };
         let facts = div()
             .flex()

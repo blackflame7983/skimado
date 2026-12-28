@@ -1,12 +1,12 @@
 //! 設定画面の部品。動きとキーボードの操作は `gpui-kit` に任せ、見た目をここで決める。
 
-use std::ops::RangeInclusive;
+use std::{ops::RangeInclusive, rc::Rc};
 
 use gpui::{
-    App, AppContext as _, Bounds, Context, Div, ElementId, Entity, FocusHandle, Focusable as _,
-    FontWeight, InteractiveElement as _, IntoElement, ParentElement as _, Pixels, Rgba,
-    SharedString, Styled as _, Subscription, Window, div, point, prelude::FluentBuilder as _, px,
-    relative, size,
+    AccessibleAction, App, AppContext as _, Bounds, Context, Div, ElementId, Entity, FocusHandle,
+    Focusable as _, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _, Pixels,
+    Rgba, Role, SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, Text,
+    Window, div, point, prelude::FluentBuilder as _, px, relative, size,
 };
 use gpui_kit::{
     base::{
@@ -72,9 +72,20 @@ pub fn small(text: impl Into<SharedString>) -> Div {
         .child(text.into())
 }
 
+/// 画面を読み上げるときにも読む文。ふつうの文字は、画面に出るだけで、読まれない。
+///
+/// 同じ文を2か所に出すときは、親に別々の ID を付ける。
+pub fn spoken(text: impl Into<SharedString>) -> Text {
+    let text = text.into();
+    Text::new(text.clone().into(), text)
+}
+
 /// 書けなかった理由。
 pub fn problem(text: SharedString) -> Div {
-    small(text).text_color(style::PROBLEM)
+    div()
+        .text_size(style::SMALL)
+        .text_color(style::PROBLEM)
+        .child(spoken(text))
 }
 
 /// 角を丸めた板に、行を並べる。
@@ -113,6 +124,9 @@ pub fn row(
     reason: Option<SharedString>,
     control: impl IntoElement,
 ) -> Div {
+    let label = label.into();
+    // 同じ説明の行が並ぶことがある。
+    let id = ElementId::from(SharedString::from(format!("{label}の説明")));
     div()
         .flex()
         .items_center()
@@ -124,10 +138,16 @@ pub fn row(
             div()
                 .flex_1()
                 .min_w_0()
-                .child(label.into())
+                .child(label)
                 .children(note.map(|note| {
-                    let note = small(note).mt(px(2.)).overflow_hidden();
-                    note.text_ellipsis().line_clamp(2)
+                    div()
+                        .mt(px(2.))
+                        .text_size(style::SMALL)
+                        .text_color(style::MUTED)
+                        .overflow_hidden()
+                        .text_ellipsis()
+                        .line_clamp(2)
+                        .child(Text::new(id, note))
                 }))
                 .children(reason.map(|reason| problem(reason).mt(px(2.)))),
         )
@@ -168,8 +188,11 @@ fn is_marked(handle: &FocusHandle, window: &Window) -> bool {
 }
 
 /// `face` の見た目のボタン。押せる所は、上下に `TOUCHABLE` まで広げる。
+///
+/// `name` は、画面を読み上げるときの名前。「削除」だけでは何を消すのかわからないので、相手も入れる。
 pub fn pressable(
     id: impl Into<SharedString>,
+    name: impl Into<SharedString>,
     face: Div,
     window: &mut Window,
     cx: &mut Context<Settings>,
@@ -178,10 +201,40 @@ pub fn pressable(
     let (handle, is_marked) = focus(id.clone().into(), window, cx);
     Button::new(id.clone())
         .group(id)
+        .accessibility_label(name)
         .track_focus(&handle)
         .flex_none()
         .h(TOUCHABLE)
         .child(face.when(is_marked, |face| face.focus_ring_style(window, cx)))
+}
+
+/// いくつかから1つを選ぶボタンだと、画面を読み上げるときに伝える。
+pub fn option(button: Button, is_chosen: bool) -> Button {
+    let button = button.role(Role::RadioButton);
+    button.aria_toggled(is_chosen.into())
+}
+
+/// 押すと、続きを開くか閉じるボタン。画面の読み上げは、クリックではなく、開く操作と閉じる操作を送る。
+pub fn unfold(
+    button: Button,
+    is_open: bool,
+    toggle: impl Fn(&mut Settings, &mut Window, &mut Context<Settings>) + 'static,
+    cx: &mut Context<Settings>,
+) -> Button {
+    let toggle = cx.listener(move |settings, (): &(), window, cx| toggle(settings, window, cx));
+    let toggle = Rc::new(toggle);
+    let (change, unchanged) = match is_open {
+        true => (AccessibleAction::Collapse, AccessibleAction::Expand),
+        false => (AccessibleAction::Expand, AccessibleAction::Collapse),
+    };
+    button
+        .aria_expanded(is_open)
+        .on_a11y_action(change, {
+            let toggle = toggle.clone();
+            move |_, window, cx| toggle(&(), window, cx)
+        })
+        .on_a11y_action(unchanged, |_, _, _| {})
+        .on_click(move |_, window, cx| toggle(&(), window, cx))
 }
 
 /// `id` の `pressable` に渡す、文字のボタンの見た目。
@@ -306,8 +359,9 @@ pub fn select<D: SelectDelegate + 'static>(
         )
 }
 
-/// `options` から1つを選ぶ、横に並べたボタン。
+/// `options` から1つを選ぶ、横に並べたボタン。`name` は、何を選ぶのか。
 pub fn segments<T: Copy + PartialEq + 'static>(
+    name: &'static str,
     options: &[(&'static str, T)],
     selected: T,
     is_disabled: bool,
@@ -329,8 +383,8 @@ pub fn segments<T: Copy + PartialEq + 'static>(
                 .text_color(style::MUTED)
                 .child(label)
                 .when(is_selected, |face| chosen(label, face));
-            pressable(label, face, window, cx)
-                .selected(is_selected)
+            let button = pressable(label, format!("{name} {label}"), face, window, cx);
+            option(button, is_selected)
                 .disabled(is_disabled)
                 .on_click(cx.listener(move |settings, _, window, cx| {
                     choose(settings, value, window, cx);
@@ -366,9 +420,8 @@ pub fn stepper<T: Clone + 'static>(
             .px_0()
             .justify_center()
             .when(is_disabled, |face| face.opacity(style::DISABLED));
-        pressable(id, face, window, cx)
+        pressable(id, format!("{label} {sign}"), face, window, cx)
             .px(REACH)
-            .accessibility_label(format!("{label} {sign}"))
             .disabled(is_disabled)
             .on_click(cx.listener(move |settings, _, window, cx| {
                 if let Some(value) = value.clone() {

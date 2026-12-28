@@ -125,11 +125,16 @@ impl Settings {
     ) -> Div {
         let [name, note, label] = reference.text();
         let field = Field::Reference(reference);
-        let open = pressable(name, parts::face(name, label), window, cx).on_click(cx.listener(
-            move |settings, _, _, cx| {
-                settings.open(field, "開けません", move || reference.place().open(), cx);
-            },
-        ));
+        let open = pressable(
+            name,
+            format!("{name} {label}"),
+            parts::face(name, label),
+            window,
+            cx,
+        )
+        .on_click(cx.listener(move |settings, _, _, cx| {
+            settings.open(field, "開けません", move || reference.place().open(), cx);
+        }));
         parts::row(name, Some(note.into()), self.problem(field), open)
     }
 }

@@ -5,8 +5,8 @@ use std::{cell::Cell, rc::Rc, sync::Arc};
 use gpui::{
     Anchor, Bounds, Context, Div, FocusHandle, FontWeight, InteractiveElement as _,
     IntoElement as _, KeyDownEvent, Keystroke, MouseButton, ParentElement as _, Pixels, Point,
-    ScrollHandle, SharedString, Stateful, StatefulInteractiveElement as _, Styled as _, Window,
-    canvas, deferred, div, prelude::FluentBuilder as _, px, size,
+    Role, ScrollHandle, SharedString, Stateful, StatefulInteractiveElement as _, Styled as _,
+    Window, canvas, deferred, div, prelude::FluentBuilder as _, px, size,
 };
 use gpui_kit::{
     base::{InteractiveElementExt as _, Popover},
@@ -606,11 +606,23 @@ impl Settings {
         if shown.tile.is_none() {
             return bar;
         }
-        let copy = pressable("複製", parts::face("複製", "複製"), window, cx);
-        let remove = pressable("削除", parts::danger("削除", "削除"), window, cx);
+        let copy = pressable(
+            "複製",
+            "タイルを複製",
+            parts::face("複製", "複製"),
+            window,
+            cx,
+        );
+        let remove = pressable(
+            "削除",
+            "タイルを削除",
+            parts::danger("削除", "削除"),
+            window,
+            cx,
+        );
         let index = shown.index;
         let face = parts::face("page-settings", "ページの設定へ");
-        let back = pressable("page-settings", face, window, cx).on_click(
+        let back = pressable("page-settings", "ページの設定へ", face, window, cx).on_click(
             cx.listener(move |settings, _, window, cx| settings.turn_to(index, window, cx)),
         );
         bar.child(back)
@@ -667,7 +679,7 @@ impl Settings {
                 "ダッシュボードは、ドックを残したまま、モニターの残り全部に出る画面です。まだページがありません。",
             ))
             .child(
-                pressable("add-page", add, window, cx)
+                pressable("add-page", "ページを足す", add, window, cx)
                     .on_click(cx.listener(|settings, _, window, cx| settings.add_page(window, cx))),
             )
             .children(self.problem(Field::Board).map(parts::problem))
@@ -698,9 +710,12 @@ impl Settings {
                             .group_hover(id.clone(), |face| face.bg(style::CARD))
                     })
                     .child(page.id.clone());
-                pressable(id, face, window, cx).selected(is_shown).on_click(
-                    cx.listener(move |settings, _, window, cx| settings.turn_to(index, window, cx)),
-                )
+                pressable(id, page.id.clone(), face, window, cx)
+                    .role(Role::Tab)
+                    .aria_selected(is_shown)
+                    .on_click(cx.listener(move |settings, _, window, cx| {
+                        settings.turn_to(index, window, cx)
+                    }))
             })
             .collect();
         let tabs = div()
@@ -718,7 +733,7 @@ impl Settings {
             )
             .child(ScrollableMask::vertical_wheel(&self.boards.tabs));
         let add_page = parts::face("add-page", "＋ ページ");
-        let add_page = pressable("add-page", add_page, window, cx)
+        let add_page = pressable("add-page", "ページを足す", add_page, window, cx)
             .on_click(cx.listener(|settings, _, window, cx| settings.add_page(window, cx)));
         div()
             .flex()
@@ -744,7 +759,7 @@ impl Settings {
                 .group_hover(id, |row| row.bg(style::FAINT))
                 .child(glyph(symbol, px(16.)))
                 .child(name);
-            pressable(id, row, window, cx).w_full()
+            pressable(id, name, row, window, cx).w_full()
         };
         // 一番よく足すものを、一番上に置く。
         let app = row("add-app", '\u{E71D}', "アプリを開く");
@@ -778,7 +793,7 @@ impl Settings {
                 settings.boards.is_adding = is_open;
                 cx.notify();
             }))
-            .trigger(pressable("add", add, window, cx))
+            .trigger(pressable("add", "タイルを足す", add, window, cx))
             .content(|_, _, _| menu)
     }
 
@@ -943,6 +958,12 @@ impl Settings {
         let (focus, is_marked) = parts::focus(("tile", index).into(), window, cx);
         material::raised(material::tile(placed(bounds), &theme), &theme)
             .id(("tile", index))
+            .role(Role::ListBoxOption)
+            .aria_label(match name.is_empty() {
+                true => about.name.into(),
+                false => name.clone(),
+            })
+            .aria_selected(shown.tile == Some(index))
             .track_focus(&focus.tab_stop(true))
             .flex_col()
             .gap(Face::GAP)

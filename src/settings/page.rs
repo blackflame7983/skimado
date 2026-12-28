@@ -168,14 +168,14 @@ impl Settings {
         let mut button = |label: &'static str, is_disabled| {
             let face =
                 parts::face(label, label).when(is_disabled, |face| face.opacity(style::DISABLED));
-            pressable(label, face, window, cx).disabled(is_disabled)
+            pressable(label, format!("ページを{label}"), face, window, cx).disabled(is_disabled)
         };
         let left = button("左へ", index == 0);
         let right = button("右へ", index == last);
         let is_last = last == 0;
         let remove =
             parts::danger("削除", "削除").when(is_last, |face| face.opacity(style::DISABLED));
-        let remove = pressable("削除", remove, window, cx).disabled(is_last);
+        let remove = pressable("削除", "ページを削除", remove, window, cx).disabled(is_last);
         let buttons = div()
             .flex()
             .flex_none()
@@ -191,7 +191,7 @@ impl Settings {
         let is_empty = shown.page().tiles.is_empty();
         let arrange =
             parts::face("arrange", "並べ直す").when(is_empty, |face| face.opacity(style::DISABLED));
-        let arrange = pressable("arrange", arrange, window, cx)
+        let arrange = pressable("arrange", "タイルを並べ直す", arrange, window, cx)
             .disabled(is_empty)
             .on_click(cx.listener(|settings, _, window, cx| settings.arrange(window, cx)));
         let advice = self.boards.advice.clone().unwrap_or_else(|| {

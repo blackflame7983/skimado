@@ -8,7 +8,7 @@ use std::{
 use async_channel::Sender;
 use gpui::{
     AnyElement, App, AppContext as _, Bounds, Context, Div, FocusHandle, InteractiveElement as _,
-    IntoElement, ParentElement as _, Pixels, Point, Render, ScrollHandle, SharedString,
+    IntoElement, ParentElement as _, Pixels, Point, Render, Role, ScrollHandle, SharedString,
     StatefulInteractiveElement as _, Styled as _, Subscription, Task, Window, actions, div,
     prelude::FluentBuilder as _, px,
 };
@@ -522,13 +522,17 @@ impl Settings {
         cx: &mut Context<Self>,
     ) -> Button {
         let is_recording = self.is_recording(field);
-        let label = match is_recording {
+        let label: SharedString = match is_recording {
             true => "キーを押してください".into(),
             false => label.into(),
         };
+        let name = match field {
+            Field::Hotkey => format!("ダッシュボードを開閉するキー {label}"),
+            _ => format!("送るキー {label}"),
+        };
         let face =
             parts::face("record", label).when(is_recording, |face| parts::chosen("record", face));
-        parts::pressable("record", face, window, cx)
+        parts::pressable("record", name, face, window, cx)
             .on_click(cx.listener(move |settings, _, _, cx| settings.start_recording(field, cx)))
     }
 
@@ -703,8 +707,9 @@ impl Settings {
     }
 
     fn side(&self, cx: &Context<Self>) -> Div {
-        let item = |id| {
+        let item = |id: &'static str, name: &'static str| {
             Button::new(id)
+                .accessibility_label(name)
                 .flex_none()
                 .justify_start()
                 .h(TOUCHABLE)
@@ -721,9 +726,10 @@ impl Settings {
         };
         let page = |label, page| {
             let is_shown = self.page == page;
-            item(label)
+            item(label, label)
                 .child(label)
-                .selected(is_shown)
+                .role(Role::Tab)
+                .aria_selected(is_shown)
                 .when(is_shown, |item| {
                     item.bg(style::CARD)
                         .text_color(style::TEXT)
@@ -767,7 +773,7 @@ impl Settings {
             .child(div().flex_1())
             .children(self.problem(Field::Undo).map(parts::problem))
             .child(
-                item("undo")
+                item("undo", "元に戻す")
                     // 画面の字体の矢印は、小さくて低い。
                     .child(div().mr(px(4.)).font_family("Cambria").child("↶"))
                     .child("元に戻す")
@@ -798,10 +804,10 @@ impl Settings {
                     .max_w(px(640.))
                     .text_size(px(15.))
                     .text_center()
-                    .child(error),
+                    .child(parts::spoken(error)),
             )
             .child(
-                parts::pressable("open-broken", open, window, cx)
+                parts::pressable("open-broken", "設定ファイルを開く", open, window, cx)
                     .on_click(cx.listener(|settings, _, _, cx| settings.open_file(cx))),
             )
             .children(self.problem(Field::File).map(parts::problem))

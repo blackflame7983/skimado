@@ -318,26 +318,35 @@ impl Settings {
         cx: &mut Context<Self>,
     ) -> Div {
         let id = tint.key;
-        let face = match (tint.of)(colors) {
-            None => parts::face(id, "全体と同じ"),
-            Some(color) => parts::face(id, "このタイルだけ").gap(px(8.)).child(
+        let color = (tint.of)(colors);
+        let text = match color {
+            None => "全体と同じ",
+            Some(_) => "このタイルだけ",
+        };
+        let face = parts::face(id, text)
+            .gap(px(8.))
+            .children(color.map(|color| {
                 div()
                     .size(px(16.))
                     .rounded_full()
                     .border_1()
                     .border_color(style::BAR_EDGE)
-                    .bg(rgb(color.0)),
-            ),
-        };
-        let button = pressable(id, face, window, cx)
-            .selected(self.boards.tints.open == Some(index))
-            .on_click(cx.listener(move |settings, _, window, cx| {
+                    .bg(rgb(color.0))
+            }));
+
+        let button = pressable(id, format!("{} {text}", tint.label), face, window, cx);
+        let button = parts::unfold(
+            button,
+            self.boards.tints.open == Some(index),
+            move |settings, window, cx| {
                 let Tints { open, picker } = &mut settings.boards.tints;
                 *open = (*open != Some(index)).then_some(index);
                 picker.close();
                 settings.follow_tint(window, cx);
                 cx.notify();
-            }));
+            },
+            cx,
+        );
         row(tint.label, None, None, button)
     }
 
@@ -361,9 +370,11 @@ impl Settings {
             .h(px(26.))
             .px(px(8.))
             .when(value.is_none(), |face| parts::chosen("same", face));
-        let same = pressable("same", same, window, cx).on_click(
-            cx.listener(move |settings, _, window, cx| choose(settings, None, window, cx)),
-        );
+        let same = parts::option(
+            pressable("same", "全体と同じ", same, window, cx),
+            value.is_none(),
+        )
+        .on_click(cx.listener(move |settings, _, window, cx| choose(settings, None, window, cx)));
         let dots = tint
             .dots
             .iter()

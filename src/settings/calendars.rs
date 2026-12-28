@@ -6,8 +6,8 @@
 use std::collections::{HashMap, HashSet};
 
 use gpui::{
-    App, AppContext as _, Context, Div, ParentElement as _, SharedString, Styled as _, Window, div,
-    prelude::FluentBuilder as _, px,
+    App, AppContext as _, Context, Div, InteractiveElement as _, ParentElement as _, SharedString,
+    StatefulInteractiveElement as _, Styled as _, Window, div, prelude::FluentBuilder as _, px,
 };
 
 use super::{
@@ -213,7 +213,12 @@ impl Settings {
             page = page.child(how_to());
         }
         for (index, calendar) in calendars.iter().enumerate() {
-            page = page.child(self.calendar_card(index, calendar, window, cx).mb(px(12.)));
+            page = page.child(
+                div()
+                    .id(("calendar", index))
+                    .mb(px(12.))
+                    .child(self.calendar_card(index, calendar, window, cx)),
+            );
         }
         let is_pasting = self.calendars.pasting.is_some();
         let label = match (is_pasting, calendars.is_empty()) {
@@ -223,7 +228,7 @@ impl Settings {
         };
         let add = parts::face("calendar-add", label)
             .when(!is_pasting, |face| parts::chosen("calendar-add", face));
-        let add = pressable("calendar-add", add, window, cx)
+        let add = pressable("calendar-add", label, add, window, cx)
             .disabled(is_pasting)
             .on_click(
                 cx.listener(|settings, _, window, cx| settings.paste_calendar(None, window, cx)),
@@ -259,6 +264,10 @@ impl Settings {
         let color = calendar.color.unwrap_or(calendar_color(index));
         let is_pasting = self.calendars.pasting.is_some();
 
+        let title = match &calendar.name {
+            Some(name) => name.clone(),
+            None => format!("カレンダー {}", index + 1),
+        };
         let entry = self.calendars.names.get(index);
         let refusal = entry.and_then(|entry| entry.refusal(cx));
         let name = match entry {
@@ -275,11 +284,17 @@ impl Settings {
             .text_color(style::MUTED)
             .child(MASKED);
         let again = parts::face(format!("calendar-again-{index}"), "貼り直す");
-        let again = pressable(format!("calendar-again-{index}"), again, window, cx)
-            .disabled(is_pasting)
-            .on_click(cx.listener(move |settings, _, window, cx| {
-                settings.paste_calendar(Some(index), window, cx);
-            }));
+        let again = pressable(
+            format!("calendar-again-{index}"),
+            format!("{title} 貼り直す"),
+            again,
+            window,
+            cx,
+        )
+        .disabled(is_pasting)
+        .on_click(cx.listener(move |settings, _, window, cx| {
+            settings.paste_calendar(Some(index), window, cx);
+        }));
         let dots = div()
             .flex()
             .items_center()
@@ -287,7 +302,7 @@ impl Settings {
                 let value = Rgb(value);
                 dot(
                     format!("calendar-color-{index}-{label}"),
-                    label,
+                    format!("{title} {label}"),
                     value,
                     color == value,
                     window,
@@ -304,18 +319,30 @@ impl Settings {
         };
         let is_checking = status_is_checking(self.calendars.statuses.get(&key));
         let read = parts::face(format!("calendar-read-{index}"), "今すぐ読む");
-        let read = pressable(format!("calendar-read-{index}"), read, window, cx)
-            .disabled(is_checking)
-            .on_click(cx.listener(move |settings, _, _, cx| settings.read_now(index, cx)));
+        let read = pressable(
+            format!("calendar-read-{index}"),
+            format!("{title} 今すぐ読む"),
+            read,
+            window,
+            cx,
+        )
+        .aria_description(state.clone())
+        .disabled(is_checking)
+        .on_click(cx.listener(move |settings, _, _, cx| settings.read_now(index, cx)));
         let remove = parts::danger(format!("calendar-remove-{index}"), "削除");
-        let remove = pressable(format!("calendar-remove-{index}"), remove, window, cx).on_click(
-            cx.listener(move |settings, _, window, cx| {
-                if settings.commit(window, cx) {
-                    let change = Change::Calendar(CalendarEdit::Remove(index));
-                    settings.change(Field::Calendar(index), change, window, cx);
-                }
-            }),
-        );
+        let remove = pressable(
+            format!("calendar-remove-{index}"),
+            format!("{title} 削除"),
+            remove,
+            window,
+            cx,
+        )
+        .on_click(cx.listener(move |settings, _, window, cx| {
+            if settings.commit(window, cx) {
+                let change = Change::Calendar(CalendarEdit::Remove(index));
+                settings.change(Field::Calendar(index), change, window, cx);
+            }
+        }));
         let host = self.calendars_host(calendar);
         card([
             row("名前", None, refusal, name),
@@ -537,7 +564,7 @@ fn how_to() -> Div {
             .flex()
             .gap(px(8.))
             .child(div().w(px(16.)).text_color(style::MUTED).child(number))
-            .child(div().flex_1().min_w_0().child(text))
+            .child(div().flex_1().min_w_0().child(parts::spoken(text)))
     };
     card([div()
         .flex()
@@ -545,7 +572,9 @@ fn how_to() -> Div {
         .gap(px(8.))
         .px(style::INSET)
         .py(style::INSET)
-        .child("Google カレンダーの予定を、ドックに出せます。カレンダーごとに、非公開の URL を足します。")
+        .child(parts::spoken(
+            "Google カレンダーの予定を、ドックに出せます。カレンダーごとに、非公開の URL を足します。",
+        ))
         .child(step("1", "パソコンで Google カレンダーを開き、右上の歯車から［設定］を開く"))
         .child(step("2", "左の［マイカレンダーの設定］で、カレンダーを選ぶ"))
         .child(step(

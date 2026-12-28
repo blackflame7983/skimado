@@ -133,7 +133,7 @@ impl Settings {
                     "ドックの位置",
                     None,
                     self.problem(Field::Edge),
-                    segments(&edges, edge, false, set_edge, window, cx),
+                    segments("ドックの位置", &edges, edge, false, set_edge, window, cx),
                 ),
                 row(
                     "ドックの厚さ",
@@ -196,7 +196,7 @@ impl Settings {
                 "この画面と同じ内容を、文字で編集できます",
                 None,
                 self.problem(Field::File),
-                pressable("open", open, window, cx)
+                pressable("open", "設定ファイルを開く", open, window, cx)
                     .on_click(cx.listener(|settings, _, _, cx| settings.open_file(cx))),
             )]))
     }
@@ -228,9 +228,14 @@ impl Settings {
             .disabled(is_disabled);
         let clear = (hotkey.is_some() && !is_recording).then(|| {
             let face = parts::face("clear", "消す");
-            pressable("clear", face, window, cx).on_click(
-                cx.listener(|settings, _, window, cx| settings.set_hotkey(None, window, cx)),
+            pressable(
+                "clear",
+                "ダッシュボードを開閉するキーを消す",
+                face,
+                window,
+                cx,
             )
+            .on_click(cx.listener(|settings, _, window, cx| settings.set_hotkey(None, window, cx)))
         });
         card([
             dim(
@@ -239,6 +244,7 @@ impl Settings {
                     None,
                     self.problem(Field::Animation),
                     segments(
+                        "ダッシュボードの動き",
                         &animations,
                         animation,
                         is_disabled,

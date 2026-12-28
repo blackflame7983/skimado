@@ -116,7 +116,9 @@ impl Settings {
         };
         let id = SharedString::from(format!("copy-{}", client.name()));
         let face = parts::face(id.clone(), label);
-        let copy = pressable(id, face.min_w(px(140.)).justify_center(), window, cx).on_click(
+        let title = format!("{} につなぐ", client.name());
+        let name = format!("{title} {label}");
+        let copy = pressable(id, name, face.min_w(px(140.)).justify_center(), window, cx).on_click(
             cx.listener(move |settings, _, _, cx| {
                 if let Some(command) = command(client, settings.path()) {
                     cx.write_to_clipboard(ClipboardItem::new_string(command));
@@ -125,7 +127,6 @@ impl Settings {
                 }
             }),
         );
-        let title = format!("{} につなぐ", client.name());
         parts::row(title, Some(note.into()), None, copy)
     }
 }

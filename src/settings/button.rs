@@ -3,8 +3,9 @@
 use std::path::Path;
 
 use gpui::{
-    AppContext as _, Context, Div, ParentElement as _, PathPromptOptions, Pixels, Styled as _,
-    Subscription, Task, Window, div, prelude::FluentBuilder as _, px,
+    AppContext as _, Context, Div, ParentElement as _, PathPromptOptions, Pixels,
+    StatefulInteractiveElement as _, Styled as _, Subscription, Task, Window, div,
+    prelude::FluentBuilder as _, px,
 };
 use gpui_kit::component::select::{SelectEvent, SelectState};
 
@@ -682,14 +683,25 @@ impl Settings {
         let scale = window.scale_factor();
         let picture = self.icons().picture(button, PICTURE, scale, cx);
         let is_open = self.boards.button.choosing_icon.is_some();
-        let choose = pressable("icon", parts::face("icon", "選ぶ"), window, cx)
-            .selected(is_open)
-            .on_click(cx.listener(|settings, _, _, cx| {
+
+        let button = pressable(
+            "icon",
+            "アイコンを選ぶ",
+            parts::face("icon", "選ぶ"),
+            window,
+            cx,
+        );
+        let choose = parts::unfold(
+            button,
+            is_open,
+            |settings, _, cx| {
                 let owner = settings.shown().map(|shown| shown.owner());
                 let choosing = &mut settings.boards.button.choosing_icon;
                 *choosing = owner.filter(|_| choosing.is_none());
                 cx.notify();
-            }));
+            },
+            cx,
+        );
         let control = div()
             .flex()
             .flex_none()
@@ -709,7 +721,8 @@ impl Settings {
     ) -> Div {
         let mut choice = |id: &'static str, label: &'static str, is_chosen| {
             let face = parts::face(id, label).when(is_chosen, |face| parts::chosen(id, face));
-            pressable(id, face, window, cx).selected(is_chosen)
+            let button = pressable(id, format!("アイコン {label}"), face, window, cx);
+            parts::option(button, is_chosen)
         };
         let none = match does {
             Does::Launch => "アプリの絵",
@@ -751,7 +764,10 @@ impl Settings {
             }
             _ => NOT_CHOSEN.to_owned(),
         };
-        let mut pick = |id: &'static str, label| pressable(id, parts::face(id, label), window, cx);
+        let mut pick = |id: &'static str, label: &'static str| {
+            let name = format!("開くもの {label}");
+            pressable(id, name, parts::face(id, label), window, cx)
+        };
         let (app, file) = (pick("pick-app", "アプリ"), pick("pick-file", "ファイル"));
         let picks = div()
             .flex()
@@ -797,7 +813,7 @@ impl Settings {
         let record = match is_recording {
             true => {
                 let face = parts::chosen("finish", parts::face("finish", "終わる"));
-                pressable("finish", face, window, cx).on_click(cx.listener(
+                pressable("finish", "キーの記録を終わる", face, window, cx).on_click(cx.listener(
                     |settings, _, window, cx| {
                         settings.finish_recording(window, cx);
                     },
@@ -835,8 +851,8 @@ impl Settings {
                     let held = held(last);
                     *held = !*held;
                 }
-                pressable(name, face, window, cx)
-                    .selected(is_held)
+                pressable(name, format!("一緒に押す {name}"), face, window, cx)
+                    .aria_toggled(is_held.into())
                     .disabled(last.is_none())
                     .on_click(cx.listener(move |settings, _, window, cx| {
                         settings.set_keys(chords.clone(), window, cx);
@@ -850,8 +866,8 @@ impl Settings {
                 let face = parts::face(label, label)
                     .when(is_chosen, |face| parts::chosen(label, face))
                     .when(is_recording, |face| face.opacity(style::DISABLED));
-                pressable(label, face, window, cx)
-                    .selected(is_chosen)
+                let button = pressable(label, format!("送るキー {label}"), face, window, cx);
+                parts::option(button, is_chosen)
                     .disabled(is_recording)
                     .on_click(cx.listener(move |settings, _, window, cx| {
                         settings.set_keys(vec![plain(key)], window, cx);
