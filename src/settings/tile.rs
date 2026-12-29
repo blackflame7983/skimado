@@ -396,6 +396,9 @@ impl Settings {
     ) -> Div {
         let page = shown.page();
         let colors = page.tiles[tile].colors;
+        // 画像は縁まで敷くので、色はほとんど見えない。前に決めた色は、外せるように出す。
+        let is_picture = matches!(page.tiles[tile].widget, Widget::Picture(_));
+        let has_tints = !is_picture || TINTS.iter().any(|tint| (tint.of)(&colors).is_some());
         let mut rows = Vec::new();
         for (index, tint) in TINTS.iter().enumerate() {
             let row = self.tint_row(index, tint, &colors, window, cx);
@@ -427,7 +430,7 @@ impl Settings {
             .flex_col()
             .gap(px(12.))
             .child(panel("サイズ", sides))
-            .child(panel("このタイルの色", rows))
+            .children(has_tints.then(|| panel("このタイルの色", rows)))
     }
 
     /// 色の名前と、今の値。押すと、下に色の一覧を出す。
