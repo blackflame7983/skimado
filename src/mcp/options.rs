@@ -65,7 +65,7 @@ pub fn shown(widget: &Widget, pages: &Pages) -> Map<String, Value> {
         // 場所と名前からは、好みや暮らしがわかるので見せない。
         Widget::Picture(picture) => json!({
             "fit": picture.fit.name(),
-            "every": picture.every,
+            "every": minutes(picture.every),
             "shuffle": picture.shuffle,
             "has_picture": picture.path.is_some(),
         }),
@@ -201,6 +201,14 @@ fn opening(opens: &str, apps: Apps) -> Result<Fields, String> {
     }
 }
 
+/// 秒数を、AI に見せる分数に直す。
+fn minutes(seconds: u32) -> Value {
+    match seconds % 60 {
+        0 => (seconds / 60).into(),
+        _ => (f64::from(seconds) / 60.).into(),
+    }
+}
+
 fn setting(key: &str, shape: Shape, value: &Value) -> Result<Setting, String> {
     let wrong = |expected: &str| format!("「{key}」には、{expected}を書いてください");
     let items = || value.as_array().filter(|items| !items.is_empty());
@@ -215,10 +223,10 @@ fn setting(key: &str, shape: Shape, value: &Value) -> Result<Setting, String> {
             let name = value.as_str().filter(|name| fits.contains(name));
             name.map(Setting::text)
         }
+        // 範囲は、設定を読むときに確かめる。
         Shape::Minute => value
-            .as_u64()
-            .and_then(|minutes| u32::try_from(minutes).ok())
-            .map(Setting::Number),
+            .as_f64()
+            .map(|minutes| Setting::Minutes((minutes * 60.).round() as u32)),
         Shape::Names => items().and_then(|names| {
             let names = names.iter().map(|name| Some(name.as_str()?.to_owned()));
             Some(Setting::List(names.collect::<Option<_>>()?))
@@ -236,7 +244,7 @@ fn setting(key: &str, shape: Shape, value: &Value) -> Result<Setting, String> {
         Shape::Names => wrong("出すものの名前を、1つ以上の配列で"),
         Shape::Minutes => wrong("分数を、1つ以上の配列で"),
         Shape::Fit => wrong("cover、contain、repeat のどれか"),
-        Shape::Minute => wrong("1 から 1440 の分数"),
+        Shape::Minute => wrong("0.5 から 1440 の分数"),
     })
 }
 
@@ -307,6 +315,7 @@ mod tests {
             (Kind::Timer, json!({ "minutes": [5, 25] })),
             (Kind::Volume, json!({})),
             (Kind::Picture, json!({ "fit": "contain", "every": 60 })),
+            (Kind::Picture, json!({ "every": 0.5 })),
         ];
         for (kind, options) in cases {
             assert!(read(kind, true, options.clone()).is_ok(), "{options}");

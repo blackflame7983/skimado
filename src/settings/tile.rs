@@ -225,6 +225,14 @@ impl Settings {
                 let control = segments(item.label, &labels, *chosen, false, change, window, cx);
                 row(item.label, None, None, control)
             }
+            ItemValue::Steps { shown, sides } => {
+                let edits = sides
+                    .clone()
+                    .map(|side| Some(TileEdit::set(key, Some(side?))));
+                let value = (shown.clone(), px(64.));
+                let control = stepper(item.label, value, edits, Self::edit_tile, window, cx);
+                row(item.label, None, None, control)
+            }
             ItemValue::List(choices) => {
                 let label = small(item.label).px(style::INSET).py(px(4.));
                 let has_grips = shown_rows(choices) > 1;
@@ -413,10 +421,11 @@ impl Settings {
         }
 
         let place = page.tiles[tile].place;
-        let mut side = |label, value, step: fn(i8) -> Step, full: &'static str| {
+        let mut side = |label, value: u8, step: fn(i8) -> Step, full: &'static str| {
             let edits = [-1, 1].map(|by| step(by).edit(page, tile));
             // 反対側へは広げない。「＋」と「−」を押して戻すたびに、タイルがずれていく。
             let note = edits[1].is_none().then(|| full.into());
+            let value = (value.to_string(), px(24.));
             let control = stepper(label, value, edits, Self::edit_tile, window, cx);
             row(label, note, None, control)
         };

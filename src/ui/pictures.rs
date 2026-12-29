@@ -317,7 +317,7 @@ impl Pictures {
                     if let Step::To(asked) = step {
                         show.asked = Some(asked);
                     }
-                    let every = Duration::from_secs(u64::from(key.0.every) * 60);
+                    let every = Duration::from_secs(key.0.every.into());
                     show.store(got, every, Instant::now());
                     show.work = None;
                     screen.pictures().work(&key, cx);
@@ -570,7 +570,7 @@ mod tests {
             path: Some(path),
             fit: Fit::Cover,
             align: crate::config::CENTER,
-            every: 10,
+            every: 600,
             shuffle: false,
         };
         let (viewer, cx) = cx.add_window_view(|_, _| Viewer {

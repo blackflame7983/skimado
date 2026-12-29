@@ -283,7 +283,7 @@ mod tests {
                 path: Some(path.to_owned()),
                 fit,
                 align: CENTER,
-                every: 10,
+                every: 600,
                 shuffle: false,
             },
             last: None,

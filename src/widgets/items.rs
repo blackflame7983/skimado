@@ -67,6 +67,11 @@ pub enum ItemValue {
         options: Vec<(&'static str, Setting)>,
         chosen: Option<usize>,
     },
+    /// 「−」と「＋」で、段を1つずつ動かすもの。今の値と、動かしたあとに書く値。
+    Steps {
+        shown: String,
+        sides: [Option<Setting>; 2],
+    },
     /// 並べ替えられる一覧。オンのものだけを、並べた順に、配列で書く。
     List(Vec<Choice>),
 }
@@ -111,13 +116,12 @@ pub fn items(widget: &Widget, drives: &[char]) -> Vec<Item> {
                 },
             }];
             if picture.is_folder() {
-                let options = TURNS.map(|(label, minutes)| (label, Setting::Number(minutes)));
                 items.push(Item {
                     key: "every",
                     label: "画像切替",
-                    value: ItemValue::One {
-                        options: options.into(),
-                        chosen: TURNS.iter().position(|(_, every)| *every == picture.every),
+                    value: ItemValue::Steps {
+                        shown: span(picture.every),
+                        sides: around(picture.every).map(|side| side.map(Setting::Minutes)),
                     },
                 });
                 items.push(switch("shuffle", "シャッフル", picture.shuffle));
@@ -148,8 +152,24 @@ pub fn items(widget: &Widget, drives: &[char]) -> Vec<Item> {
     }
 }
 
-/// 設定画面で選べる、次の画像に替えるまでの分数。
-const TURNS: [(&str, u32); 3] = [("1 分", 1), ("10 分", 10), ("1 時間", 60)];
+/// 設定画面で選べる、次の画像に替えるまでの秒数。
+const TURNS: [u32; 8] = [30, 60, 300, 600, 1800, 3600, 21600, 86400];
+
+/// `TURNS` の中で、`seconds` のすぐ前と、すぐ後ろの値。
+fn around(seconds: u32) -> [Option<u32>; 2] {
+    let before = TURNS.into_iter().rfind(|&turn| turn < seconds);
+    let after = TURNS.into_iter().find(|&turn| turn > seconds);
+    [before, after]
+}
+
+/// 秒数を、割り切れる中でいちばん大きい単位で書く。
+fn span(seconds: u32) -> String {
+    match seconds {
+        _ if seconds % 3600 == 0 => format!("{} 時間", seconds / 3600),
+        _ if seconds % 60 == 0 => format!("{} 分", seconds / 60),
+        _ => format!("{seconds} 秒"),
+    }
+}
 
 /// 出している `shown` を順番どおりに、出していないものをその後ろに並べる。
 fn choices(shown: &[Metric], drives: &[char]) -> Vec<Choice> {
@@ -311,6 +331,30 @@ mod tests {
         ] {
             assert_eq!(reordered(&choices, from, to), expected, "{from} -> {to}");
         }
+    }
+
+    #[test]
+    fn turns_move_to_the_next_one_from_any_value() {
+        assert_eq!(around(30), [None, Some(60)]);
+        assert_eq!(around(600), [Some(300), Some(1800)]);
+        // ファイルに書いた、段にない値。
+        assert_eq!(around(420), [Some(300), Some(600)]);
+        assert_eq!(around(86400), [Some(21600), None]);
+    }
+
+    #[test]
+    fn spans_are_written_in_the_largest_unit() {
+        let spans = [30, 60, 90, 420, 3600, 5400, 86400].map(span);
+        let expected = [
+            "30 秒",
+            "1 分",
+            "90 秒",
+            "7 分",
+            "1 時間",
+            "90 分",
+            "24 時間",
+        ];
+        assert_eq!(spans, expected);
     }
 
     #[test]

@@ -204,8 +204,8 @@ fn layout_schema() -> Value {
                 "description": "picture: タイルを埋めるか、全体を収めるか、模様のように並べる。",
             },
             "every": {
-                "type": "integer",
-                "minimum": 1,
+                "type": "number",
+                "minimum": 0.5,
                 "maximum": 1440,
                 "description": "picture: フォルダーのとき、次の画像に替えるまでの分数。",
             },

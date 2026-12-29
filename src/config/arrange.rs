@@ -92,7 +92,8 @@ pub enum Setting {
     Switch(bool),
     Text(String),
     List(Vec<String>),
-    Number(u32),
+    /// 秒数。分数で書く。
+    Minutes(u32),
     Numbers(Vec<u32>),
     Color(Rgb),
     /// `{ … }` の中の項目。
@@ -112,7 +113,10 @@ impl Setting {
             Self::Numbers(numbers) => {
                 Array::from_iter(numbers.iter().copied().map(i64::from)).into()
             }
-            Self::Number(value) => number(*value),
+            Self::Minutes(seconds) => match seconds % 60 {
+                0 => number(seconds / 60),
+                _ => (f64::from(*seconds) / 60.).into(),
+            },
             Self::Color(color) => color.to_string().into(),
             Self::Table(fields) => {
                 let written = fields.iter().filter_map(|(key, setting)| {

@@ -403,12 +403,14 @@ pub fn segments<T: Copy + PartialEq + 'static>(
         .children(buttons)
 }
 
-/// `−` と `＋` で1ずつ変える数。`values` は、それぞれを押したときに `choose` に渡す値。
+/// `−` と `＋` で1段ずつ変える値。`values` は、それぞれを押したときに `choose` に渡す値。
 ///
 /// 値がない方は、押せない。
+///
+/// `value` は、出す文字と、その欄の幅。文字が変わっても、ボタンの場所を変えない。
 pub fn stepper<T: Clone + 'static>(
     label: &'static str,
-    value: u8,
+    (value, width): (String, Pixels),
     values: [Option<T>; 2],
     choose: fn(&mut Settings, T, &mut Window, &mut Context<Settings>),
     window: &mut Window,
@@ -440,7 +442,7 @@ pub fn stepper<T: Clone + 'static>(
         // ボタンの見た目の端を、ほかの行の端にそろえる。
         .mr(-REACH)
         .child(less)
-        .child(div().w(px(24.)).text_center().child(value.to_string()))
+        .child(div().w(width).text_center().child(value))
         .child(more)
 }
 
