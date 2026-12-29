@@ -17,7 +17,7 @@ use gpui::{
 use super::icons;
 use crate::{
     config::{Fit, Picture},
-    picture::{self, Ask, Shown, Step, Trouble, mark_of, mark_of_all},
+    picture::{self, Ask, Moving, Shown, Step, Trouble, mark_of, mark_of_all},
     platform::showing,
 };
 
@@ -28,6 +28,12 @@ const SETTLE: Duration = Duration::from_millis(200);
 
 /// 読めなかったあと、もう一度試すまでの時間。サインインした直後は、つながっていない場所がある。
 const RETRY: Duration = Duration::from_secs(60);
+
+/// 動く SVG を描き直す間隔。
+const FRAME: Duration = Duration::from_millis(33);
+
+/// 描くのにかかった時間の、この倍は休む。重い SVG で、CPU を使い続けないようにする。
+const REST: u32 = 4;
 
 /// 見本が、ドックの出している画像を確かめる間隔。
 const GLANCE: Duration = Duration::from_secs(1);
@@ -78,6 +84,11 @@ pub struct Show {
     is_drawn: bool,
     /// 読んでいるか、次に読むのを待っている。破棄すると、やめる。
     work: Option<Task<()>>,
+    moving: Option<Arc<Moving>>,
+    /// 動き始めた時刻。
+    began: Instant,
+    /// 動かしている間だけある。破棄すると、止まる。
+    motion: Option<Task<()>>,
 }
 
 impl Show {
@@ -96,6 +107,9 @@ impl Show {
             is_turning: false,
             is_drawn: true,
             work: None,
+            moving: None,
+            began: last.map_or_else(Instant::now, |last| last.began),
+            motion: None,
         }
     }
 
@@ -121,6 +135,11 @@ impl Show {
         self.is_turning = false;
         match got {
             Ok(shown) => {
+                if self.file.as_ref() != Some(&shown.file) {
+                    self.began = now;
+                }
+                self.moving = shown.moving.map(Arc::new);
+                self.motion = None;
                 self.file = Some(shown.file);
                 self.count = shown.count;
                 self.image = Some(icons::render_image(icons::pixels(shown.pixels)));
@@ -168,6 +187,7 @@ impl Pictures {
         pictures.forget_unused();
         for show in pictures.shows.values_mut() {
             show.work = None;
+            show.motion = None;
         }
         pictures
     }
@@ -191,6 +211,7 @@ impl Pictures {
             self.shows.insert(key.clone(), show);
         }
         self.work(&key, cx);
+        self.animate(&key, cx);
         let show = self.shows.get_mut(&key).expect("すぐ上で入れた");
         show.is_drawn = true;
         show
@@ -305,6 +326,51 @@ impl Pictures {
         }));
     }
 
+    /// `key` の画像が動く SVG なら、見えている間、描き直し続ける。
+    fn animate<T: HasPictures>(&mut self, key: &Key, cx: &Context<T>) {
+        let show = self.shows.get_mut(key);
+        let Some(show) = show.filter(|show| show.motion.is_none()) else {
+            return;
+        };
+        let Some(moving) = show.moving.clone() else {
+            return;
+        };
+        let began = show.began;
+        let key = key.clone();
+        show.motion = Some(cx.spawn(async move |screen, cx| {
+            loop {
+                let start = Instant::now();
+                let time = start.duration_since(began).as_secs_f64();
+                let moving = moving.clone();
+                let is_over = time > moving.end();
+                let pixels =
+                    cx.background_spawn(async move { moving.draw(time).map(icons::pixels) });
+                let pixels = pixels.await;
+                let goes_on = screen.update(cx, |screen, cx| {
+                    let is_seen = screen.shows_picture(&key.0);
+                    let show = screen.pictures().shows.get_mut(&key)?;
+                    if !is_seen {
+                        // 見えたときに、続きから動かす。
+                        show.motion = None;
+                        return None;
+                    }
+                    show.image = Some(icons::render_image(pixels?));
+                    if is_over {
+                        show.moving = None;
+                    }
+                    cx.notify();
+                    (!is_over).then_some(())
+                });
+                if !matches!(goes_on, Ok(Some(()))) {
+                    return;
+                }
+                let cost = start.elapsed();
+                let wait = (cost * REST).max(FRAME.saturating_sub(cost));
+                cx.background_executor().timer(wait).await;
+            }
+        }));
+    }
+
     fn rest(&mut self, key: &Key) {
         if let Some(show) = self.shows.get_mut(key) {
             show.work = None;
@@ -375,6 +441,7 @@ mod tests {
                 height: 1,
                 bgra: vec![0; 4],
             },
+            moving: None,
         })
     }
 

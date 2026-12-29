@@ -1016,7 +1016,8 @@ impl Settings {
                 false => tab.left() - TAB_GAP / 2.,
             };
             // 端では、線の全体が見えるようにする。
-            let left = (left - strip.left() - MARK / 2.).clamp(px(0.), strip.size.width - MARK);
+            let left = (left - strip.left() - MARK / 2.)
+                .clamp(px(0.), (strip.size.width - MARK).max(px(0.)));
             div()
                 .absolute()
                 .left(left)

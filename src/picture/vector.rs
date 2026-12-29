@@ -10,9 +10,10 @@ use std::{
 
 use resvg::{
     tiny_skia::{Pixmap, Transform},
-    usvg::{ImageHrefResolver, Options, Tree, fontdb::Database},
+    usvg::{ImageHrefResolver, Options, Tree, decompress_svgz, fontdb::Database},
 };
 
+use super::motion::Motion;
 use crate::platform::{icon::Icon, picture::Plan};
 
 /// 開く SVG の大きさの上限。バイト。
@@ -25,16 +26,40 @@ static FONTS: LazyLock<Arc<Database>> = LazyLock::new(|| {
     Arc::new(fonts)
 });
 
-/// `file` の絵。`plan` には、もとの幅と高さを渡す。
-pub fn read(file: &Path, plan: impl FnOnce([f32; 2]) -> Plan) -> Option<Icon> {
+/// `file` の絵と、その動き。`plan` には、もとの幅と高さを渡す。
+///
+/// 動くものなら、絵は、動き始めたときのもの。
+pub fn read(file: &Path, plan: impl Fn([f32; 2]) -> Plan) -> Option<(Icon, Option<Motion>)> {
     if fs::metadata(file).ok()?.len() > LIMIT {
         log::warn!("SVG が大きすぎます");
         return None;
     }
-    draw(&fs::read(file).ok()?, plan)
+    let mut svg = fs::read(file).ok()?;
+    if svg.starts_with(&[0x1f, 0x8b]) {
+        svg = decompress_svgz(&svg).ok()?;
+    }
+    let motion = str::from_utf8(&svg).ok();
+    let motion = motion.and_then(|svg| Motion::parse(svg, measure));
+    let moved = motion.as_ref().map(|motion| motion.write(Some(0.)));
+    // 動きを書き直した絵が読めなければ、止まった絵を出す。
+    if let Some(icon) = moved.and_then(|svg| draw(svg.as_bytes(), &plan)) {
+        return Some((icon, motion));
+    }
+    Some((draw(&svg, plan)?, None))
 }
 
-fn draw(svg: &[u8], plan: impl FnOnce([f32; 2]) -> Plan) -> Option<Icon> {
+/// 要素の、左、上、幅、高さ。
+fn measure(svg: &str, ids: &[&str]) -> Vec<Option<[f64; 4]>> {
+    let tree = parse(svg.as_bytes());
+    let find = |id: &&str| {
+        let bounds = tree.as_ref()?.node_by_id(id)?.bounding_box();
+        let sides = [bounds.x(), bounds.y(), bounds.width(), bounds.height()];
+        Some(sides.map(f64::from))
+    };
+    ids.iter().map(find).collect()
+}
+
+fn parse(svg: &[u8]) -> Option<Tree> {
     let mut options = Options {
         image_href_resolver: ImageHrefResolver {
             resolve_string: Box::new(|_, _| None),
@@ -42,13 +67,17 @@ fn draw(svg: &[u8], plan: impl FnOnce([f32; 2]) -> Plan) -> Option<Icon> {
         },
         ..Options::default()
     };
-    // フォントを調べるのは遅い。縮めた SVG（svgz）は中を見られないので、文字があるものとみなす。
-    if svg.starts_with(&[0x1f, 0x8b]) || svg.windows(5).any(|part| part == b"<text") {
+    // フォントを調べるのは遅い。
+    if svg.windows(5).any(|part| part == b"<text") {
         options.fontdb = FONTS.clone();
     }
-    let tree = Tree::from_data(svg, &options)
+    Tree::from_data(svg, &options)
         .inspect_err(|_| log::warn!("SVG を読めません"))
-        .ok()?;
+        .ok()
+}
+
+pub fn draw(svg: &[u8], plan: impl FnOnce([f32; 2]) -> Plan) -> Option<Icon> {
+    let tree = parse(svg)?;
     let own = [tree.size().width(), tree.size().height()];
     let Plan { scaled, crop, from } = plan(own);
     let mut pixmap = Pixmap::new(crop[0], crop[1])?;
@@ -122,7 +151,7 @@ mod tests {
             ));
             let file = dir.path().join("a.svg");
             fs::write(&file, link).unwrap();
-            let icon = read(&file, whole).unwrap();
+            let (icon, _) = read(&file, whole).unwrap();
             assert!(icon.bgra.iter().all(|&value| value == 0));
         }
     }

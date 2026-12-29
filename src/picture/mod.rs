@@ -3,12 +3,15 @@
 //! 時間がかかるので、どれもバックグラウンドのスレッドから呼ぶ。画像の場所と名前は、ログに出さない。
 
 mod album;
+mod motion;
 mod vector;
 
 use std::{
     hash::{DefaultHasher, Hash, Hasher as _},
     path::{Path, PathBuf},
 };
+
+use motion::Motion;
 
 use crate::{
     config::{Fit, Picture},
@@ -50,6 +53,7 @@ pub struct Shown {
     /// 順に出せる画像の数。
     pub count: usize,
     pub pixels: Icon,
+    pub moving: Option<Moving>,
 }
 
 /// 画像を出せない理由。
@@ -118,41 +122,76 @@ pub fn show(ask: &Ask) -> Result<Shown, Trouble> {
     }
     let mut files = files.into_iter().take(TRIES);
     let found = files.find_map(|file| {
-        let pixels = render(&file, ask)?;
+        let (pixels, motion) = render(&file, ask)?;
+        let moving = motion.map(|motion| Moving {
+            motion,
+            ask: ask.clone(),
+        });
         Some(Shown {
             file,
             count,
             pixels,
+            moving,
         })
     });
     found.ok_or(Trouble::Unreadable)
 }
 
-fn render(file: &Path, ask: &Ask) -> Option<Icon> {
-    let (fit, size) = (ask.picture.fit, ask.size);
-    let align = ask.picture.align;
+fn render(file: &Path, ask: &Ask) -> Option<(Icon, Option<Motion>)> {
+    let fit = ask.picture.fit;
     let is_vector = file
         .extension()
         .is_some_and(|extension| extension.eq_ignore_ascii_case("svg"));
-    let pixels = match is_vector {
-        true => vector::read(file, |own| {
-            plan(own.map(|side| side * ask.scale), size, fit, align, true)
-        }),
+    let (pixels, motion) = match is_vector {
+        true => vector::read(file, |own| ask.plan_vector(own))?,
         false => {
             // 模様の大きさは、SVG と同じく、画面の倍率に合わせる。
             let scale = if fit == Fit::Repeat { ask.scale } else { 1. };
-            let own =
-                |own: [u32; 2]| plan(own.map(|side| side as f32 * scale), size, fit, align, false);
+            let own = |own: [u32; 2]| {
+                let own = own.map(|side| side as f32 * scale);
+                plan(own, ask.size, fit, ask.picture.align, false)
+            };
             // 理由の文に、場所や名前は入らない。
-            picture::read(file, own)
-                .inspect_err(|error| log::warn!("画像を読めません: {}", error.code()))
-                .ok()
+            let pixels = picture::read(file, own)
+                .inspect_err(|error| log::warn!("画像を読めません: {}", error.code()));
+            (pixels.ok()?, None)
         }
-    }?;
-    Some(match fit {
-        Fit::Repeat => repeat(&pixels, size),
-        Fit::Cover | Fit::Contain => pixels,
-    })
+    };
+    Some((ask.finish(pixels), motion))
+}
+
+impl Ask {
+    fn plan_vector(&self, own: [f32; 2]) -> Plan {
+        let own = own.map(|side| side * self.scale);
+        plan(own, self.size, self.picture.fit, self.picture.align, true)
+    }
+
+    fn finish(&self, pixels: Icon) -> Icon {
+        match self.picture.fit {
+            Fit::Repeat => repeat(&pixels, self.size),
+            Fit::Cover | Fit::Contain => pixels,
+        }
+    }
+}
+
+/// 動く SVG と、その大きさ。
+pub struct Moving {
+    motion: Motion,
+    ask: Ask,
+}
+
+impl Moving {
+    /// 動き始めてから `time` 秒の絵。
+    pub fn draw(&self, time: f64) -> Option<Icon> {
+        let svg = self.motion.write(Some(time));
+        let pixels = vector::draw(svg.as_bytes(), |own| self.ask.plan_vector(own))?;
+        Some(self.ask.finish(pixels))
+    }
+
+    /// これより先は、もう変わらない時刻。秒。
+    pub fn end(&self) -> f64 {
+        self.motion.end
+    }
 }
 
 /// もとの大きさが `own` の絵を、`tile` のタイルに合わせる大きさ。
@@ -330,5 +369,29 @@ mod tests {
             trouble(&ask(&path.join("a.png"), Fit::Repeat)),
             Some(Trouble::Unreadable)
         );
+    }
+
+    #[test]
+    fn moving_svg_is_drawn_at_any_time_in_the_size_of_the_tile() {
+        let dir = TestDir::new("picture-moving");
+        let file = dir.path().join("a.svg");
+        let moved = RED.replace(
+            "/></svg>",
+            r#"><animate attributeName="x" dur="2s" values="0;20"/></rect></svg>"#,
+        );
+        fs::write(&file, moved).unwrap();
+        for fit in [Fit::Cover, Fit::Contain, Fit::Repeat] {
+            let ask = ask(&file, fit);
+            let shown = show(&ask).ok().unwrap();
+            let moving = shown.moving.unwrap();
+            assert_eq!(moving.end(), 2.);
+            let icon = moving.draw(1.5).unwrap();
+            assert_eq!(icon.width, shown.pixels.width, "{fit:?}");
+            assert_eq!(icon.bgra.len(), shown.pixels.bgra.len(), "{fit:?}");
+            // 右へ動いたので、左の端は空く。
+            assert_eq!((shown.pixels.bgra[3], icon.bgra[3]), (255, 0), "{fit:?}");
+        }
+        fs::write(&file, RED).unwrap();
+        assert!(show(&ask(&file, Fit::Cover)).ok().unwrap().moving.is_none());
     }
 }
