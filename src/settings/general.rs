@@ -20,12 +20,12 @@ const DEFAULT_MAX_THICKNESS: u32 = 480;
 fn swipe_labels(edge: Edge) -> [&'static str; 2] {
     match edge.is_vertical() {
         false => [
-            "左右に払って、ページを変える",
-            "上下に払って、ダッシュボードを開閉する",
+            "左右スワイプでページ切替",
+            "上下スワイプでダッシュボード開閉",
         ],
         true => [
-            "上下に払って、ページを変える",
-            "左右に払って、ダッシュボードを開閉する",
+            "上下スワイプでページ切替",
+            "左右スワイプでダッシュボード開閉",
         ],
     }
 }
@@ -112,11 +112,11 @@ impl Settings {
             .child(title("全般"))
             .child(card([
                 row(
-                    "Windows と同時に起動する",
+                    "Windows と同時に起動",
                     None,
                     self.problem(Field::Autostart),
                     switch(
-                        "Windows と同時に起動する",
+                        "Windows と同時に起動",
                         self.autostart,
                         |settings, is_on, _, cx| settings.set_autostart(is_on, cx),
                         window,
@@ -124,10 +124,10 @@ impl Settings {
                     ),
                 ),
                 row(
-                    "表示するモニター",
+                    "表示モニター",
                     why_hidden(&self.config, self.topology()).map(Into::into),
                     self.problem(Field::Monitor),
-                    parts::select(&self.monitor, "表示するモニター", window, cx).w(px(220.)),
+                    parts::select(&self.monitor, "表示モニター", window, cx).w(px(220.)),
                 ),
                 row(
                     "ドックの位置",
@@ -142,11 +142,11 @@ impl Settings {
                     self.thickness.draw("ドックの厚さ", window, cx),
                 ),
             ]))
-            .child(heading("ページとダッシュボードの操作"))
+            .child(heading("操作"))
             .child(card([
                 row(
                     pages_label,
-                    Some("指で払うか、マウスで引っぱります".into()),
+                    Some("指でも、マウスのドラッグでも".into()),
                     self.problem(Field::SwipePages),
                     switch(
                         pages_label,
@@ -175,11 +175,11 @@ impl Settings {
                     ),
                 ),
                 row(
-                    "ホイールで、ページを変える",
-                    Some("カーソルが、ドックかダッシュボードの上にあるとき".into()),
+                    "ホイールでページ切替",
+                    Some("カーソルがドックかダッシュボードの上にあるとき".into()),
                     self.problem(Field::Wheel),
                     switch(
-                        "ホイールで、ページを変える",
+                        "ホイールでページ切替",
                         self.config.swipe.wheel,
                         |settings, is_on, window, cx| {
                             settings.change(Field::Wheel, Change::Wheel(is_on), window, cx);
@@ -189,11 +189,11 @@ impl Settings {
                     ),
                 ),
             ]))
-            .child(heading("ダッシュボードの開閉"))
+            .child(heading("ダッシュボード"))
             .child(self.dashboard_card(window, cx))
             .child(heading("設定ファイル"))
             .child(card([row(
-                "この画面と同じ内容を、文字で編集できます",
+                "この画面の内容を、テキストで編集",
                 None,
                 self.problem(Field::File),
                 pressable("open", "設定ファイルを開く", open, window, cx)
@@ -209,8 +209,8 @@ impl Settings {
         let animation = animation.unwrap_or_default();
         let hotkey = dashboard.and_then(|dashboard| dashboard.hotkey);
         let animations = [
-            ("スッ", Animation::Slide),
-            ("ポイン", Animation::Bounce),
+            ("スライド", Animation::Slide),
+            ("バウンド", Animation::Bounce),
             ("なし", Animation::None),
         ];
         let set_animation =
@@ -221,16 +221,16 @@ impl Settings {
         let is_recording = self.is_recording(Field::Hotkey);
         let label = match hotkey {
             Some(chord) => chord.to_string().replace('+', " + "),
-            None => "キーを決める".into(),
+            None => "キーを設定".into(),
         };
         let record = self
             .record_button(Field::Hotkey, label, window, cx)
             .disabled(is_disabled);
         let clear = (hotkey.is_some() && !is_recording).then(|| {
-            let face = parts::face("clear", "消す");
+            let face = parts::face("clear", "解除");
             pressable(
                 "clear",
-                "ダッシュボードを開閉するキーを消す",
+                "ダッシュボードを開閉するキーを解除",
                 face,
                 window,
                 cx,
@@ -238,7 +238,7 @@ impl Settings {
             .on_click(cx.listener(|settings, _, window, cx| settings.set_hotkey(None, window, cx)))
         });
         let animations = segments(
-            "ダッシュボードの動き",
+            "ダッシュボードのアニメーション",
             &animations,
             animation,
             is_disabled,
@@ -248,17 +248,17 @@ impl Settings {
         );
         let keys = div().flex().gap(px(8.)).children(clear).child(record);
         // 理由は薄くしない。
-        let why = is_disabled.then(|| "「ダッシュボード」にページを足すと、使えます".into());
+        let why = is_disabled.then(|| "「ダッシュボード」にページを追加すると使えます".into());
         card([
             row(
-                "動き",
+                "アニメーション",
                 why.clone(),
                 self.problem(Field::Animation),
                 dim(animations, is_disabled),
             ),
             row(
-                "キー",
-                why.or_else(|| Some("どのアプリを使っているときでも効きます".into())),
+                "ショートカットキー",
+                why.or_else(|| Some("どのアプリの使用中でも使えます".into())),
                 self.problem(Field::Hotkey),
                 dim(keys, is_disabled),
             ),

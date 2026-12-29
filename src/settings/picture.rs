@@ -63,13 +63,13 @@ impl Settings {
             })));
         let note = match picture.path.as_deref() {
             Some(path) if picture.is_folder() => {
-                format!("{}。タイルを押すと、次の画像に進みます", name_of(path))
+                format!("{}（タイルのタップで次の画像）", name_of(path))
             }
             Some(path) => name_of(path),
-            None => "選ぶと、いつも出しておけます".into(),
+            None => "ドックにいつも表示します".into(),
         };
         let choose = row(
-            "出す画像",
+            "画像",
             Some(note.into()),
             self.problem(Field::Picture),
             picks,
@@ -117,11 +117,9 @@ impl Settings {
         );
         let can_move = rest.width != px(0.) || rest.height != px(0.);
         let note = match (can_move, picture.is_folder()) {
-            (false, _) => "画像とタイルの形が同じなので、動かすところがありません",
-            (true, false) => "下の画像を引くと、見せるところが変わります",
-            (true, true) => {
-                "下の画像を引いて決めます。フォルダーの、どの画像にも同じ位置を使います"
-            }
+            (false, _) => "画像とタイルの形が同じなので、調整は不要です",
+            (true, false) => "画像をドラッグして調整",
+            (true, true) => "画像をドラッグして調整。フォルダーの全画像に共通",
         };
         let is_centered = picture.align == CENTER;
         let face = parts::face("center-picture", "中央に戻す")

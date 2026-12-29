@@ -74,13 +74,13 @@ impl Settings {
         if !tiles.iter().all(|tile| tile.place.is_within(grid)) {
             self.report(
                 field,
-                "タイルがはみ出すので、減らせません。先に、端のタイルを動かしてください",
+                "タイルがはみ出すので、減らせません。先に端のタイルを動かしてください",
                 cx,
             );
         } else if shown.board == Board::Dock && !self.config.holds(grid) {
             self.report(
                 field,
-                "指で押しにくい細かさになります。先に、「全般」でドックを厚くしてください",
+                "指で押しにくい細かさになります。先に「全般」でドックを厚くしてください",
                 cx,
             );
         } else {
@@ -103,7 +103,7 @@ impl Settings {
         let tiles: Vec<_> = page.tiles.iter().map(|tile| &tile.widget).collect();
         let places: Vec<_> = page.tiles.iter().map(|tile| tile.place).collect();
         let Some(plan) = sheet.improve(&tiles, &places) else {
-            self.boards.advice = Some("もう、おすすめの並びになっています".into());
+            self.boards.advice = Some("すでに整列済みです".into());
             cx.notify();
             return;
         };
@@ -111,9 +111,9 @@ impl Settings {
         let moved = plan.places.iter().filter(|(page, _)| *page > 0).count();
         let note = match names.first() {
             Some(name) => {
-                format!("並べ直しました。入りきらない {moved} 枚は、「{name}」へ移しました")
+                format!("整列しました。入りきらない {moved} 枚は「{name}」へ移動しました")
             }
-            None => "並べ直しました".into(),
+            None => "整列しました".into(),
         };
         let edit = PageEdit::Arrange {
             places: plan.places,
@@ -203,12 +203,12 @@ impl Settings {
             .on_click(cx.listener(|settings, _, window, cx| settings.remove_page(window, cx)));
         let is_empty = shown.page().tiles.is_empty();
         let arrange =
-            parts::face("arrange", "並べ直す").when(is_empty, |face| face.opacity(style::DISABLED));
-        let arrange = pressable("arrange", "タイルを並べ直す", arrange, window, cx)
+            parts::face("arrange", "整列").when(is_empty, |face| face.opacity(style::DISABLED));
+        let arrange = pressable("arrange", "タイルを自動整列", arrange, window, cx)
             .disabled(is_empty)
             .on_click(cx.listener(|settings, _, window, cx| settings.arrange(window, cx)));
         let advice = self.boards.advice.clone().unwrap_or_else(|| {
-            "ちょうどよい大きさにそろえます。入りきらないものは、次のページへ移します".into()
+            "ちょうどよいサイズに並べます。入りきらないタイルは次のページへ移動します".into()
         });
         let name = self
             .boards
@@ -225,20 +225,15 @@ impl Settings {
             "ページ",
             [
                 row("名前", None, self.boards.name.refusal(cx), name),
-                row("列の数", None, self.problem(Field::Columns), columns),
-                row("行の数", None, self.problem(Field::Rows), rows),
-                either("おすすめの並び", advice, Field::Arrange, arrange),
-                row(
-                    "ページの順番",
-                    None,
-                    self.problem(Field::PageOrder),
-                    buttons,
-                ),
+                row("列", None, self.problem(Field::Columns), columns),
+                row("行", None, self.problem(Field::Rows), rows),
+                either("自動整列", advice, Field::Arrange, arrange),
+                row("順番", None, self.problem(Field::PageOrder), buttons),
                 either(
-                    "ページを消す",
+                    "ページの削除",
                     match is_last {
-                        true => "最後の1ページは消せません".into(),
-                        false => "中のタイルも消えます".into(),
+                        true => "最後の1ページは削除できません".into(),
+                        false => "中のタイルも削除されます".into(),
                     },
                     Field::RemovePage,
                     remove,

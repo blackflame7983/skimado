@@ -259,7 +259,7 @@ fn landing_on(
         let name = &pages.get(page).id;
         // 同じ名前のページがあっても、別のページ。
         return Err(format!(
-            "「{name}」のページを開くボタンは、「{}」へは移せません。先に「押したとき」を変えてください",
+            "「{name}」のページを開くボタンは、「{}」へ移動できません。先に「動作」を変えてください",
             to_name(to)
         ));
     }
@@ -807,12 +807,12 @@ impl Settings {
         let hint = match self.problem(Field::Board) {
             Some(problem) => parts::problem(problem),
             None => parts::small(match (shown.tile, is_tall) {
-                (Some(_), _) => "引っぱると動き、右下の角で大きさが変わります。",
+                (Some(_), _) => "ドラッグで移動、右下の角でサイズ変更",
                 (None, true) => {
-                    "タイルを選ぶと、ここに設定が出ます。ファイルやフォルダーを見本に落とすと、ボタンになります。"
+                    "タイルを選ぶと、ここに設定が出ます。ファイルやフォルダーをドロップすると、ボタンになります"
                 }
                 (None, false) => {
-                    "タイルを選ぶと、下に設定が出ます。ファイルやフォルダーを見本に落とすと、ボタンになります。"
+                    "タイルを選ぶと、下に設定が出ます。ファイルやフォルダーをドロップすると、ボタンになります"
                 }
             }),
         };
@@ -832,9 +832,9 @@ impl Settings {
             return bar;
         }
         let copy = pressable(
-            "複製",
-            "タイルを複製",
-            parts::face("複製", "複製"),
+            "コピー",
+            "タイルをコピー",
+            parts::face("コピー", "コピー"),
             window,
             cx,
         );
@@ -846,8 +846,8 @@ impl Settings {
             cx,
         );
         let index = shown.index;
-        let face = parts::face("page-settings", "ページの設定へ");
-        let back = pressable("page-settings", "ページの設定へ", face, window, cx).on_click(
+        let face = parts::face("page-settings", "ページ設定");
+        let back = pressable("page-settings", "ページ設定", face, window, cx).on_click(
             cx.listener(move |settings, _, window, cx| settings.turn_to(index, window, cx)),
         );
         let send = self.send_menu(shown, window, cx);
@@ -871,7 +871,7 @@ impl Settings {
                 rows.push(text.into_any_element());
             }
             let id = format!("send-{board:?}-{index}");
-            let label = format!("{}の「{name}」へ移す", to_name(board));
+            let label = format!("{}の「{name}」へ移動", to_name(board));
             let row = pressable(id.clone(), label, menu_row(&id).child(name), window, cx);
             let row = row
                 .w_full()
@@ -885,19 +885,25 @@ impl Settings {
             .max_h(px(320.))
             .overflow_y_scroll()
             .children(rows);
-        let send = parts::face("send", "移す");
+        let send = parts::face("send", "別ページへ移動");
         Popover::new("send-menu")
             .anchor(Anchor::TopRight)
             .open(self.boards.is_sending)
             .on_open_change(cx.listener(move |settings, &is_open, _, cx| {
                 settings.boards.is_sending = is_open && !has_none;
                 if is_open && has_none {
-                    let reason = "ほかのページがありません。先に、「＋ ページ」で足してください";
+                    let reason = "ほかのページがありません。先に「＋ ページ」で追加してください";
                     settings.report(Field::Board, reason, cx);
                 }
                 cx.notify();
             }))
-            .trigger(pressable("send", "タイルを移す", send, window, cx))
+            .trigger(pressable(
+                "send",
+                "タイルを別ページへ移動",
+                send,
+                window,
+                cx,
+            ))
             .content(|_, _, _| menu)
     }
 
@@ -934,7 +940,7 @@ impl Settings {
 
     /// ダッシュボードに、ページが1つもないとき。
     fn no_pages(&self, window: &mut Window, cx: &mut Context<Self>) -> Div {
-        let add = parts::face("add-page", "ページを足す");
+        let add = parts::face("add-page", "ページを追加");
         div()
             .flex()
             .flex_col()
@@ -948,7 +954,7 @@ impl Settings {
                 "ダッシュボードは、ドックを残したまま、モニターの残り全部に出る画面です。まだページがありません。",
             ))
             .child(
-                pressable("add-page", "ページを足す", add, window, cx)
+                pressable("add-page", "ページを追加", add, window, cx)
                     .on_click(cx.listener(|settings, _, window, cx| settings.add_page(window, cx))),
             )
             .children(self.problem(Field::Board).map(parts::problem))
@@ -1065,7 +1071,7 @@ impl Settings {
             .children(mark.map(|mark| deferred(mark).with_priority(1)))
             .child(drag::layer(find, cx));
         let add_page = parts::face("add-page", "＋ ページ");
-        let add_page = pressable("add-page", "ページを足す", add_page, window, cx)
+        let add_page = pressable("add-page", "ページを追加", add_page, window, cx)
             .on_click(cx.listener(|settings, _, window, cx| settings.add_page(window, cx)));
         div()
             .flex()
@@ -1109,7 +1115,7 @@ impl Settings {
                 settings.boards.is_adding = is_open;
                 cx.notify();
             }))
-            .trigger(pressable("add", "タイルを足す", add, window, cx))
+            .trigger(pressable("add", "タイルを追加", add, window, cx))
             .content(|_, _, _| menu)
     }
 

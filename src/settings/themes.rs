@@ -389,7 +389,7 @@ impl Settings {
             .collect();
         let fold = has_more.then(|| {
             let text = match is_open {
-                true => "畳む".to_owned(),
+                true => "閉じる".to_owned(),
                 false => format!("すべて見る（{}）", order.keys.len()),
             };
             let face = parts::face("theme-fold", text.clone());
@@ -444,12 +444,12 @@ impl Settings {
         let unread = self.problem(Field::ThemeFile).or(broken);
         card([
             row(
-                "今の見た目を、テーマにする",
-                Some("色、質感、フォント、アイコン、角の丸み、タイルの間隔を、名前を付けて取っておきます".into()),
+                "今の見た目を保存",
+                Some("色、質感、フォントなどを、テーマとして保存します".into()),
                 self.problem(Field::ThemeName),
                 buttons([name, div().child(save)]),
             ),
-            row("もらったテーマを足す", None, unread, import),
+            row("テーマを追加", None, unread, import),
         ])
     }
 

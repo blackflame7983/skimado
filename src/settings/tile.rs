@@ -166,7 +166,7 @@ impl Settings {
                 let kind = widget.kind();
                 let guide = source::missing(kind, &self.config).and_then(|source| {
                     let note = match source {
-                        Source::Calendars => "カレンダーを足すと、予定が出ます",
+                        Source::Calendars => "カレンダーを追加すると、予定が出ます",
                         Source::Plugins => "渡す製品をオンにすると出ます",
                         // 画像は、そのタイルの板で選ぶ。
                         Source::Pictures => return None,
@@ -228,7 +228,7 @@ impl Settings {
             ItemValue::List(choices) => {
                 let label = small(item.label).px(style::INSET).py(px(4.));
                 let has_grips = shown_rows(choices) > 1;
-                let hint = has_grips.then(|| parts::spoken("つまみを引くと、順番が変わります"));
+                let hint = has_grips.then(|| parts::spoken("つまみをドラッグで並べ替え"));
                 div()
                     .child(label.children(hint))
                     .child(self.list(index, key, choices, window, cx))
@@ -426,8 +426,8 @@ impl Settings {
             .flex()
             .flex_col()
             .gap(px(12.))
-            .child(panel("大きさ", sides))
-            .child(panel("このタイルだけの色", rows))
+            .child(panel("サイズ", sides))
+            .child(panel("このタイルの色", rows))
     }
 
     /// 色の名前と、今の値。押すと、下に色の一覧を出す。
