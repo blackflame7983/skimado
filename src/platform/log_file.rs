@@ -16,8 +16,9 @@ const LIMIT: usize = 1024 * 1024;
 
 /// `RUST_LOG` がないときに書くもの。
 ///
-/// SVG を読む部品は、利用者の画像の中身を書くことがある。
-const FILTER: &str = "warn,skimado=info,resvg=off,simplecss=off,svgtypes=off,usvg=off";
+/// SVG を読む部品は、利用者の画像の中身を書くことがある。動く SVG では、同じ警告を1コマごとに書くこともある。
+const FILTER: &str =
+    "warn,skimado=info,resvg=off,simplecss=off,svgtypes=off,tiny_skia=off,usvg=off";
 
 /// `name` の名前のファイルに、ログを書き始める。書けなければ、stderr だけに出す。
 ///
