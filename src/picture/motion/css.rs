@@ -135,19 +135,22 @@ pub struct Animation {
 
 /// `animation` と、`animation-…` の指定。
 pub fn animations(values: &[(String, String)]) -> Vec<Animation> {
-    let mut list: Vec<Animation> = Vec::new();
+    // `animation` は、それより前の指定を全部消す。
+    let start = values.iter().rposition(|(name, _)| name == "animation");
+    let mut list: Vec<Animation> = start.map_or_else(Vec::new, |start| {
+        let parts = split(&values[start].1, ',');
+        parts.iter().map(|part| shorthand(part)).collect()
+    });
+    let values = &values[start.map_or(0, |start| start + 1)..];
+    // 数は、名前で決まる。名前は、長さなどより後ろに書いてもよい。
+    if let Some((_, names)) = values.iter().rfind(|(name, _)| name == "animation-name") {
+        list.resize_with(split(names, ',').len(), || shorthand(""));
+    }
     for (name, value) in values {
         let parts = split(value, ',');
-        if name == "animation" {
-            list = parts.iter().map(|part| shorthand(part)).collect();
-            continue;
-        }
         let Some(name) = name.strip_prefix("animation-") else {
             continue;
         };
-        if name == "name" && list.len() < parts.len() {
-            list.resize_with(parts.len(), || shorthand(""));
-        }
         for (index, animation) in list.iter_mut().enumerate() {
             // 足りない分は、はじめから、くり返す。
             let part = parts[index % parts.len()].trim();
@@ -325,6 +328,10 @@ mod tests {
         ]);
         assert_eq!(short, long);
         assert_eq!(short.len(), 1);
+        let late = read(&[("animation-duration", "1s, 2s"), ("animation-name", "a, b")]);
+        let early = read(&[("animation-name", "a, b"), ("animation-duration", "1s, 2s")]);
+        assert_eq!(late, early, "書く順では変わらない");
+        assert_eq!(late.len(), 2);
         assert_eq!(read(&[("animation", "a 1s, b 2s 3")]).len(), 2);
         assert_eq!(read(&[("animation", "none")]), []);
     }
