@@ -10,8 +10,8 @@ use std::{
 };
 
 use gpui::{
-    AppContext as _, Bounds, Context, Img, ObjectFit, Pixels, Point, RenderImage, Size,
-    Styled as _, StyledImage as _, Task, img, point,
+    AppContext as _, AsyncApp, Bounds, Context, Img, ObjectFit, Pixels, Point, RenderImage, Size,
+    Styled as _, StyledImage as _, Task, WeakEntity, img, point,
 };
 
 use super::icons;
@@ -82,6 +82,8 @@ pub struct Show {
     is_turning: bool,
     /// 最後に大きさが変わってから、描いたか。
     is_drawn: bool,
+    /// 最後に描き直しを頼んでから、描いたか。大きさが変わると、前の大きさのものは描かれなくなる。
+    is_fresh: bool,
     /// 読んでいるか、次に読むのを待っている。破棄すると、やめる。
     work: Option<Task<()>>,
     moving: Option<Arc<Moving>>,
@@ -106,6 +108,7 @@ impl Show {
             asked: None,
             is_turning: false,
             is_drawn: true,
+            is_fresh: true,
             work: None,
             moving: None,
             began: last.map_or_else(Instant::now, |last| last.began),
@@ -214,6 +217,7 @@ impl Pictures {
         self.animate(&key, cx);
         let show = self.shows.get_mut(&key).expect("すぐ上で入れた");
         show.is_drawn = true;
+        show.is_fresh = true;
         show
     }
 
@@ -289,6 +293,9 @@ impl Pictures {
                 if !is_seen.unwrap_or(false) {
                     return;
                 }
+                if step == Step::Next && !is_mirror && !is_fresh(&screen, &key, cx).await {
+                    return;
+                }
             }
             if is_mirror && wait == GLANCE {
                 let asked = showing::read(mark_of_all(&key.0));
@@ -349,8 +356,8 @@ impl Pictures {
                 let goes_on = screen.update(cx, |screen, cx| {
                     let is_seen = screen.shows_picture(&key.0);
                     let show = screen.pictures().shows.get_mut(&key)?;
-                    if !is_seen {
-                        // 見えたときに、続きから動かす。
+                    if !(is_seen && mem::take(&mut show.is_fresh)) {
+                        // 次に描くときに、続きから動かす。
                         show.motion = None;
                         return None;
                     }
@@ -376,6 +383,33 @@ impl Pictures {
             show.work = None;
         }
     }
+}
+
+/// `key` のタイルを、まだ描いているか。前の大きさのものなら、仕事をやめさせて `false`。
+///
+/// 描き直しを頼んでみて、描かれるかで見分ける。
+async fn is_fresh<T: HasPictures>(screen: &WeakEntity<T>, key: &Key, cx: &mut AsyncApp) -> bool {
+    let asked = screen.update(cx, |screen, cx| {
+        if let Some(show) = screen.pictures().shows.get_mut(key) {
+            show.is_fresh = false;
+        }
+        cx.notify();
+    });
+    if asked.is_err() {
+        return false;
+    }
+    cx.background_executor().timer(SETTLE).await;
+    let is_fresh = screen.update(cx, |screen, _| {
+        let show = screen.pictures().shows.get_mut(key);
+        show.is_some_and(|show| {
+            if !show.is_fresh {
+                // また描くことになれば、続きから始める。
+                show.work = None;
+            }
+            show.is_fresh
+        })
+    });
+    is_fresh.unwrap_or(false)
 }
 
 /// `size` のタイルに敷いた `image`。
@@ -502,5 +536,75 @@ mod tests {
         let show = Show::new(Some(&last), true);
         assert_eq!((&show.file, show.seed), (&last.file, last.seed));
         assert_eq!(show.next(now), Some((Step::Stay, SETTLE)));
+    }
+
+    /// 1枚の画像を、`size` の大きさで出す画面。
+    struct Viewer {
+        pictures: Pictures,
+        picture: Picture,
+        size: [u32; 2],
+    }
+
+    impl HasPictures for Viewer {
+        fn pictures(&mut self) -> &mut Pictures {
+            &mut self.pictures
+        }
+
+        fn shows_picture(&self, _: &Picture) -> bool {
+            true
+        }
+    }
+
+    impl gpui::Render for Viewer {
+        fn render(
+            &mut self,
+            _: &mut gpui::Window,
+            cx: &mut Context<Self>,
+        ) -> impl gpui::IntoElement {
+            self.pictures.get(&self.picture, self.size, cx);
+            gpui::div()
+        }
+    }
+
+    #[gpui::test]
+    fn only_the_size_on_screen_keeps_moving(cx: &mut gpui::TestAppContext) {
+        let dir = crate::test_dir::TestDir::new("moving-sizes");
+        let path = dir.path().join("a.svg");
+        let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><rect width="4" height="4"><animate attributeName="x" dur="2s" values="0;4" repeatCount="indefinite"/></rect></svg>"#;
+        std::fs::write(&path, svg).unwrap();
+        let picture = Picture {
+            path: Some(path),
+            fit: Fit::Cover,
+            align: crate::config::CENTER,
+            every: 10,
+            shuffle: false,
+        };
+        let (viewer, cx) = cx.add_window_view(|_, _| Viewer {
+            pictures: Pictures::default(),
+            picture,
+            size: [8, 8],
+        });
+        let mut settle = |size| {
+            viewer.update(cx, |viewer, cx| {
+                viewer.size = size;
+                cx.notify();
+            });
+            for _ in 0..20 {
+                cx.executor().advance_clock(SETTLE);
+                cx.run_until_parked();
+            }
+            viewer.read_with(cx, |viewer, _| {
+                let shows = viewer.pictures.shows.iter();
+                let mut moving: Vec<_> = shows
+                    .filter(|(_, show)| show.motion.is_some())
+                    .map(|((_, size), _)| *size)
+                    .collect();
+                moving.sort_unstable();
+                moving
+            })
+        };
+        assert_eq!(settle([8, 8]), [[8, 8]]);
+        assert_eq!(settle([16, 16]), [[16, 16]], "前の大きさは止まる");
+        assert_eq!(settle([8, 8]), [[8, 8]], "戻すと、また動く");
     }
 }
