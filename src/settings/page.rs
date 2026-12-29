@@ -210,11 +210,15 @@ impl Settings {
         let advice = self.boards.advice.clone().unwrap_or_else(|| {
             "ちょうどよいサイズに並べます。入りきらないタイルは次のページへ移動します".into()
         });
-        let name = self
-            .boards
-            .name
-            .draw("ページの名前", window, cx)
-            .w(px(220.));
+        // 欄は1つなので、タブに出している間は、ここには出さない。
+        let name = match self.boards.is_renaming {
+            true => div().child(shown.page().id.clone()),
+            false => self
+                .boards
+                .name
+                .draw("ページの名前", window, cx)
+                .w(px(220.)),
+        };
         // 理由は、説明の代わりに出す。両方を出すと、行が高くなって、下のボタンが動く。
         let either = |label, note: SharedString, field, control| {
             let reason = self.problem(field);
@@ -224,7 +228,12 @@ impl Settings {
         panel(
             "ページ",
             [
-                row("名前", None, self.boards.name.refusal(cx), name),
+                row(
+                    "名前",
+                    Some("タブのダブルクリックでも変更できます".into()),
+                    self.boards.name.refusal(cx),
+                    name,
+                ),
                 row("列", None, self.problem(Field::Columns), columns),
                 row("行", None, self.problem(Field::Rows), rows),
                 either("自動整列", advice, Field::Arrange, arrange),

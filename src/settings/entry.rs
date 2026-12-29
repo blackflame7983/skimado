@@ -3,7 +3,7 @@
 use gpui::{
     App, AppContext as _, Context, Div, Entity, Focusable as _, SharedString, Subscription, Window,
 };
-use gpui_kit::component::input::{InputEvent, InputState};
+use gpui_kit::component::input::{InputEvent, InputState, SelectAll};
 
 use super::{parts, view::Settings};
 use crate::config::Board;
@@ -142,6 +142,13 @@ impl<O: Clone + PartialEq> Entry<O> {
         let written = value.trim();
         (value != *shown && written != text)
             .then(|| (owner.clone(), text.clone(), written.to_owned()))
+    }
+
+    /// 欄に入り、文字を全部選ぶ。
+    pub fn enter(&self, window: &mut Window, cx: &mut Context<Settings>) {
+        self.input.focus_handle(cx).focus(window, cx);
+        // 欄を描いてからでないと、届かない。
+        window.on_next_frame(|window, cx| window.dispatch_action(Box::new(SelectAll), cx));
     }
 
     pub fn is_focused(&self, window: &Window, cx: &App) -> bool {

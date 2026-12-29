@@ -69,7 +69,7 @@ impl Settings {
             None => "ドックにいつも表示します".into(),
         };
         let choose = row(
-            "画像",
+            "表示する画像",
             Some(note.into()),
             self.problem(Field::Picture),
             picks,

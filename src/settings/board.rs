@@ -1,6 +1,6 @@
 //! 「ドック」と「ダッシュボード」のページ。見本を引いて、タイルを並べる。
 
-use std::{cell::Cell, rc::Rc, sync::Arc};
+use std::{cell::Cell, mem, rc::Rc, sync::Arc};
 
 use gpui::{
     Anchor, App, Bounds, Context, Div, DragMoveEvent, ExternalPaths, FocusHandle, FontWeight,
@@ -95,6 +95,8 @@ pub struct Boards {
     dock: Chosen,
     dashboard: Chosen,
     pub drag: Option<Drag>,
+    /// 続けて押したときの、1回目に押したもの。押している間に並びがずれると、別のものが下に来る。
+    pub tapped: Option<Held>,
     /// 見本の上に引いてきた、ほかのアプリのファイル。
     pub over: Option<Over>,
     /// 「＋ タイル」の一覧を出しているか。
@@ -106,6 +108,8 @@ pub struct Boards {
     pub advice: Option<SharedString>,
     /// ページの名前の欄。
     pub name: Entry,
+    /// 名前の欄を、ページの設定ではなく、タブの上に出しているか。
+    pub is_renaming: bool,
     pub button: ButtonPanel,
     pub tints: Tints,
     /// この PC に固定されたドライブ。
@@ -126,12 +130,14 @@ impl Boards {
             dock: Chosen::default(),
             dashboard: Chosen::default(),
             drag: None,
+            tapped: None,
             over: None,
             is_adding: false,
             is_sending: false,
             chooser: None,
             advice: None,
             name: Entry::new("", window, cx),
+            is_renaming: false,
             button: ButtonPanel::new(window, cx),
             tints: Tints::new(window, cx),
             drives: system::fixed_drives(),
@@ -315,6 +321,36 @@ fn menu_row(id: &str) -> Div {
 impl Settings {
     /// 記録しているキーと、欄に書いた文字を、設定に書く。書けなければ、理由を出して `false`。
     pub fn commit(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let is_written = self.write_entries(window, cx);
+        // 書けなかった名前は、欄にいる間、直せるようにタブに残す。
+        if is_written || !self.boards.name.is_focused(window, cx) {
+            self.finish_renaming(window, cx);
+        }
+        is_written
+    }
+
+    /// タブの上の、名前の欄をしまう。
+    pub fn finish_renaming(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !mem::take(&mut self.boards.is_renaming) {
+            return;
+        }
+        if self.boards.name.is_focused(window, cx) {
+            self.boards.focus.focus(window, cx);
+        }
+        cx.notify();
+    }
+
+    /// `page` 番目のタブの上で、名前を書き換え始める。
+    pub fn rename_tab(&mut self, page: usize, window: &mut Window, cx: &mut Context<Self>) {
+        self.turn_to(page, window, cx);
+        if self.shown().is_some_and(|shown| shown.index == page) {
+            self.boards.is_renaming = true;
+            self.boards.name.enter(window, cx);
+            cx.notify();
+        }
+    }
+
+    fn write_entries(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         self.finish_recording(window, cx)
             && self.commit_name(window, cx)
             && self.commit_label(window, cx)
@@ -646,6 +682,17 @@ impl Settings {
         cx.notify();
     }
 
+    /// 押したものを、続けてもう一度押した。タブなら、名前を書き換え始める。
+    pub fn open_held(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let held = self.boards.drag.map(|drag| drag.held);
+        if let Some(Held::Tab(page)) = held
+            && self.boards.tapped == held
+        {
+            self.boards.drag = None;
+            self.rename_tab(page, window, cx);
+        }
+    }
+
     /// 引いているものを `position` へ動かす。`None` なら、引くのをやめて、元に戻す。
     pub fn pull(
         &mut self,
@@ -974,6 +1021,10 @@ impl Settings {
             .enumerate()
             .map(|(index, page)| {
                 let is_shown = index == shown.index;
+                if is_shown && self.boards.is_renaming {
+                    let name = self.boards.name.draw("ページの名前", window, cx);
+                    return name.w(px(160.)).into_any_element();
+                }
                 let id = format!("page-{index}");
                 let face = div()
                     .relative()
@@ -1001,6 +1052,7 @@ impl Settings {
                     .on_click(cx.listener(move |settings, _, window, cx| {
                         settings.turn_to(index, window, cx)
                     }))
+                    .into_any_element()
             })
             .collect();
         let strip = self.boards.tabs.bounds();
@@ -1049,9 +1101,12 @@ impl Settings {
                 return None;
             }
             let position = position + tabs.bounds().origin;
-            let last = settings.shown()?.pages.last();
-            let index = (0..=last).find(|&tab| settings.tab_bounds(tab).contains(&position));
-            index.map(Held::Tab)
+            let shown = settings.shown()?;
+            let mut tabs = 0..=shown.pages.last();
+            let index = tabs.find(|&tab| settings.tab_bounds(tab).contains(&position))?;
+            // 名前の欄の中では、文字を選ばせる。
+            let is_entry = settings.boards.is_renaming && index == shown.index;
+            (!is_entry).then_some(Held::Tab(index))
         };
         let tabs = div()
             .relative()
