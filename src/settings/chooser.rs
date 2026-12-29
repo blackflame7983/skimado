@@ -4,7 +4,7 @@ use std::{iter, ops::Range};
 
 use gpui::{
     AnyElement, App, AppContext as _, Context, Div, Entity, EventEmitter, FocusHandle,
-    InteractiveElement as _, IntoElement, MouseButton, ParentElement as _, Pixels, Render,
+    InteractiveElement as _, IntoElement, MouseButton, ParentElement as _, Pixels, Render, Role,
     ScrollHandle, ScrollStrategy, SharedString, Stateful, StatefulInteractiveElement as _,
     Styled as _, Subscription, UniformListScrollHandle, Window, div, font, img, point,
     prelude::FluentBuilder as _, px, rgba, uniform_list,
@@ -244,6 +244,10 @@ impl Chooser {
         .detach();
     }
 
+    fn has_query(&self, cx: &Context<Self>) -> bool {
+        !self.input.read(cx).value().is_empty()
+    }
+
     /// 欄に書いてある言葉で、絞り込む。
     fn search(&mut self, cx: &mut Context<Self>) {
         let query = self.input.read(cx).value();
@@ -418,9 +422,12 @@ fn is_drawn(symbol: char, cx: &App) -> bool {
 /// 描画。
 impl Chooser {
     /// 押すか、キーで選べるもの。
-    fn option(&self, at: usize, cx: &mut Context<Self>) -> Stateful<Div> {
+    fn option(&self, at: usize, name: SharedString, cx: &mut Context<Self>) -> Stateful<Div> {
         div()
             .id(("option", at))
+            .role(Role::ListBoxOption)
+            .aria_label(name)
+            .aria_selected(at == self.at)
             .flex()
             .items_center()
             .rounded(style::RADIUS)
@@ -451,7 +458,7 @@ impl Chooser {
             IconImage::Loading { .. } | IconImage::Unavailable => None,
         };
         let row = self
-            .option(at, cx)
+            .option(at, name.clone(), cx)
             .w_full()
             .h(ROW)
             .px(px(12.))
@@ -470,7 +477,7 @@ impl Chooser {
                     .iter()
                     .enumerate()
                     .map(|(index, symbol)| {
-                        self.option(first + index, cx)
+                        self.option(first + index, symbol.name.into(), cx)
                             .flex_col()
                             .justify_center()
                             .gap(px(6.))
@@ -549,6 +556,8 @@ impl Render for Chooser {
         };
         let close = div()
             .id("close")
+            .role(Role::Button)
+            .aria_label("閉じる")
             .flex()
             .flex_none()
             .items_center()
@@ -597,11 +606,18 @@ impl Render for Chooser {
             }))
             .when(is_symbols, |popup| {
                 popup
+                    // 書いた文字があれば、欄の中を動く。
                     .capture_action(cx.listener(|chooser, _: &MoveLeft, _, cx| {
+                        if chooser.has_query(cx) {
+                            return;
+                        }
                         cx.stop_propagation();
                         chooser.step(Step::Previous, cx);
                     }))
                     .capture_action(cx.listener(|chooser, _: &MoveRight, _, cx| {
+                        if chooser.has_query(cx) {
+                            return;
+                        }
                         cx.stop_propagation();
                         chooser.step(Step::Next, cx);
                     }))

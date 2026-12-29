@@ -3,13 +3,16 @@
 use std::{
     fs::{self, File},
     io::{self, Write},
-    path::Path,
+    path::{Path, PathBuf},
 };
 
 use env_logger::{Builder, Env, Target};
 use windows::Win32::System::SystemInformation::GetLocalTime;
 
 use super::package;
+
+/// 1つのファイルに書く量の上限。何週間も動かしたまま、同じ誤りが続いても、増え続けないようにする。
+const LIMIT: usize = 1024 * 1024;
 
 /// `name` の名前のファイルに、ログを書き始める。書けなければ、stderr だけに出す。
 ///
@@ -36,10 +39,10 @@ pub fn init(name: &str) {
     });
     let file = package::records_dir()
         .ok_or_else(|| io::ErrorKind::NotFound.into())
-        .and_then(|dir| open(&dir, name));
+        .and_then(|dir| Output::open(&dir, name, LIMIT));
     let error = match file {
-        Ok(file) => {
-            builder.target(Target::Pipe(Box::new(Output(file))));
+        Ok(output) => {
+            builder.target(Target::Pipe(Box::new(output)));
             None
         }
         Err(error) => Some(error),
@@ -50,16 +53,35 @@ pub fn init(name: &str) {
     }
 }
 
-/// 前回のログを `<name>.old.log` に移し、新しい `<name>.log` を開く。
+/// 今までのログを `<name>.old.log` に移し、新しい `<name>.log` を開く。
 fn open(dir: &Path, name: &str) -> io::Result<File> {
     fs::create_dir_all(dir)?;
     let path = dir.join(format!("{name}.log"));
-    // 初めての起動では、移すものがない。移せなかったときは、前回のログに書き足す。
+    // 初めての起動では、移すものがない。移せなかったときは、今までのログに書き足す。
     let _ = fs::rename(&path, dir.join(format!("{name}.old.log")));
     File::options().create(true).append(true).open(path)
 }
 
-struct Output(File);
+struct Output {
+    file: File,
+    dir: PathBuf,
+    name: String,
+    limit: usize,
+    /// 最後に移そうとしてから書いた量。
+    written: usize,
+}
+
+impl Output {
+    fn open(dir: &Path, name: &str, limit: usize) -> io::Result<Self> {
+        Ok(Self {
+            file: open(dir, name)?,
+            dir: dir.to_owned(),
+            name: name.to_owned(),
+            limit,
+            written: 0,
+        })
+    }
+}
 
 impl Write for Output {
     fn write(&mut self, buffer: &[u8]) -> io::Result<usize> {
@@ -67,12 +89,21 @@ impl Write for Output {
             // 端末がなくても、ファイルには書く。
             let _ = io::stderr().write_all(buffer);
         }
-        self.0.write_all(buffer)?;
+        // `env_logger` は1件ずつまとめて渡すので、1件が2つのファイルに分かれない。
+        if self.written > 0 && self.written + buffer.len() > self.limit {
+            // 移せなければ、今のファイルに書き続け、また上限まで書いたら試す。
+            self.written = 0;
+            if let Ok(file) = open(&self.dir, &self.name) {
+                self.file = file;
+            }
+        }
+        self.file.write_all(buffer)?;
+        self.written += buffer.len();
         Ok(buffer.len())
     }
 
     fn flush(&mut self) -> io::Result<()> {
-        self.0.flush()
+        self.file.flush()
     }
 }
 
@@ -92,5 +123,38 @@ mod tests {
         let read = |name| fs::read_to_string(dir.join(name)).unwrap();
         assert_eq!(read("skimado.log"), "3回目");
         assert_eq!(read("skimado.old.log"), "2回目");
+    }
+
+    #[test]
+    fn a_full_log_is_moved_and_writing_goes_on_in_a_new_one() {
+        let dir = TestDir::new("log-full");
+        let mut log = Output::open(dir.path(), "skimado", 10).unwrap();
+        for line in ["aaaa\n", "bbbb\n", "cccc\n", "dddd\n", "eeee\n"] {
+            log.write_all(line.as_bytes()).unwrap();
+        }
+        let read = |name| fs::read_to_string(dir.path().join(name)).unwrap();
+        assert_eq!(read("skimado.log"), "eeee\n");
+        assert_eq!(read("skimado.old.log"), "cccc\ndddd\n");
+    }
+
+    #[test]
+    fn a_log_that_cannot_be_moved_is_still_written() {
+        let dir = TestDir::new("log-stuck");
+        // 同じ名前のフォルダーがあると、移せない。
+        let old = dir.path().join("skimado.old.log");
+        fs::create_dir_all(old.join("中身")).unwrap();
+        let mut log = Output::open(dir.path(), "skimado", 10).unwrap();
+        let lines = ["aaaa\n", "bbbb\n", "cccc\n", "dddd\n"];
+        for line in lines {
+            log.write_all(line.as_bytes()).unwrap();
+        }
+        let path = dir.path().join("skimado.log");
+        assert_eq!(fs::read_to_string(&path).unwrap(), lines.concat());
+
+        // 移せるようになれば、次に上限まで書いたときに移る。
+        fs::remove_dir_all(&old).unwrap();
+        log.write_all(b"eeee\n").unwrap();
+        assert_eq!(fs::read_to_string(&path).unwrap(), "eeee\n");
+        assert_eq!(fs::read_to_string(&old).unwrap(), lines.concat());
     }
 }

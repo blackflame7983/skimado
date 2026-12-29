@@ -1,7 +1,5 @@
 //! 「追加機能」のページ。
 
-use std::iter;
-
 use gpui::{
     AnyElement, AppContext as _, Context, Div, InteractiveElement as _, IntoElement as _,
     ParentElement as _, SharedString, Styled as _, Window, div, px,
@@ -10,12 +8,13 @@ use gpui::{
 use super::{
     parts::{self, card, pressable, small, switch, title},
     style,
-    view::{Field, Settings},
+    view::{Field, Page, Settings},
 };
 use crate::{
-    config::{Change, Plugin},
+    config::{Board, Change, Plugin},
     plugin,
     ui::tile::glyph,
+    widgets::{items, source},
 };
 
 /// 1つの追加機能の説明。
@@ -86,11 +85,13 @@ pub struct Feature {
     pub facts: Vec<(&'static str, &'static str)>,
     /// 説明の下に出す行。
     pub more: Vec<Div>,
+    /// 説明を閉じていても、行の下に出す案内。
+    pub guide: Option<Div>,
 }
 
 impl Settings {
     pub fn plugins_page(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
-        let mut rows = self.assistant_rows(window, cx);
+        let mut rows = vec![self.assistant_row(window, cx)];
         for plugin in [
             Plugin::Orca,
             Plugin::T3Code,
@@ -98,7 +99,7 @@ impl Settings {
             Plugin::Codex,
             Plugin::AmazonMusic,
         ] {
-            rows.extend(self.plugin_rows(plugin, window, cx));
+            rows.push(self.plugin_row(plugin, window, cx));
         }
         div()
             .child(title("追加機能"))
@@ -106,7 +107,7 @@ impl Settings {
             .child(card(rows))
     }
 
-    fn plugin_rows(&self, plugin: Plugin, window: &mut Window, cx: &mut Context<Self>) -> Vec<Div> {
+    fn plugin_row(&self, plugin: Plugin, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let about = about(plugin);
         let toggle = switch(
             about.name,
@@ -115,6 +116,20 @@ impl Settings {
             window,
             cx,
         );
+        let kinds: Vec<_> = source::shown_in(plugin).collect();
+        let is_hidden = self.config.plugins.contains(&plugin)
+            && !kinds.is_empty()
+            && !source::is_placed(&kinds, &self.config);
+        let guide = is_hidden.then(|| {
+            let names = kinds
+                .iter()
+                .map(|&kind| format!("「{}」", items::about(kind).name));
+            let names = names.collect::<Vec<_>>().join("か");
+            let note = format!("「＋ タイル」から{names}を足すと、ドックに出ます");
+            let page = Page::Board(Board::Dock);
+            let label = format!("{} を出すタイルが、まだありません", about.name);
+            self.guide(label, note, page, window, cx)
+        });
         let feature = Feature {
             field: Field::Plugin(plugin),
             name: about.name,
@@ -126,19 +141,20 @@ impl Settings {
                 ("外へ送るもの", about.sends),
             ],
             more: Vec::new(),
+            guide,
         };
-        self.feature_rows(feature, window, cx)
+        self.feature_row(feature, window, cx)
     }
 
     /// `feature` の行と、開いていれば、その説明。
     ///
     /// 全部の説明を並べると、文字ばかりになって、選ぶものを見つけにくい。
-    pub fn feature_rows(
+    pub fn feature_row(
         &self,
         feature: Feature,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Vec<Div> {
+    ) -> Div {
         let field = feature.field;
         let is_open = self.explained == Some(field);
         let id = SharedString::from(format!("about-{}", feature.name));
@@ -157,11 +173,17 @@ impl Settings {
             .group_hover(id.clone(), |face| face.bg(style::FAINT))
             .child(label)
             .child(glyph(mark, px(10.)));
-        let explain =
-            pressable(id, face, window, cx).on_click(cx.listener(move |settings, _, _, cx| {
+
+        let button = pressable(id, format!("{} {label}", feature.name), face, window, cx);
+        let explain = parts::unfold(
+            button,
+            is_open,
+            move |settings, _, cx| {
                 settings.explained = (settings.explained != Some(field)).then_some(field);
                 cx.notify();
-            }));
+            },
+            cx,
+        );
         let control = div()
             .flex()
             .flex_none()
@@ -172,26 +194,26 @@ impl Settings {
         let note = Some(feature.note.into());
         let row = parts::row(feature.name, note, self.problem(field), control);
         if !is_open {
-            return vec![row];
+            return match feature.guide {
+                Some(guide) => parts::opened(row, [guide]),
+                None => row,
+            };
         }
         let fact = |(label, text): (&'static str, &'static str)| {
             div()
                 .flex()
                 .gap(px(12.))
                 .child(small(label).flex_none().w(px(84.)))
-                .child(div().flex_1().min_w_0().child(text))
+                .child(div().flex_1().min_w_0().child(parts::spoken(text)))
         };
         let facts = div()
             .flex()
             .flex_col()
             .gap(px(6.))
             .px(style::INSET)
-            .pt(px(4.))
-            .pb(px(12.))
             .children(feature.facts.into_iter().map(fact));
-        // 説明は、行の続きに見せる。
-        let whole = div().child(row).child(facts);
-        iter::once(whole).chain(feature.more).collect()
+        let rest = feature.guide.into_iter().chain([facts]);
+        parts::opened(row, rest.chain(feature.more))
     }
 
     /// オンにするときは、要る許可を先に求める。

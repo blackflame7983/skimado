@@ -21,6 +21,7 @@ pub struct Owner {
 pub struct Entry<O = Owner> {
     input: Entity<InputState>,
     of: Option<Original<O>>,
+    refused: Option<Refused>,
     _subscription: Subscription,
 }
 
@@ -31,6 +32,13 @@ struct Original<O> {
     text: String,
     /// 欄に入れた文字。改行を含む値は、1行に直される。
     shown: SharedString,
+}
+
+/// 設定に書けなかった文字。直すか、相手が変わるまで、欄に残す。
+struct Refused {
+    /// 欄に入っていた文字。
+    shown: SharedString,
+    reason: SharedString,
 }
 
 impl<O: Clone + PartialEq> Entry<O> {
@@ -44,6 +52,7 @@ impl<O: Clone + PartialEq> Entry<O> {
         Self {
             input,
             of: None,
+            refused: None,
             _subscription: subscription,
         }
     }
@@ -81,17 +90,53 @@ impl<O: Clone + PartialEq> Entry<O> {
         if let Some(of) = &mut self.of {
             of.shown = self.input.read(cx).value();
         }
+        self.refused = None;
     }
 
-    /// 書いた文字を、設定に書いたか、書けなかった。欄に残して直させるのは、まだ欄にいるときだけ。
-    pub fn settle(&mut self, is_written: bool, window: &mut Window, cx: &mut Context<Settings>) {
-        if is_written || !self.is_focused(window, cx) {
+    /// 書いた文字を、設定に書いた。
+    pub fn accept(&mut self, window: &mut Window, cx: &mut Context<Settings>) {
+        self.fill(window, cx);
+    }
+
+    /// 書いた文字を、設定に書けなかった。直せるように、`reason` と一緒に欄に残す。
+    ///
+    /// `reason` がないのは、設定ファイルのほうに誤りがあるとき。
+    pub fn refuse(
+        &mut self,
+        reason: Option<SharedString>,
+        window: &mut Window,
+        cx: &mut Context<Settings>,
+    ) {
+        match reason {
+            Some(reason) => {
+                let shown = self.input.read(cx).value();
+                self.refused = Some(Refused { shown, reason });
+            }
+            None if !self.is_focused(window, cx) => self.fill(window, cx),
+            None => {}
+        }
+    }
+
+    /// 欄に残っている文字を、書けなかった理由。直し始めたら `None`。
+    pub fn refusal(&self, cx: &App) -> Option<SharedString> {
+        let refused = self.refused.as_ref()?;
+        (refused.shown == self.input.read(cx).value()).then(|| refused.reason.clone())
+    }
+
+    /// 欄にいれば、書きかけの文字を捨てて、設定の値に戻す。
+    pub fn restore(&mut self, window: &mut Window, cx: &mut Context<Settings>) {
+        if self.is_focused(window, cx) {
             self.fill(window, cx);
         }
     }
 
     /// 書き換えた文字と、その相手と、前の値。
-    pub fn written(&self, cx: &App) -> Option<(O, String, String)> {
+    ///
+    /// 断った文字は、欄に戻るまで、もう書こうとしない。ほかの操作まで断ってしまうため。
+    pub fn written(&self, window: &Window, cx: &App) -> Option<(O, String, String)> {
+        if self.refusal(cx).is_some() && !self.is_focused(window, cx) {
+            return None;
+        }
         let Original { owner, text, shown } = self.of.as_ref()?;
         let value = self.input.read(cx).value();
         let written = value.trim();

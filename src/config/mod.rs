@@ -5,6 +5,7 @@ mod calendar;
 mod change;
 mod document;
 mod editor;
+mod explain;
 mod keys;
 mod look;
 mod parse;
@@ -45,7 +46,7 @@ pub use self::{
 };
 
 /// 設定ファイルがないときに書き出す例。
-const EXAMPLE: &str = include_str!("example.toml");
+pub const EXAMPLE: &str = include_str!("example.toml");
 
 /// 検証済みの設定。既定は、タイルのないページが1つだけ。
 #[derive(Debug, Default, PartialEq)]

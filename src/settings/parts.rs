@@ -1,12 +1,13 @@
 //! 設定画面の部品。動きとキーボードの操作は `gpui-kit` に任せ、見た目をここで決める。
 
-use std::ops::RangeInclusive;
+use std::{ops::RangeInclusive, rc::Rc};
 
 use gpui::{
-    App, AppContext as _, Bounds, Context, Div, ElementId, Entity, FocusHandle, Focusable as _,
-    FontWeight, InteractiveElement as _, IntoElement, ParentElement as _, Pixels, Rgba,
-    SharedString, Styled as _, Subscription, Window, div, point, prelude::FluentBuilder as _, px,
-    relative, size,
+    AccessibleAction, App, AppContext as _, Bounds, Context, Div, ElementId, Entity, FocusHandle,
+    Focusable as _, FontWeight, Hsla, InteractiveElement as _, IntoElement, ParentElement as _,
+    Pixels, Rgba, Role, SharedString, StatefulInteractiveElement as _, Styled as _, Subscription,
+    Text, Window, div, hsla, linear_color_stop, linear_gradient, point,
+    prelude::FluentBuilder as _, px, relative, size,
 };
 use gpui_kit::{
     base::{
@@ -72,9 +73,20 @@ pub fn small(text: impl Into<SharedString>) -> Div {
         .child(text.into())
 }
 
+/// 画面を読み上げるときにも読む文。ふつうの文字は、画面に出るだけで、読まれない。
+///
+/// 同じ文を2か所に出すときは、親に別々の ID を付ける。
+pub fn spoken(text: impl Into<SharedString>) -> Text {
+    let text = text.into();
+    Text::new(text.clone().into(), text)
+}
+
 /// 書けなかった理由。
 pub fn problem(text: SharedString) -> Div {
-    small(text).text_color(style::PROBLEM)
+    div()
+        .text_size(style::SMALL)
+        .text_color(style::PROBLEM)
+        .child(spoken(text))
 }
 
 /// 角を丸めた板に、行を並べる。
@@ -113,6 +125,9 @@ pub fn row(
     reason: Option<SharedString>,
     control: impl IntoElement,
 ) -> Div {
+    let label = label.into();
+    // 同じ説明の行が並ぶことがある。
+    let id = ElementId::from(SharedString::from(format!("{label}の説明")));
     div()
         .flex()
         .items_center()
@@ -124,14 +139,31 @@ pub fn row(
             div()
                 .flex_1()
                 .min_w_0()
-                .child(label.into())
+                .child(label)
                 .children(note.map(|note| {
-                    let note = small(note).mt(px(2.)).overflow_hidden();
-                    note.text_ellipsis().line_clamp(2)
+                    div()
+                        .mt(px(2.))
+                        .text_size(style::SMALL)
+                        .text_color(style::MUTED)
+                        .overflow_hidden()
+                        .text_ellipsis()
+                        .line_clamp(2)
+                        .child(Text::new(id, note))
                 }))
                 .children(reason.map(|reason| problem(reason).mt(px(2.)))),
         )
         .child(control)
+}
+
+/// `row` と、そこから開いた `rest`。`card` に渡すと、1つの行になり、間に線が入らない。
+pub fn opened(row: Div, rest: impl IntoIterator<Item = Div>) -> Div {
+    let rest = rest.into_iter().map(inner);
+    div().child(row).child(div().pb(px(8.)).children(rest))
+}
+
+/// まとまりの中の行。`panel` の余白を足すと、`panel` に直に置いた行と同じ高さになる。
+pub fn inner(row: Div) -> Div {
+    row.min_h(px(40.)).py(px(2.))
 }
 
 /// 使えない行を、薄くする。
@@ -157,8 +189,11 @@ fn is_marked(handle: &FocusHandle, window: &Window) -> bool {
 }
 
 /// `face` の見た目のボタン。押せる所は、上下に `TOUCHABLE` まで広げる。
+///
+/// `name` は、画面を読み上げるときの名前。「削除」だけでは何を消すのかわからないので、相手も入れる。
 pub fn pressable(
     id: impl Into<SharedString>,
+    name: impl Into<SharedString>,
     face: Div,
     window: &mut Window,
     cx: &mut Context<Settings>,
@@ -167,10 +202,40 @@ pub fn pressable(
     let (handle, is_marked) = focus(id.clone().into(), window, cx);
     Button::new(id.clone())
         .group(id)
+        .accessibility_label(name)
         .track_focus(&handle)
         .flex_none()
         .h(TOUCHABLE)
         .child(face.when(is_marked, |face| face.focus_ring_style(window, cx)))
+}
+
+/// いくつかから1つを選ぶボタンだと、画面を読み上げるときに伝える。
+pub fn option(button: Button, is_chosen: bool) -> Button {
+    let button = button.role(Role::RadioButton);
+    button.aria_toggled(is_chosen.into())
+}
+
+/// 押すと、続きを開くか閉じるボタン。画面の読み上げは、クリックではなく、開く操作と閉じる操作を送る。
+pub fn unfold(
+    button: Button,
+    is_open: bool,
+    toggle: impl Fn(&mut Settings, &mut Window, &mut Context<Settings>) + 'static,
+    cx: &mut Context<Settings>,
+) -> Button {
+    let toggle = cx.listener(move |settings, (): &(), window, cx| toggle(settings, window, cx));
+    let toggle = Rc::new(toggle);
+    let (change, unchanged) = match is_open {
+        true => (AccessibleAction::Collapse, AccessibleAction::Expand),
+        false => (AccessibleAction::Expand, AccessibleAction::Collapse),
+    };
+    button
+        .aria_expanded(is_open)
+        .on_a11y_action(change, {
+            let toggle = toggle.clone();
+            move |_, window, cx| toggle(&(), window, cx)
+        })
+        .on_a11y_action(unchanged, |_, _, _| {})
+        .on_click(move |_, window, cx| toggle(&(), window, cx))
 }
 
 /// `id` の `pressable` に渡す、文字のボタンの見た目。
@@ -295,8 +360,9 @@ pub fn select<D: SelectDelegate + 'static>(
         )
 }
 
-/// `options` から1つを選ぶ、横に並べたボタン。
+/// `options` から1つを選ぶ、横に並べたボタン。`name` は、何を選ぶのか。
 pub fn segments<T: Copy + PartialEq + 'static>(
+    name: &'static str,
     options: &[(&'static str, T)],
     selected: T,
     is_disabled: bool,
@@ -318,8 +384,8 @@ pub fn segments<T: Copy + PartialEq + 'static>(
                 .text_color(style::MUTED)
                 .child(label)
                 .when(is_selected, |face| chosen(label, face));
-            pressable(label, face, window, cx)
-                .selected(is_selected)
+            let button = pressable(label, format!("{name} {label}"), face, window, cx);
+            option(button, is_selected)
                 .disabled(is_disabled)
                 .on_click(cx.listener(move |settings, _, window, cx| {
                     choose(settings, value, window, cx);
@@ -355,9 +421,8 @@ pub fn stepper<T: Clone + 'static>(
             .px_0()
             .justify_center()
             .when(is_disabled, |face| face.opacity(style::DISABLED));
-        pressable(id, face, window, cx)
+        pressable(id, format!("{label} {sign}"), face, window, cx)
             .px(REACH)
-            .accessibility_label(format!("{label} {sign}"))
             .disabled(is_disabled)
             .on_click(cx.listener(move |settings, _, window, cx| {
                 if let Some(value) = value.clone() {
@@ -394,7 +459,7 @@ pub fn switch(
     let left = spring((id.clone(), "thumb"), left, motion, window, cx);
     let (track, thumb) = match is_on {
         true => (style::ACCENT, style::WHITE),
-        false => (style::FAINT, style::OFF_THUMB),
+        false => (style::OFF, style::OFF_THUMB),
     };
     let change = cx.listener(move |settings, &is_on, window, cx| {
         change(settings, is_on, window, cx);
@@ -429,10 +494,33 @@ pub fn switch(
         )
 }
 
+fn hue(share: f32) -> Hsla {
+    hsla(share, 1., 0.5, 1.)
+}
+
+/// 色相の帯。つまみの中心が動く範囲に合わせる。
+fn rainbow() -> Div {
+    let parts = (0..6).map(|part| {
+        let stop = |at: usize, place| linear_color_stop(hue(at as f32 / 6.), place);
+        let fill = linear_gradient(90., stop(part, 0.), stop(part + 1, 1.));
+        div().flex_1().h_full().bg(fill)
+    });
+    let edge = px(Knob::THUMB / 2.);
+    div()
+        .absolute()
+        .left(edge)
+        .right(edge)
+        .h(px(6.))
+        .flex()
+        .children(parts)
+}
+
 /// 引きずって値を変えるつまみ。動かしている間の値は、ここだけが持つ。
 pub struct Knob {
     state: Entity<SliderState>,
     focus: FocusHandle,
+    /// 棒を、色相の帯にするか。
+    is_hue: bool,
     _moved: Subscription,
 }
 
@@ -463,8 +551,15 @@ impl Knob {
         Self {
             state,
             focus: cx.focus_handle().tab_stop(true),
+            is_hue: false,
             _moved: moved,
         }
+    }
+
+    /// 色相を選ぶつまみにする。
+    pub fn hue(mut self) -> Self {
+        self.is_hue = true;
+        self
     }
 
     pub fn value(&self, cx: &Context<Settings>) -> f32 {
@@ -530,7 +625,11 @@ impl Knob {
             .left(px(center - Self::THUMB / 2.))
             .size(px(Self::THUMB))
             .rounded_full()
-            .bg(style::ACCENT)
+            .map(|thumb| match self.is_hue {
+                // 帯のどの色の上でも、見分けられるように。
+                true => thumb.bg(style::SIDE).border_2().border_color(style::WHITE),
+                false => thumb.bg(style::ACCENT),
+            })
             .when(is_marked, |thumb| thumb.focus_ring_style(window, cx));
         let slider = Slider::new(&self.state)
             .track_focus(&self.focus)
@@ -545,8 +644,15 @@ impl Knob {
                     .flex()
                     .items_center()
                     .px(px(Self::THUMB / 2.))
-                    .child(bar(style::BAR).right_0())
-                    .child(bar(style::ACCENT).w(px(center + Self::THUMB / 2.)))
+                    .map(|track| match self.is_hue {
+                        // 両端は、どちらも赤。
+                        true => track
+                            .child(bar(style::BAR).right_0().bg(hue(0.)))
+                            .child(rainbow()),
+                        false => track
+                            .child(bar(style::BAR).right_0())
+                            .child(bar(style::ACCENT).w(px(center + Self::THUMB / 2.))),
+                    })
                     .child(
                         SliderIndicator::new(&self.state)
                             .relative()

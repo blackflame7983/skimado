@@ -8,13 +8,14 @@ use std::{
 use async_channel::Sender;
 use gpui::{
     AnyElement, App, AppContext as _, Bounds, Context, Div, FocusHandle, InteractiveElement as _,
-    IntoElement, ParentElement as _, Pixels, Point, Render, ScrollHandle, SharedString,
+    IntoElement, ParentElement as _, Pixels, Point, Render, Role, ScrollHandle, SharedString,
     StatefulInteractiveElement as _, Styled as _, Subscription, Task, Window, actions, div,
     prelude::FluentBuilder as _, px,
 };
 use gpui_kit::{
     base::Button,
     component::{
+        input::Escape,
         scroll::ScrollableElement as _,
         select::{SelectEvent, SelectState},
     },
@@ -27,6 +28,7 @@ use super::{
     board::Boards,
     button,
     calendars::Calendars,
+    changed,
     finger::{self, Motion},
     fonts::Fonts,
     general,
@@ -47,12 +49,13 @@ use crate::{
         settings_window::WindowEvent,
     },
     surface::Topology,
+    widgets::source::Source,
 };
 
-actions!(settings, [Undo, Paste]);
+actions!(settings, [Undo, Redo, Paste]);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Page {
+pub enum Page {
     General,
     Look,
     Board(Board),
@@ -65,6 +68,26 @@ enum Page {
 }
 
 impl Page {
+    /// 左の一覧に出す名前。
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::General => "全般",
+            Self::Look => "見た目",
+            Self::Board(Board::Dock) => "ドック",
+            Self::Board(Board::Dashboard) => "ダッシュボード",
+            Self::Events => "予定",
+            Self::Plugins => "追加機能",
+            Self::About => "このアプリについて",
+        }
+    }
+
+    pub fn of(source: Source) -> Self {
+        match source {
+            Source::Calendars => Self::Events,
+            Source::Plugins => Self::Plugins,
+        }
+    }
+
     fn id(self) -> &'static str {
         match self {
             Self::General => "general",
@@ -109,9 +132,14 @@ pub enum Field {
     /// 並びの見本の下。
     Board,
     PageName,
-    Grid,
+    Columns,
+    Rows,
     /// おすすめの並びの行。
     Arrange,
+    /// ページの順番の行。
+    PageOrder,
+    /// ページを消す行。
+    RemovePage,
     /// ボタンの名前。
     Label,
     Icon,
@@ -285,6 +313,11 @@ impl Settings {
                 self.read_monitors();
                 self.follow_config(window, cx);
             }
+            Event::Window(WindowEvent::PageAsked(page)) => {
+                if let Some(&source) = Source::ALL.get(page) {
+                    self.turn_to_source(source, window, cx);
+                }
+            }
             // 画面を更新している間は、GPUI に渡せない。`mod.rs` が、外で渡す。
             Event::Window(WindowEvent::Touch(_)) => {}
         }
@@ -434,13 +467,45 @@ impl Settings {
         }
     }
 
+    /// 誤りのある設定ファイルを、最後に使えた中身に戻す。
+    fn recover(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        match self.editor.recover() {
+            Ok(config) => self.show(Ok(config), window, cx),
+            Err(error) => self.report(Field::File, error.message().to_owned(), cx),
+        }
+    }
+
     fn undo(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.commit(window, cx) || !self.catch_up(window, cx) || !self.editor.can_undo() {
+        self.go_back(Editor::can_undo, Editor::undo, window, cx);
+    }
+
+    fn redo(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.go_back(Editor::can_redo, Editor::redo, window, cx);
+    }
+
+    /// 元に戻すか、やり直して、変わった所のあるページを見せる。
+    fn go_back(
+        &mut self,
+        can: fn(&Editor) -> bool,
+        act: fn(&mut Editor) -> Result<Config, ConfigError>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.commit(window, cx) || !self.catch_up(window, cx) || !can(&self.editor) {
             return;
         }
         self.boards.advice = None;
-        match self.editor.undo() {
-            Ok(config) => self.show(Ok(config), window, cx),
+        match act(&mut self.editor) {
+            Ok(config) => {
+                let changed = changed::page(&self.config, &config, self.page);
+                self.show(Ok(config), window, cx);
+                if let Some((page, index)) = changed {
+                    self.open_page(page, window, cx);
+                    if let Some(index) = index {
+                        self.look_at(index, window, cx);
+                    }
+                }
+            }
             Err(error) => self.report(Field::Undo, error.message().to_owned(), cx),
         }
     }
@@ -460,6 +525,35 @@ impl Settings {
     pub fn problem(&self, field: Field) -> Option<SharedString> {
         let (at, problem) = self.problem.as_ref()?;
         (*at == field).then(|| problem.clone())
+    }
+
+    /// `field` の理由を、欄のほうに移すために取り出す。
+    pub fn take_problem(&mut self, field: Field) -> Option<SharedString> {
+        self.problem
+            .take_if(|(at, _)| *at == field)
+            .map(|(_, problem)| problem)
+    }
+
+    /// 欄で Esc を押した。書きかけの文字を捨てて、設定の値に戻す。
+    fn restore(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.boards.name.restore(window, cx);
+        self.boards.button.restore(window, cx);
+        self.themes.restore(window, cx);
+        self.calendars.restore(window, cx);
+        self.picker.restore(window, cx);
+        self.boards.tints.picker().restore(window, cx);
+        cx.notify();
+    }
+
+    /// ウィンドウを閉じてよいか。書きかけの文字を書けなければ、1回目は閉じずに、理由を見せる。
+    pub fn may_close(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        // 設定ファイルに誤りがあれば、直すまで何も書けない。
+        if self.commit(window, cx) || self.error.is_some() {
+            return true;
+        }
+        // 欄を離れると、断った文字は書こうとしないので、次は閉じられる。
+        self.focus.focus(window, cx);
+        false
     }
 
     pub fn set_autostart(&mut self, is_on: bool, cx: &mut Context<Self>) {
@@ -494,13 +588,17 @@ impl Settings {
         cx: &mut Context<Self>,
     ) -> Button {
         let is_recording = self.is_recording(field);
-        let label = match is_recording {
+        let label: SharedString = match is_recording {
             true => "キーを押してください".into(),
             false => label.into(),
         };
+        let name = match field {
+            Field::Hotkey => format!("ダッシュボードを開閉するキー {label}"),
+            _ => format!("送るキー {label}"),
+        };
         let face =
             parts::face("record", label).when(is_recording, |face| parts::chosen("record", face));
-        parts::pressable("record", face, window, cx)
+        parts::pressable("record", name, face, window, cx)
             .on_click(cx.listener(move |settings, _, _, cx| settings.start_recording(field, cx)))
     }
 
@@ -619,6 +717,54 @@ impl Settings {
         .detach();
     }
 
+    /// `page` へ移る。書きかけの文字を書けなければ、移らずに理由を見せる。
+    pub fn open_page(&mut self, page: Page, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.commit(window, cx) {
+            return;
+        }
+        if self.page != page {
+            self.scroll = ScrollHandle::new();
+            // 前のページでの理由。
+            self.problem = None;
+        }
+        self.page = page;
+        match page {
+            Page::Events => self.check_unread_calendars(cx),
+            Page::Look => {
+                self.open_themes(window, cx);
+                self.find_fonts(window, cx);
+            }
+            _ => {}
+        }
+        self.follow_choice(window, cx);
+    }
+
+    /// ドックのタイルから求められたページへ移る。
+    pub fn turn_to_source(&mut self, source: Source, window: &mut Window, cx: &mut Context<Self>) {
+        self.finish_recording(window, cx);
+        self.boards.chooser = None;
+        self.open_page(Page::of(source), window, cx);
+    }
+
+    /// 続きを `page` でする、案内の行。
+    pub fn guide(
+        &self,
+        label: impl Into<SharedString>,
+        note: impl Into<SharedString>,
+        page: Page,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let label = label.into();
+        let id = format!("guide-{label}");
+        let text = format!("「{}」へ", page.label());
+        let face = parts::face(id.clone(), text.clone());
+        let go = parts::pressable(id, text, face, window, cx).on_click(
+            cx.listener(move |settings, _, window, cx| settings.open_page(page, window, cx)),
+        );
+        parts::row(label, Some(note.into()), None, go)
+    }
+
     /// 左の一覧と、選んだページ。
     fn pages(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let contents = match self.page {
@@ -643,7 +789,10 @@ impl Settings {
             .pt(if above.is_some() { px(4.) } else { px(20.) })
             .pb(px(20.))
             .children(within.map(|head| head.mb(px(16.))))
-            .child(contents);
+            .child(match self.page {
+                Page::Board(_) => contents,
+                _ => contents.max_w(style::COLUMN),
+            });
         let area = div()
             .id(self.page.id())
             .size_full()
@@ -675,8 +824,9 @@ impl Settings {
     }
 
     fn side(&self, cx: &Context<Self>) -> Div {
-        let item = |id| {
+        let item = |id: &'static str, name: &'static str| {
             Button::new(id)
+                .accessibility_label(name)
                 .flex_none()
                 .justify_start()
                 .h(TOUCHABLE)
@@ -691,35 +841,32 @@ impl Settings {
                         .px(px(12.) - px(2.))
                 })
         };
-        let page = |label, page| {
+        let page = |page: Page| {
+            let label = page.label();
             let is_shown = self.page == page;
-            item(label)
+            item(label, label)
                 .child(label)
-                .selected(is_shown)
+                .role(Role::Tab)
+                .aria_selected(is_shown)
                 .when(is_shown, |item| {
                     item.bg(style::CARD)
                         .text_color(style::TEXT)
                         .font_weight(gpui::FontWeight::SEMIBOLD)
                 })
                 .on_click(cx.listener(move |settings, _, window, cx| {
-                    if settings.commit(window, cx) {
-                        if settings.page != page {
-                            settings.scroll = ScrollHandle::new();
-                        }
-                        settings.page = page;
-                        match page {
-                            Page::Events => settings.check_unread_calendars(cx),
-                            Page::Look => {
-                                settings.read_themes(window, cx);
-                                settings.find_fonts(window, cx);
-                            }
-                            _ => {}
-                        }
-                        settings.follow_choice(window, cx);
-                    }
+                    settings.open_page(page, window, cx);
                 }))
         };
-        let can_undo = self.editor.can_undo();
+        let step = |id: &'static str, name: &'static str, arrow: &'static str, can: bool| {
+            item(id, name)
+                // 画面の字体の矢印は、小さくて低い。
+                .child(div().mr(px(4.)).font_family("Cambria").child(arrow))
+                .child(name)
+                .disabled(!can)
+                .when(!can, |item| item.opacity(style::DISABLED))
+        };
+        let undo = step("undo", "元に戻す", "↶", self.editor.can_undo());
+        let redo = step("redo", "やり直す", "↷", self.editor.can_redo());
         div()
             .flex()
             .flex_col()
@@ -729,24 +876,17 @@ impl Settings {
             .px(px(8.))
             .py(px(8.))
             .bg(style::SIDE)
-            .child(page("全般", Page::General))
-            .child(page("見た目", Page::Look))
-            .child(page("ドック", Page::Board(Board::Dock)))
-            .child(page("ダッシュボード", Page::Board(Board::Dashboard)))
-            .child(page("予定", Page::Events))
-            .child(page("追加機能", Page::Plugins))
-            .child(page("このアプリについて", Page::About))
+            .child(page(Page::General))
+            .child(page(Page::Look))
+            .child(page(Page::Board(Board::Dock)))
+            .child(page(Page::Board(Board::Dashboard)))
+            .child(page(Page::Events))
+            .child(page(Page::Plugins))
+            .child(page(Page::About))
             .child(div().flex_1())
             .children(self.problem(Field::Undo).map(parts::problem))
-            .child(
-                item("undo")
-                    // 画面の字体の矢印は、小さくて低い。
-                    .child(div().mr(px(4.)).font_family("Cambria").child("↶"))
-                    .child("元に戻す")
-                    .disabled(!can_undo)
-                    .when(!can_undo, |item| item.opacity(style::DISABLED))
-                    .on_click(cx.listener(|settings, _, window, cx| settings.undo(window, cx))),
-            )
+            .child(undo.on_click(cx.listener(|settings, _, window, cx| settings.undo(window, cx))))
+            .child(redo.on_click(cx.listener(|settings, _, window, cx| settings.redo(window, cx))))
     }
 
     /// 設定ファイルの誤りだけの画面。
@@ -756,7 +896,24 @@ impl Settings {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Div {
-        let open = parts::face("open-broken", "設定ファイルを開く");
+        const OPEN: &str = "設定ファイルを開く";
+        const RECOVER: &str = "最後に使えた設定に戻す";
+        let can_recover = self.editor.can_recover();
+        let note = match can_recover {
+            true => {
+                "直して保存すると、この画面は自動で元に戻ります。直さずに戻すときは、\
+                 今のファイルの写しを、同じフォルダーに config.broken.toml などの名前で残します"
+            }
+            false => "直して保存すると、この画面は自動で元に戻ります",
+        };
+        let open = parts::face("open-broken", OPEN);
+        let open = parts::pressable("open-broken", OPEN, open, window, cx)
+            .on_click(cx.listener(|settings, _, _, cx| settings.open_file(cx)));
+        let recover = can_recover.then(|| {
+            let recover = parts::face("recover", RECOVER);
+            parts::pressable("recover", RECOVER, recover, window, cx)
+                .on_click(cx.listener(|settings, _, window, cx| settings.recover(window, cx)))
+        });
         div()
             .size_full()
             .flex()
@@ -770,12 +927,17 @@ impl Settings {
                     .max_w(px(640.))
                     .text_size(px(15.))
                     .text_center()
-                    .child(error),
+                    .child(parts::spoken(error)),
             )
             .child(
-                parts::pressable("open-broken", open, window, cx)
-                    .on_click(cx.listener(|settings, _, _, cx| settings.open_file(cx))),
+                div()
+                    .max_w(px(640.))
+                    .text_size(style::TEXT_SIZE)
+                    .text_center()
+                    .text_color(style::MUTED)
+                    .child(parts::spoken(note)),
             )
+            .child(div().flex().gap(px(8.)).child(open).children(recover))
             .children(self.problem(Field::File).map(parts::problem))
     }
 }
@@ -790,6 +952,8 @@ impl Render for Settings {
         parts::screen()
             .track_focus(&self.focus)
             .on_action(cx.listener(|settings, _: &Undo, window, cx| settings.undo(window, cx)))
+            .on_action(cx.listener(|settings, _: &Redo, window, cx| settings.redo(window, cx)))
+            .on_action(cx.listener(|settings, _: &Escape, window, cx| settings.restore(window, cx)))
             // 文字の欄にいるときは、欄が先に受け取る。
             .on_action(cx.listener(|settings, _: &Paste, window, cx| {
                 if settings.page == Page::Events {

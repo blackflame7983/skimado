@@ -57,6 +57,29 @@ impl<'a> Mini<'a> {
         start(2) - start(1)
     }
 
+    /// `position` にいちばん近いマスの、列と行。
+    pub fn cell(&self, position: Point<Pixels>) -> [u8; 2] {
+        let nearest = |count: u8, away: &dyn Fn(Bounds<Pixels>) -> Pixels| {
+            let away = |number: u8| {
+                let cell = Place {
+                    column: number.min(self.page.grid.columns),
+                    row: number.min(self.page.grid.rows),
+                    width: 1,
+                    height: 1,
+                };
+                f32::from(away(self.bounds(cell))).abs()
+            };
+            let numbers = 1..=count;
+            numbers
+                .min_by(|&a, &b| away(a).total_cmp(&away(b)))
+                .unwrap_or(1)
+        };
+        [
+            nearest(self.page.grid.columns, &|cell| cell.center().x - position.x),
+            nearest(self.page.grid.rows, &|cell| cell.center().y - position.y),
+        ]
+    }
+
     /// `position` にあるもの。`selected` は、つまみを出しているタイル。
     pub fn at(&self, position: Point<Pixels>, selected: Option<usize>) -> Option<Held> {
         // つまみは、隣のタイルにも少し重なる。
@@ -200,6 +223,28 @@ mod tests {
         let mini = Mini::fit(page, actual, px(12.), size(px(960.), px(900.)));
         assert_eq!(mini.scale, 0.5);
         mini
+    }
+
+    #[test]
+    fn every_position_belongs_to_the_nearest_cell() {
+        let page = page(12, 2, &[]);
+        let mini = half(&page);
+        let cell = |column, row| Place {
+            column,
+            row,
+            width: 1,
+            height: 1,
+        };
+        for (column, row) in [(1, 1), (7, 2), (12, 2)] {
+            let bounds = mini.bounds(cell(column, row));
+            assert_eq!(mini.cell(bounds.origin), [column, row]);
+            assert_eq!(mini.cell(bounds.center()), [column, row]);
+        }
+        // すき間と、見本の縁。
+        let end = mini.bounds(cell(3, 1)).bottom_right();
+        assert_eq!(mini.cell(end + point(px(1.), px(1.))), [3, 1]);
+        assert_eq!(mini.cell(point(px(0.), px(0.))), [1, 1]);
+        assert_eq!(mini.cell(point(px(960.), px(120.))), [12, 2]);
     }
 
     #[test]

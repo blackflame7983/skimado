@@ -9,6 +9,7 @@ pub mod live;
 pub mod media;
 pub mod part;
 pub mod schedule;
+pub mod source;
 pub mod system;
 pub mod timer;
 pub mod usage;
@@ -20,6 +21,7 @@ use self::{
     live::{Needs, Values},
     part::Part,
     schedule::State,
+    source::Source,
 };
 use crate::{
     config::{Product, View, Widget},
@@ -50,14 +52,15 @@ pub fn add_needs(view: &View, needs: &mut Needs) {
     }
 }
 
-/// 利用者の支度がまだで、出すもののないタイルか。押すと、設定が開く。
-pub fn needs_setup(widget: &Widget, values: &Values) -> bool {
-    match widget {
+/// 利用者の支度がまだで、出すもののないタイルなら、押すと開く設定のページ。
+pub fn needs_setup(widget: &Widget, values: &Values) -> Option<Source> {
+    let is_empty = match widget {
         Widget::Agents { .. } => values.agents.is_empty() && values.agents_feed == Feed::Off,
         Widget::View(View::Events { .. }) => values.schedule.state() == State::Missing,
         Widget::View(View::Usage(products)) => usage::is_off(products, values),
         _ => false,
-    }
+    };
+    Source::of(widget.kind()).filter(|_| is_empty)
 }
 
 /// `draw` の上に重ねる、製品の印と、その場所。

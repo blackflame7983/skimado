@@ -3,8 +3,9 @@
 use std::path::Path;
 
 use gpui::{
-    AppContext as _, Context, Div, Focusable as _, ParentElement as _, PathPromptOptions, Pixels,
-    Styled as _, Subscription, Task, Window, div, prelude::FluentBuilder as _, px,
+    AppContext as _, Context, Div, ParentElement as _, PathPromptOptions, Pixels,
+    StatefulInteractiveElement as _, Styled as _, Subscription, Task, Window, div,
+    prelude::FluentBuilder as _, px,
 };
 use gpui_kit::component::select::{SelectEvent, SelectState};
 
@@ -12,7 +13,7 @@ use super::{
     board::Shown,
     chooser::Purpose,
     entry::{Entry, Owner},
-    parts::{self, Choice, Choices, panel, pressable, row},
+    parts::{self, Choice, Choices, inner, opened, panel, pressable, row},
     style,
     view::{Field, Settings},
 };
@@ -30,6 +31,9 @@ use crate::{
 const FIELD: Pixels = px(200.);
 /// 板に出す絵の大きさ。
 const PICTURE: Pixels = px(24.);
+
+/// Unicode で表せない名前。
+pub const UNWRITABLE: &str = "この名前は、設定に書けません";
 
 /// ボタンを押したときにすることの種類。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -135,6 +139,8 @@ pub struct ButtonPanel {
     /// アイコンの選び方を出しているボタン。
     choosing_icon: Option<Owner>,
     named: Option<Named>,
+    /// 開くものを選び直して、引数を消したボタンと、そのあとの動作。
+    dropped_args: Option<(Owner, Action)>,
     _subscriptions: [Subscription; 2],
 }
 
@@ -162,13 +168,14 @@ impl ButtonPanel {
         ];
         Self {
             label: Entry::new("", window, cx),
-            target: Entry::new("URL、ファイルの場所、shell: など", window, cx),
+            target: Entry::new("場所か、https:// で始まる URL", window, cx),
             args: Entry::new("", window, cx),
             does,
             page,
             draft: None,
             choosing_icon: None,
             named: None,
+            dropped_args: None,
             _subscriptions: subscriptions,
         }
     }
@@ -179,36 +186,67 @@ impl ButtonPanel {
         draft.unwrap_or(Does::of(button.action.as_ref()))
     }
 
-    /// 矢印や Delete のキーを、板の部品が使うか。
-    pub fn is_focused(&self, window: &Window, cx: &Context<Settings>) -> bool {
-        [&self.label, &self.target, &self.args]
-            .into_iter()
-            .any(|entry| entry.is_focused(window, cx))
-            || self.does.focus_handle(cx).contains_focused(window, cx)
-            || self.page.focus_handle(cx).contains_focused(window, cx)
+    /// 今いる欄の、書きかけの文字を捨てる。
+    pub fn restore(&mut self, window: &mut Window, cx: &mut Context<Settings>) {
+        for entry in [&mut self.label, &mut self.target, &mut self.args] {
+            entry.restore(window, cx);
+        }
     }
 
-    /// 開くものを選んだときに、ボタンに付けた名前。
-    fn target_name<'a>(&'a self, path: &'a str) -> Option<&'a str> {
-        match Path::new(path).is_absolute() {
-            true => Path::new(path).file_stem()?.to_str(),
-            false => self
-                .named
-                .as_ref()
-                .filter(|named| named.path == path)?
-                .name
-                .as_deref(),
-        }
+    /// `label` が、`path` を選ぶか書いたときに、ボタンに付けた名前か。
+    fn is_target_name(&self, path: &str, label: &str) -> bool {
+        let named = self.named.as_ref().filter(|named| named.path == path);
+        let read = named.and_then(|named| named.name.as_deref());
+        read == Some(label)
+            || target_name(path).as_deref() == Some(label)
+            || folder_name(path) == label
     }
 
     /// 動作を変えたボタンに付ける、`name` と `icon`。利用者が付けたものは残す。
     fn dress(&self, button: &Button, name: &str, icon: &Icon) -> Fields {
         let target = match &button.action {
-            Some(Action::Launch { path, .. }) => self.target_name(path),
+            Some(Action::Launch { path, .. }) => {
+                Some(&*button.label).filter(|label| self.is_target_name(path, label))
+            }
             _ => None,
         };
         dress(button, target, name, icon)
     }
+}
+
+/// 開くものの場所から決める、ボタンの名前。URL なら、サイトの名前。決められなければ `None`。
+fn target_name(path: &str) -> Option<String> {
+    if let Some((_, rest)) = path.split_once("://") {
+        let host = rest.split(['/', '?', '#']).next()?;
+        let host = host.rsplit('@').next()?;
+        let host = host.split(':').next()?;
+        let host = host.strip_prefix("www.").unwrap_or(host);
+        return (!host.is_empty()).then(|| host.to_owned());
+    }
+    if !Path::new(path).is_absolute() {
+        return None;
+    }
+    match path.ends_with(['\\', '/']) {
+        true => Some(folder_name(path)),
+        // フォルダーかどうかは、読まないとわからない。つながらない場所だと、画面が止まる。
+        false => Some(Path::new(path).file_stem()?.to_str()?.to_owned()),
+    }
+}
+
+/// 開くものにするファイルかフォルダーの、ボタンの名前。
+///
+/// つながらない場所を指していると時間がかかるので、バックグラウンドのスレッドから呼ぶ。
+pub fn place_name(path: &str) -> String {
+    match Path::new(path).is_dir() {
+        true => folder_name(path),
+        false => target_name(path).unwrap_or_else(|| path.to_owned()),
+    }
+}
+
+/// フォルダーの名前。「.」のあとも、名前のうち。ドライブなら、場所そのもの。
+fn folder_name(path: &str) -> String {
+    let name = Path::new(path).file_name().and_then(|name| name.to_str());
+    name.unwrap_or(path).to_owned()
 }
 
 /// `target` は、今開くものの名前。
@@ -296,7 +334,7 @@ impl Settings {
 
     /// 書いたボタンの名前を、設定に書く。書けなければ、理由を出して `false`。
     pub fn commit_label(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        let Some((owner, old, written)) = self.boards.button.label.written(cx) else {
+        let Some((owner, old, written)) = self.boards.button.label.written(window, cx) else {
             return true;
         };
         let button = self.button_of(&owner);
@@ -310,14 +348,19 @@ impl Settings {
             edit: PageEdit::Tile(tile, edit),
         });
         let is_written = self.change(Field::Label, change, window, cx);
-        self.boards.button.label.settle(is_written, window, cx);
+        if is_written {
+            self.boards.button.label.accept(window, cx);
+        } else {
+            let reason = self.take_problem(Field::Label);
+            self.boards.button.label.refuse(reason, window, cx);
+        }
         is_written
     }
 
     /// 書いた「開くもの」と引数を、設定に書く。書けなければ、理由を出して `false`。
     pub fn commit_target(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let ButtonPanel { target, args, .. } = &self.boards.button;
-        let (target, args) = (target.written(cx), args.written(cx));
+        let (target, args) = (target.written(window, cx), args.written(window, cx));
         let written = target.as_ref().or(args.as_ref());
         let Some((owner, ..)) = written.cloned() else {
             return true;
@@ -338,22 +381,35 @@ impl Settings {
             (None, None) => return true,
         };
         if path.is_empty() {
-            self.boards.button.target.settle(false, window, cx);
-            self.report(Field::Target, "開くものを入れてください", cx);
+            let reason = "開くものを入れてください".into();
+            self.boards.button.target.refuse(Some(reason), window, cx);
+            cx.notify();
             return false;
         }
+        let (has_target, has_args) = (target.is_some(), args.is_some());
         let args = args.map_or(last_args, |(.., line)| launch::arguments(&line));
+        let name = target_name(&path).filter(|_| has_target);
+        let dress = name.map(|name| self.boards.button.dress(button, &name, &Icon::Target));
+        let mut fields = dress.unwrap_or_default();
         let pages = self.config.pages_of(owner.board);
         let action = pages.map(|pages| Action::Launch { path, args }.setting(pages));
+        fields.push(("action", action));
         let change = Change::Page(PageChange {
             board: owner.board,
             page,
-            edit: PageEdit::Tile(tile, TileEdit::set("action", action)),
+            edit: PageEdit::Tile(tile, TileEdit::Set(fields)),
         });
         let is_written = self.change(Field::Target, change, window, cx);
+        let reason = self.take_problem(Field::Target);
         let ButtonPanel { target, args, .. } = &mut self.boards.button;
-        target.settle(is_written, window, cx);
-        args.settle(is_written, window, cx);
+        for (entry, is_changed) in [(target, has_target), (args, has_args)] {
+            match is_written {
+                // 前に断った文字は、残しておく。
+                _ if !is_changed => {}
+                true => entry.accept(window, cx),
+                false => entry.refuse(reason.clone(), window, cx),
+            }
+        }
         is_written
     }
 
@@ -412,7 +468,7 @@ impl Settings {
         }
     }
 
-    /// 選んだアプリかファイルを、開くものにする。引数は消す。
+    /// 選んだアプリ、ファイル、フォルダーを、開くものにする。引数は消す。
     pub fn set_target(
         &mut self,
         path: String,
@@ -423,21 +479,29 @@ impl Settings {
         let Some(shown) = self.shown() else { return };
         let Some(button) = shown.button() else { return };
         let mut fields = self.boards.button.dress(button, name, &Icon::Target);
+        let has_args =
+            matches!(&button.action, Some(Action::Launch { args, .. }) if !args.is_empty());
         let action = Action::Launch {
             path,
             args: Vec::new(),
         };
+        let dropped = has_args.then(|| (shown.owner(), action.clone()));
         fields.push(("action", Some(action.setting(&shown.pages))));
         if self.edit_button(Field::Target, fields, window, cx) {
             let ButtonPanel { target, args, .. } = &mut self.boards.button;
-            target.settle(true, window, cx);
-            args.settle(true, window, cx);
+            target.accept(window, cx);
+            args.accept(window, cx);
+            self.boards.button.dropped_args = dropped;
         }
     }
 
     fn set_target_file(&mut self, path: String, window: &mut Window, cx: &mut Context<Self>) {
-        let name = Path::new(&path).file_stem().and_then(|name| name.to_str());
-        let name = name.unwrap_or(&path).to_owned();
+        let name = target_name(&path).unwrap_or_else(|| path.clone());
+        self.set_target(path, &name, window, cx);
+    }
+
+    fn set_target_folder(&mut self, path: String, window: &mut Window, cx: &mut Context<Self>) {
+        let name = folder_name(&path);
         self.set_target(path, &name, window, cx);
     }
 
@@ -482,12 +546,23 @@ impl Settings {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.ask_place(field, false, set, window, cx);
+    }
+
+    fn ask_place(
+        &mut self,
+        field: Field,
+        is_folder: bool,
+        set: fn(&mut Self, String, &mut Window, &mut Context<Self>),
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if !self.commit(window, cx) {
             return;
         }
         let asked = cx.prompt_for_paths(PathPromptOptions {
-            files: true,
-            directories: false,
+            files: !is_folder,
+            directories: is_folder,
             multiple: false,
             prompt: None,
         });
@@ -497,14 +572,14 @@ impl Settings {
                 // 選ばずに閉じた。
                 Ok(Ok(None)) | Err(_) => None,
                 Ok(Err(error)) => {
-                    let problem = format!("ファイルを選ぶ画面を出せません: {error:#}");
+                    let problem = format!("選ぶ画面を出せません: {error:#}");
                     return settings.report(field, problem, cx);
                 }
             };
             let Some(path) = path else { return };
             match path.into_os_string().into_string() {
                 Ok(path) => set(settings, path, window, cx),
-                Err(_) => settings.report(field, "この名前のファイルは、設定に書けません", cx),
+                Err(_) => settings.report(field, UNWRITABLE, cx),
             }
         });
     }
@@ -542,6 +617,7 @@ impl Settings {
         let Some((shown, button)) = selected else {
             state.draft = None;
             state.choosing_icon = None;
+            state.dropped_args = None;
             for entry in [&mut state.label, &mut state.target, &mut state.args] {
                 entry.follow(None, window, cx);
             }
@@ -552,6 +628,9 @@ impl Settings {
             .draft
             .take_if(|draft| draft.owner != owner || draft.action != button.action);
         state.choosing_icon.take_if(|choosing| *choosing != owner);
+        state.dropped_args.take_if(|(dropped, action)| {
+            *dropped != owner || button.action.as_ref() != Some(action)
+        });
         let (path, args) = match &button.action {
             Some(Action::Launch { path, args }) => (path.clone(), launch::command_line(args)),
             _ => Default::default(),
@@ -631,29 +710,37 @@ impl Settings {
     ) -> Div {
         let does = self.boards.button.shown_does(button);
         let label = self.boards.button.label.draw("ボタンの名前", window, cx);
-        let mut rows = vec![
-            row("名前", None, self.problem(Field::Label), label.w(FIELD)),
-            self.icon_row(button, window, cx),
-        ];
-        if self.boards.button.choosing_icon.is_some() {
-            rows.push(self.icon_choices(button, does, window, cx));
-        }
+        let mut rows = vec![row(
+            "名前",
+            None,
+            self.boards.button.label.refusal(cx),
+            label.w(FIELD),
+        )];
+        let icon = self.icon_row(button, window, cx);
+        rows.push(match self.boards.button.choosing_icon {
+            Some(_) => opened(inner(icon), [self.icon_choices(button, does, window, cx)]),
+            None => icon,
+        });
         let select = parts::select(&self.boards.button.does, "押したとき", window, cx);
-        rows.push(row(
+        let action = row(
             "押したとき",
             None,
             self.problem(Field::Action),
             select.w(FIELD),
-        ));
-        match does {
-            Does::Nothing | Does::NextPage | Does::Dashboard | Does::Settings => {}
-            Does::Launch => rows.extend(self.launch_rows(button, window, cx)),
-            Does::Keys => rows.extend(self.key_rows(button, window, cx)),
+        );
+        let rest = match does {
+            Does::Nothing | Does::NextPage | Does::Dashboard | Does::Settings => Vec::new(),
+            Does::Launch => self.launch_rows(button, window, cx),
+            Does::Keys => self.key_rows(button, window, cx),
             Does::Page => {
                 let select = parts::select(&self.boards.button.page, "開くページ", window, cx);
-                rows.push(row("開くページ", None, None, select.w(FIELD)));
+                vec![row("開くページ", None, None, select.w(FIELD))]
             }
-        }
+        };
+        rows.push(match rest.is_empty() {
+            true => action,
+            false => opened(inner(action), rest),
+        });
         panel(about(Kind::Button).name, rows)
     }
 
@@ -662,14 +749,25 @@ impl Settings {
         let scale = window.scale_factor();
         let picture = self.icons().picture(button, PICTURE, scale, cx);
         let is_open = self.boards.button.choosing_icon.is_some();
-        let choose = pressable("icon", parts::face("icon", "選ぶ"), window, cx)
-            .selected(is_open)
-            .on_click(cx.listener(|settings, _, _, cx| {
+
+        let button = pressable(
+            "icon",
+            "アイコンを選ぶ",
+            parts::face("icon", "選ぶ"),
+            window,
+            cx,
+        );
+        let choose = parts::unfold(
+            button,
+            is_open,
+            |settings, _, cx| {
                 let owner = settings.shown().map(|shown| shown.owner());
                 let choosing = &mut settings.boards.button.choosing_icon;
                 *choosing = owner.filter(|_| choosing.is_none());
                 cx.notify();
-            }));
+            },
+            cx,
+        );
         let control = div()
             .flex()
             .flex_none()
@@ -689,7 +787,8 @@ impl Settings {
     ) -> Div {
         let mut choice = |id: &'static str, label: &'static str, is_chosen| {
             let face = parts::face(id, label).when(is_chosen, |face| parts::chosen(id, face));
-            pressable(id, face, window, cx).selected(is_chosen)
+            let button = pressable(id, format!("アイコン {label}"), face, window, cx);
+            parts::option(button, is_chosen)
         };
         let none = match does {
             Does::Launch => "アプリの絵",
@@ -721,18 +820,29 @@ impl Settings {
             target,
             args,
             named,
+            dropped_args,
             ..
         } = &self.boards.button;
         let name = match &button.action {
             Some(Action::Launch { path, .. }) => {
                 let named = named.as_ref().filter(|named| named.path == *path);
                 let name = named.and_then(|named| named.name.clone());
-                name.unwrap_or_else(|| path.clone())
+                Some(name.unwrap_or_else(|| path.clone()))
             }
-            _ => NOT_CHOSEN.to_owned(),
+            _ => None,
         };
-        let mut pick = |id: &'static str, label| pressable(id, parts::face(id, label), window, cx);
-        let (app, file) = (pick("pick-app", "アプリ"), pick("pick-file", "ファイル"));
+        let unsaved = name.is_none().then(|| UNSAVED.into());
+        let args_note = match dropped_args {
+            Some(_) => "開くものを選び直したので、前の引数は消しました",
+            None => "ふつうは空",
+        };
+        let mut pick = |id: &'static str, label: &'static str| {
+            let name = format!("開くもの {label}");
+            pressable(id, name, parts::face(id, label), window, cx)
+        };
+        let app = pick("pick-app", "アプリ");
+        let file = pick("pick-file", "ファイル");
+        let folder = pick("pick-folder", "フォルダー");
         let picks = div()
             .flex()
             .flex_none()
@@ -742,18 +852,26 @@ impl Settings {
             })))
             .child(file.on_click(cx.listener(|settings, _, window, cx| {
                 settings.ask_file(Field::Target, Self::set_target_file, window, cx);
+            })))
+            .child(folder.on_click(cx.listener(|settings, _, window, cx| {
+                settings.ask_place(Field::Target, true, Self::set_target_folder, window, cx);
             })));
+        let target_refusal = target.refusal(cx);
+        // 一緒に書いて断られたときは、同じ理由を2つ出さない。
+        let args_refusal = args.refusal(cx).filter(|_| target_refusal.is_none());
         let target = target.draw("開くものの場所", window, cx).w_full();
         let args = args.draw("引数", window, cx).w(FIELD);
         vec![
             row(
                 "開くもの",
-                Some(name.into()),
-                self.problem(Field::Target),
+                name.map(Into::into),
+                target_refusal
+                    .or_else(|| self.problem(Field::Target))
+                    .or(unsaved),
                 picks,
             ),
             div().px(style::INSET).child(target),
-            row("引数", Some("ふつうは空".into()), None, args),
+            row("引数", Some(args_note.into()), args_refusal, args),
         ]
     }
 
@@ -765,16 +883,17 @@ impl Settings {
             _ => &[],
         });
         let note = match chords {
-            _ if is_recording => "押した順に入ります。最後に「終わる」を押します".to_owned(),
-            [] => NOT_CHOSEN.to_owned(),
-            [chord] => chord_text(*chord),
-            chords => format!("{} 個を順に押します", chords.len()),
+            _ if is_recording => Some("押した順に入ります。最後に「終わる」を押します".to_owned()),
+            [] => None,
+            [chord] => Some(chord_text(*chord)),
+            chords => Some(format!("{} 個を順に押します", chords.len())),
         };
+        let unsaved = note.is_none().then(|| UNSAVED.into());
         // 押し始めたのと同じ部品でないと、押したことにならない。ID を変えて、終えたあとに始め直すのを防ぐ。
         let record = match is_recording {
             true => {
                 let face = parts::chosen("finish", parts::face("finish", "終わる"));
-                pressable("finish", face, window, cx).on_click(cx.listener(
+                pressable("finish", "キーの記録を終わる", face, window, cx).on_click(cx.listener(
                     |settings, _, window, cx| {
                         settings.finish_recording(window, cx);
                     },
@@ -812,8 +931,8 @@ impl Settings {
                     let held = held(last);
                     *held = !*held;
                 }
-                pressable(name, face, window, cx)
-                    .selected(is_held)
+                pressable(name, format!("一緒に押す {name}"), face, window, cx)
+                    .aria_toggled(is_held.into())
                     .disabled(last.is_none())
                     .on_click(cx.listener(move |settings, _, window, cx| {
                         settings.set_keys(chords.clone(), window, cx);
@@ -827,8 +946,8 @@ impl Settings {
                 let face = parts::face(label, label)
                     .when(is_chosen, |face| parts::chosen(label, face))
                     .when(is_recording, |face| face.opacity(style::DISABLED));
-                pressable(label, face, window, cx)
-                    .selected(is_chosen)
+                let button = pressable(label, format!("送るキー {label}"), face, window, cx);
+                parts::option(button, is_chosen)
                     .disabled(is_recording)
                     .on_click(cx.listener(move |settings, _, window, cx| {
                         settings.set_keys(vec![plain(key)], window, cx);
@@ -837,8 +956,8 @@ impl Settings {
             .collect();
         let mut rows = vec![row(
             "送るキー",
-            Some(note.into()),
-            self.problem(Field::Keys),
+            note.map(Into::into),
+            self.problem(Field::Keys).or(unsaved),
             record,
         )];
         if is_recording || chords.len() > 1 {
@@ -861,7 +980,7 @@ impl Settings {
 const NO_OTHER_PAGE: &str = "ほかのページがありません。先に、「＋ ページ」で足してください";
 
 /// 種類だけを選んで、中身がまだないとき。
-const NOT_CHOSEN: &str = "まだ選ばれていません";
+const UNSAVED: &str = "選ぶまで保存されません";
 
 /// 折り返して並べる、押して選ぶもの。
 fn chips() -> Div {
@@ -931,6 +1050,29 @@ mod tests {
         let (name, icon) = dress_of(Some(&Action::Dashboard)).unwrap();
         let dashboard = dressed(name, icon, Some(Action::Dashboard));
         assert_eq!(dashboard, ["label", "icon"], "前の動作で付いたもの");
+    }
+
+    #[test]
+    fn target_gives_its_last_name_or_its_site() {
+        for (path, name) in [
+            (r"C:\Apps\メモ.exe", Some("メモ")),
+            (r"C:\仕事", Some("仕事")),
+            (r"C:\仕事\v1.2\", Some("v1.2")),
+            (r"\\server\share\資料", Some("資料")),
+            (r"C:\", Some(r"C:\")),
+            ("https://www.youtube.com/watch?v=1", Some("youtube.com")),
+            ("https://example.com", Some("example.com")),
+            ("http://a:b@localhost:8080?x=1", Some("localhost")),
+            ("https://", None),
+            ("file:///C:/a.txt", None),
+            ("ms-settings:sound", None),
+            (r"shell:AppsFolder\Example!App", None),
+            ("メモ.exe", None),
+        ] {
+            assert_eq!(target_name(path).as_deref(), name, "{path}");
+        }
+        assert_eq!(folder_name(r"C:\仕事\v1.2"), "v1.2");
+        assert_eq!(folder_name(r"D:\"), r"D:\");
     }
 
     #[test]

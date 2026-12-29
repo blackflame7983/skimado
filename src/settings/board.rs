@@ -3,10 +3,11 @@
 use std::{cell::Cell, rc::Rc, sync::Arc};
 
 use gpui::{
-    Anchor, Bounds, Context, Div, FocusHandle, FontWeight, InteractiveElement as _,
-    IntoElement as _, Keystroke, MouseButton, ParentElement as _, Pixels, Point, ScrollHandle,
-    SharedString, Stateful, StatefulInteractiveElement as _, Styled as _, Window, canvas, deferred,
-    div, prelude::FluentBuilder as _, px, size,
+    Anchor, App, Bounds, Context, Div, DragMoveEvent, ExternalPaths, FocusHandle, FontWeight,
+    InteractiveElement as _, IntoElement as _, KeyDownEvent, Keystroke, MouseButton,
+    ParentElement as _, Pixels, Point, Role, ScrollHandle, SharedString, Stateful,
+    StatefulInteractiveElement as _, Styled as _, Window, canvas, deferred, div,
+    prelude::FluentBuilder as _, px, size,
 };
 use gpui_kit::{
     base::{InteractiveElementExt as _, Popover},
@@ -17,18 +18,19 @@ use super::{
     button::ButtonPanel,
     chooser::{Opened, Purpose},
     drag::{self, Drag, Held},
+    dropped::{Aim, Over},
     entry::Entry,
     mini::{Face, Mini},
     parts::{self, pressable, title},
     style,
     tile::Tints,
-    view::{Field, Settings},
+    view::{Field, Page as Screen, Settings},
 };
 use crate::{
     advice,
     config::{
-        Action, Board, Change, Config, Grid, Kind, Landing, Page, PageChange, PageEdit, Pages,
-        Place, Setting, TileEdit, Widget,
+        Action, Board, Change, Config, Fields, Grid, Kind, Landing, Page, PageChange, PageEdit,
+        Pages, Place, Setting, Tile, TileEdit, Widget,
     },
     platform::system,
     theme::Theme,
@@ -88,8 +90,12 @@ pub struct Boards {
     dock: Chosen,
     dashboard: Chosen,
     pub drag: Option<Drag>,
+    /// 見本の上に引いてきた、ほかのアプリのファイル。
+    pub over: Option<Over>,
     /// 「＋ タイル」の一覧を出しているか。
     is_adding: bool,
+    /// 「移す」の行き先を出しているか。
+    is_sending: bool,
     pub chooser: Option<Opened>,
     /// 並べ直した結果を伝える文。ほかのことをすると、消える。
     pub advice: Option<SharedString>,
@@ -104,7 +110,7 @@ pub struct Boards {
     trash: Rc<Cell<Bounds<Pixels>>>,
     pub tabs: ScrollHandle,
     /// 見本。タイルを引いたり、足したり、消したりしたあとに、キーを受け取る。
-    focus: FocusHandle,
+    pub focus: FocusHandle,
 }
 
 impl Boards {
@@ -113,7 +119,9 @@ impl Boards {
             dock: Chosen::default(),
             dashboard: Chosen::default(),
             drag: None,
+            over: None,
             is_adding: false,
+            is_sending: false,
             chooser: None,
             advice: None,
             name: Entry::new("", window, cx),
@@ -219,6 +227,74 @@ fn new_name(pages: Option<&Pages>) -> String {
     advice::new_names(used.map(|page| &*page.id), 1).remove(0)
 }
 
+/// `board` のタイル `tile` を、`to` のページの空いている所へ移したときの場所。移せなければ、その理由。
+///
+/// `pages` と `others` は、今のページの並びと、行き先のページの並び。
+fn landing_on(
+    (board, pages): (Board, &Pages),
+    tile: &Tile,
+    (to, others): (Board, &Pages),
+    index: usize,
+) -> Result<Place, String> {
+    if let Widget::Button(button) = &tile.widget
+        && let Some(Action::Page(page)) = button.action
+        && board != to
+    {
+        let name = &pages.get(page).id;
+        // 同じ名前のページがあっても、別のページ。
+        return Err(format!(
+            "「{name}」のページを開くボタンは、「{}」へは移せません。先に「押したとき」を変えてください",
+            to_name(to)
+        ));
+    }
+    let page = others.get(others.id(index));
+    let Place { width, height, .. } = tile.place;
+    let place = page.vacancy(width, height);
+    // 縮めて置くと、見た目が変わる。
+    place
+        .filter(|place| (place.width, place.height) == (width, height))
+        .ok_or_else(|| {
+            format!(
+                "「{}」に、幅 {width}、高さ {height} の空きがありません。小さくするか、空けてください",
+                page.id
+            )
+        })
+}
+
+/// 足すボタンに書く項目。
+pub fn button_fields(label: &str, action: Option<&Action>, pages: &Pages) -> Fields {
+    vec![
+        ("label", Some(Setting::text(label))),
+        ("action", action.map(|action| action.setting(pages))),
+    ]
+}
+
+fn to_name(board: Board) -> &'static str {
+    Screen::Board(board).label()
+}
+
+/// 押すと開く一覧の板。
+fn menu(cx: &App) -> Div {
+    div()
+        .w(px(190.))
+        .p(px(4.))
+        .font_family(style::FONT)
+        .text_size(style::TEXT_SIZE)
+        .popover_style(cx)
+}
+
+/// `menu` の1行。
+fn menu_row(id: &str) -> Div {
+    div()
+        .size_full()
+        .px(px(12.))
+        .flex()
+        .items_center()
+        .gap(px(8.))
+        .rounded(style::RADIUS)
+        .group_hover(id.to_owned(), |row| row.bg(style::FAINT))
+}
+
 /// 選んだものの書き換え。
 impl Settings {
     /// 記録しているキーと、欄に書いた文字を、設定に書く。書けなければ、理由を出して `false`。
@@ -229,6 +305,7 @@ impl Settings {
             && self.commit_target(window, cx)
             && self.commit_calendar_names(window, cx)
             && self.commit_theme_name(window, cx)
+            && self.commit_colors(window, cx)
     }
 
     /// 見ているページ。ダッシュボードにページがなければ `None`。
@@ -271,8 +348,25 @@ impl Settings {
         }
     }
 
+    /// 選んだタイルを、欄に書いた文字には触れずに書き換える。
+    pub fn write_tile(&mut self, edit: TileEdit, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(shown) = self.shown() else { return };
+        let Some(tile) = shown.tile else { return };
+        let change = Change::Page(PageChange {
+            board: shown.board,
+            page: shown.index,
+            edit: PageEdit::Tile(tile, edit),
+        });
+        self.change(Field::Board, change, window, cx);
+    }
+
     /// 見ているページのタイルを選ぶ。`None` なら、ページを選ぶ。
-    fn choose(&mut self, tile: Option<usize>, window: &mut Window, cx: &mut Context<Self>) -> bool {
+    pub fn choose(
+        &mut self,
+        tile: Option<usize>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
         let Some(board) = self.board().filter(|_| self.commit(window, cx)) else {
             return false;
         };
@@ -291,6 +385,13 @@ impl Settings {
             self.boards.advice = None;
             self.boards.tabs.scroll_to_item(index);
             self.follow_choice(window, cx);
+        }
+    }
+
+    /// 見ているのが `index` 番目のページでなければ、それに移る。選んだタイルは、同じページなら変えない。
+    pub fn look_at(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+        if self.shown().is_some_and(|shown| shown.index != index) {
+            self.turn_to(index, window, cx);
         }
     }
 
@@ -341,16 +442,13 @@ impl Settings {
         self.boards.is_adding = false;
         cx.notify();
         let Some(shown) = self.shown() else { return };
-        let (mut width, mut height) = about(kind).size;
-        let mut fields = Vec::new();
-        if kind == Kind::Button {
-            fields.push(("label", Some(Setting::text(label))));
-            fields.push(("action", action.map(|action| action.setting(&shown.pages))));
-            // 左右の辺のドックでは、厚さの方向が横になる。
-            if shown.board == Board::Dock && self.config.dock.edge.is_vertical() {
-                (width, height) = (height, width);
-            }
-        }
+        let ((width, height), fields) = match kind {
+            Kind::Button => (
+                self.button_size(shown.board),
+                button_fields(label, action, &shown.pages),
+            ),
+            _ => (about(kind).size, Vec::new()),
+        };
         let Some(place) = shown.page().vacancy(width, height) else {
             return self.report_full(cx);
         };
@@ -358,6 +456,16 @@ impl Settings {
         if self.edit(Field::Board, edit, window, cx) {
             self.choose(Some(shown.page().tiles.len()), window, cx);
             self.boards.focus.focus(window, cx);
+        }
+    }
+
+    /// `board` に足すボタンの、幅と高さ。
+    pub fn button_size(&self, board: Board) -> (u8, u8) {
+        let (width, height) = about(Kind::Button).size;
+        // 左右の辺のドックでは、厚さの方向が横になる。
+        match board == Board::Dock && self.config.dock.edge.is_vertical() {
+            true => (height, width),
+            false => (width, height),
         }
     }
 
@@ -376,6 +484,50 @@ impl Settings {
         let edit = PageEdit::Tile(tile, TileEdit::Copy(place));
         if self.edit(Field::Board, edit, window, cx) {
             self.choose(Some(tile + 1), window, cx);
+            // 続けて、矢印で動かせるようにする。
+            self.boards.focus.focus(window, cx);
+        }
+    }
+
+    /// 選んだタイルを移せる、ほかのページ。
+    fn destinations(&self, shown: &Shown) -> Vec<(Board, usize, String)> {
+        let boards = [Board::Dock, Board::Dashboard].into_iter();
+        let pages = boards.filter_map(|board| Some((board, self.config.pages_of(board)?)));
+        pages
+            .flat_map(|(board, pages)| {
+                let pages = pages.iter().enumerate();
+                pages.map(move |(index, page)| (board, index, page.id.clone()))
+            })
+            .filter(|&(board, index, _)| (board, index) != (shown.board, shown.index))
+            .collect()
+    }
+
+    /// 選んだタイルを、`to` の `index` 番目のページへ移して、そこで選ぶ。
+    fn send(&mut self, to: Board, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+        self.boards.is_sending = false;
+        cx.notify();
+        // 書きかけの文字も、一緒に移す。
+        if !self.commit(window, cx) {
+            return;
+        }
+        let (Some(shown), Some(others)) = (self.shown(), self.config.pages_of(to).cloned()) else {
+            return;
+        };
+        let Some(tile) = shown.tile else { return };
+        let moved = &shown.page().tiles[tile];
+        let place = match landing_on((shown.board, &shown.pages), moved, (to, &others), index) {
+            Ok(place) => place,
+            Err(reason) => return self.report(Field::Board, reason, cx),
+        };
+        let edit = PageEdit::Tile(tile, TileEdit::MoveTo(to, index, Some(place)));
+        if self.edit(Field::Board, edit, window, cx) {
+            *self.boards.chosen(to) = Chosen {
+                page: index,
+                tile: Some(others.get(others.id(index)).tiles.len()),
+            };
+            self.boards.tabs.scroll_to_item(index);
+            self.open_page(Screen::Board(to), window, cx);
+            self.boards.focus.focus(window, cx);
         }
     }
 
@@ -394,10 +546,25 @@ impl Settings {
         );
     }
 
-    fn press_key(&mut self, key: &Keystroke, window: &mut Window, cx: &mut Context<Self>) {
-        // 文字を直したり、選択肢を選んだりするキー。
-        if self.boards.button.is_focused(window, cx) {
+    /// 見本の中で押したキー。`focused` は、枠のあるタイル。なければ、選んだタイルを動かすか消す。
+    fn press_key(
+        &mut self,
+        key: &Keystroke,
+        focused: Option<usize>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let step = Step::from_key(key);
+        let is_delete = key.key == "delete" && !key.modifiers.modified();
+        if step.is_none() && !is_delete {
             return;
+        }
+        // 別のタイルを選んでいても、変えるのは枠のあるタイル。
+        if focused.is_some()
+            && self.shown().is_some_and(|shown| shown.tile != focused)
+            && !self.choose(focused, window, cx)
+        {
+            return cx.stop_propagation();
         }
         let Some((shown, tile)) = self
             .shown()
@@ -405,14 +572,13 @@ impl Settings {
         else {
             return;
         };
-        if let Some(step) = Step::from_key(key) {
-            // 動かせないときも、ページをスクロールさせない。
-            cx.stop_propagation();
+        // 動かせないときも、ページをスクロールさせない。
+        cx.stop_propagation();
+        if let Some(step) = step {
             if let Some(edit) = step.edit(shown.page(), tile) {
                 self.edit_tile(edit, window, cx);
             }
-        } else if key.key == "delete" && !key.modifiers.modified() {
-            cx.stop_propagation();
+        } else {
             self.remove(window, cx);
         }
     }
@@ -421,12 +587,15 @@ impl Settings {
 /// 引く操作。
 impl Settings {
     pub fn hold(&mut self, drag: Drag, window: &mut Window, cx: &mut Context<Self>) {
-        if let Held::Tile(tile) = drag.held
-            && !self.choose(Some(tile), window, cx)
-        {
+        let is_ready = match drag.held {
+            Held::Tile(tile) => self.choose(Some(tile), window, cx),
+            Held::Corner(_) | Held::Row { .. } => true,
+        };
+        // 欄の文字を書けずに断ったときも、欄を離れる。もう一度押せば、選べる。
+        self.boards.focus.focus(window, cx);
+        if !is_ready {
             return;
         }
-        self.boards.focus.focus(window, cx);
         self.boards.drag = Some(drag);
         cx.notify();
     }
@@ -489,19 +658,14 @@ impl Settings {
 
 /// 描画。
 impl Settings {
-    /// ページの左右の余白を除いた幅。
-    fn width(window: &Window) -> Pixels {
-        window.viewport_size().width - style::SIDE_WIDTH - style::MARGIN * 2.
-    }
-
-    fn mini<'a>(&self, shown: &'a Shown, window: &Window) -> Mini<'a> {
+    pub fn mini<'a>(&self, shown: &'a Shown, window: &Window) -> Mini<'a> {
         let actual = advice::actual(&self.config, self.topology(), shown.board);
         let height = window.viewport_size().height;
         let height = match actual.height > actual.width {
             true => height - AROUND,
             false => height * SHARE,
         };
-        let space = size(Self::width(window), height).map(|side| side - BORDER * 2.);
+        let space = size(style::page_width(window), height).map(|side| side - BORDER * 2.);
         let gap = px(self.config.look.gap as f32);
         Mini::fit(shown.page(), actual, gap, space)
     }
@@ -524,21 +688,17 @@ impl Settings {
         let tabs = self.tabs(&shown, window, cx);
         let preview = self.preview(&shown, &mini, window, cx);
         let toolbar = self.toolbar(&shown, is_tall, window, cx);
-        let mut width = Self::width(window);
+        let mut width = style::page_width(window);
         if is_tall {
             width -= mini.size().width + BORDER * 2. + ASIDE;
         }
+        // 見本は、広いほうが触りやすいので、上限を付けない。
+        let width = width.min(style::COLUMN);
         let panels = match shown.tile {
             Some(tile) => self.tile_panels(&shown, tile, width, window, cx),
             None => self.page_panel(&shown, window, cx),
         };
-        let page = page
-            .on_key_down(
-                cx.listener(|settings, event: &gpui::KeyDownEvent, window, cx| {
-                    settings.press_key(&event.keystroke, window, cx);
-                }),
-            )
-            .child(tabs);
+        let page = page.child(tabs);
         match is_tall {
             // 下に置くと、見本と設定を一度に見られない。
             true => page.child(
@@ -547,12 +707,21 @@ impl Settings {
                     .items_start()
                     .gap(ASIDE)
                     .child(preview.flex_none())
-                    .child(div().flex_1().min_w_0().child(toolbar).child(panels)),
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .max_w(style::COLUMN)
+                            .child(toolbar)
+                            .child(panels),
+                    ),
             ),
-            false => page
-                .child(preview.mx_auto())
-                .child(toolbar.mt(px(4.)))
-                .child(panels),
+            false => page.child(preview.mx_auto()).child(
+                div()
+                    .max_w(style::COLUMN)
+                    .child(toolbar.mt(px(4.)))
+                    .child(panels),
+            ),
         }
     }
 
@@ -571,10 +740,10 @@ impl Settings {
             None => parts::small(match (shown.tile, is_tall) {
                 (Some(_), _) => "引っぱると動き、右下の角で大きさが変わります。",
                 (None, true) => {
-                    "タイルを選ぶと、ここに設定が出ます。引っぱると動き、右下の角で大きさが変わります。"
+                    "タイルを選ぶと、ここに設定が出ます。ファイルやフォルダーを見本に落とすと、ボタンになります。"
                 }
                 (None, false) => {
-                    "タイルを選ぶと、下に設定が出ます。引っぱると動き、右下の角で大きさが変わります。"
+                    "タイルを選ぶと、下に設定が出ます。ファイルやフォルダーを見本に落とすと、ボタンになります。"
                 }
             }),
         };
@@ -593,18 +762,74 @@ impl Settings {
         if shown.tile.is_none() {
             return bar;
         }
-        let copy = pressable("複製", parts::face("複製", "複製"), window, cx);
-        let remove = pressable("削除", parts::danger("削除", "削除"), window, cx);
+        let copy = pressable(
+            "複製",
+            "タイルを複製",
+            parts::face("複製", "複製"),
+            window,
+            cx,
+        );
+        let remove = pressable(
+            "削除",
+            "タイルを削除",
+            parts::danger("削除", "削除"),
+            window,
+            cx,
+        );
         let index = shown.index;
         let face = parts::face("page-settings", "ページの設定へ");
-        let back = pressable("page-settings", face, window, cx).on_click(
+        let back = pressable("page-settings", "ページの設定へ", face, window, cx).on_click(
             cx.listener(move |settings, _, window, cx| settings.turn_to(index, window, cx)),
         );
+        let send = self.send_menu(shown, window, cx);
         bar.child(back)
+            .child(send)
             .child(copy.on_click(cx.listener(|settings, _, window, cx| settings.copy(window, cx))))
             .child(
                 remove.on_click(cx.listener(|settings, _, window, cx| settings.remove(window, cx))),
             )
+    }
+
+    /// 「移す」と、行き先のページの一覧。
+    fn send_menu(&self, shown: &Shown, window: &mut Window, cx: &mut Context<Self>) -> Popover {
+        let destinations = self.destinations(shown);
+        let has_none = destinations.is_empty();
+        let mut heading = None;
+        let mut rows = Vec::new();
+        for (board, index, name) in destinations {
+            if heading.replace(board) != Some(board) {
+                let text = parts::small(to_name(board)).px(px(12.)).py(px(4.));
+                rows.push(text.into_any_element());
+            }
+            let id = format!("send-{board:?}-{index}");
+            let label = format!("{}の「{name}」へ移す", to_name(board));
+            let row = pressable(id.clone(), label, menu_row(&id).child(name), window, cx);
+            let row = row
+                .w_full()
+                .on_click(cx.listener(move |settings, _, window, cx| {
+                    settings.send(board, index, window, cx);
+                }));
+            rows.push(row.into_any_element());
+        }
+        let menu = menu(cx)
+            .id("destinations")
+            .max_h(px(320.))
+            .overflow_y_scroll()
+            .children(rows);
+        let send = parts::face("send", "移す");
+        Popover::new("send-menu")
+            .anchor(Anchor::TopRight)
+            .open(self.boards.is_sending)
+            .on_open_change(cx.listener(move |settings, &is_open, _, cx| {
+                settings.boards.is_sending = is_open && !has_none;
+                if is_open && has_none {
+                    let reason = "ほかのページがありません。先に、「＋ ページ」で足してください";
+                    settings.report(Field::Board, reason, cx);
+                }
+                cx.notify();
+            }))
+            .trigger(pressable("send", "タイルを移す", send, window, cx))
+            .content(|_, _, _| menu)
     }
 
     /// 引いているタイルを離すと消える所。
@@ -654,7 +879,7 @@ impl Settings {
                 "ダッシュボードは、ドックを残したまま、モニターの残り全部に出る画面です。まだページがありません。",
             ))
             .child(
-                pressable("add-page", add, window, cx)
+                pressable("add-page", "ページを足す", add, window, cx)
                     .on_click(cx.listener(|settings, _, window, cx| settings.add_page(window, cx))),
             )
             .children(self.problem(Field::Board).map(parts::problem))
@@ -685,9 +910,12 @@ impl Settings {
                             .group_hover(id.clone(), |face| face.bg(style::CARD))
                     })
                     .child(page.id.clone());
-                pressable(id, face, window, cx).selected(is_shown).on_click(
-                    cx.listener(move |settings, _, window, cx| settings.turn_to(index, window, cx)),
-                )
+                pressable(id, page.id.clone(), face, window, cx)
+                    .role(Role::Tab)
+                    .aria_selected(is_shown)
+                    .on_click(cx.listener(move |settings, _, window, cx| {
+                        settings.turn_to(index, window, cx)
+                    }))
             })
             .collect();
         let tabs = div()
@@ -705,7 +933,7 @@ impl Settings {
             )
             .child(ScrollableMask::vertical_wheel(&self.boards.tabs));
         let add_page = parts::face("add-page", "＋ ページ");
-        let add_page = pressable("add-page", add_page, window, cx)
+        let add_page = pressable("add-page", "ページを足す", add_page, window, cx)
             .on_click(cx.listener(|settings, _, window, cx| settings.add_page(window, cx)));
         div()
             .flex()
@@ -721,17 +949,8 @@ impl Settings {
     /// 「＋ タイル」と、足せる種類の一覧。
     fn add_menu(&self, window: &mut Window, cx: &mut Context<Self>) -> Popover {
         let mut row = |id: &'static str, symbol, name: &'static str| {
-            let row = div()
-                .size_full()
-                .px(px(12.))
-                .flex()
-                .items_center()
-                .gap(px(8.))
-                .rounded(style::RADIUS)
-                .group_hover(id, |row| row.bg(style::FAINT))
-                .child(glyph(symbol, px(16.)))
-                .child(name);
-            pressable(id, row, window, cx).w_full()
+            let row = menu_row(id).child(glyph(symbol, px(16.))).child(name);
+            pressable(id, name, row, window, cx).w_full()
         };
         // 一番よく足すものを、一番上に置く。
         let app = row("add-app", '\u{E71D}', "アプリを開く");
@@ -749,14 +968,7 @@ impl Settings {
                 settings.add(kind, name, None, window, cx);
             }))
         });
-        let menu = div()
-            .w(px(190.))
-            .p(px(4.))
-            .font_family(style::FONT)
-            .text_size(style::TEXT_SIZE)
-            .popover_style(cx)
-            .child(app)
-            .children(kinds);
+        let menu = menu(cx).child(app).children(kinds);
         let add = parts::chosen("add", parts::face("add", "＋ タイル"));
         Popover::new("add-menu")
             .anchor(Anchor::TopRight)
@@ -765,7 +977,7 @@ impl Settings {
                 settings.boards.is_adding = is_open;
                 cx.notify();
             }))
-            .trigger(pressable("add", add, window, cx))
+            .trigger(pressable("add", "タイルを足す", add, window, cx))
             .content(|_, _, _| menu)
     }
 
@@ -817,8 +1029,35 @@ impl Settings {
                 .border_2()
                 .border_color(color)
         };
+        // ほかのアプリから引いてきたファイルを、離すと置く場所。
+        let aimed: Vec<_> = match self.aimed(shown, mini, cx) {
+            Some(Aim::Button(tile)) => vec![page.tiles[tile].place],
+            Some(Aim::Places(places)) => places,
+            None => Vec::new(),
+        };
+        let aimed = aimed
+            .into_iter()
+            .map(|place| outline(mini.bounds(place), style::ACCENT));
+        let aimed: Vec<_> = aimed.collect();
         let board = div()
             .track_focus(&self.boards.focus)
+            .on_drag_move(
+                cx.listener(|settings, event: &DragMoveEvent<ExternalPaths>, _, cx| {
+                    let count = event.drag(cx).paths().len();
+                    // `mini` の位置は、縁の内側から数える。
+                    let position = event.event.position - event.bounds.origin;
+                    let position = position.map(|side| side - BORDER);
+                    let is_over = event.bounds.contains(&event.event.position);
+                    settings.fly_over(is_over.then_some(Over { position, count }), cx);
+                }),
+            )
+            .on_drop(cx.listener(|settings, files: &ExternalPaths, window, cx| {
+                settings.drop_files(files.paths(), window, cx);
+            }))
+            // 下の設定にいるときのキーは、受け取らない。
+            .on_key_down(cx.listener(|settings, event: &KeyDownEvent, window, cx| {
+                settings.press_key(&event.keystroke, None, window, cx);
+            }))
             .relative()
             .w(mini.size().width + BORDER * 2.)
             .h(mini.size().height + BORDER * 2.)
@@ -886,6 +1125,7 @@ impl Settings {
             .children(frame)
             .children(mark)
             .children(lifted)
+            .children(aimed)
             .child(drag::layer(find, cx))
     }
 
@@ -926,6 +1166,12 @@ impl Settings {
         let (focus, is_marked) = parts::focus(("tile", index).into(), window, cx);
         material::raised(material::tile(placed(bounds), &theme), &theme)
             .id(("tile", index))
+            .role(Role::ListBoxOption)
+            .aria_label(match name.is_empty() {
+                true => about.name.into(),
+                false => name.clone(),
+            })
+            .aria_selected(shown.tile == Some(index))
             .track_focus(&focus.tab_stop(true))
             .flex_col()
             .gap(Face::GAP)
@@ -935,6 +1181,11 @@ impl Settings {
             .line_height(Face::LINE)
             .cursor_grab()
             .when(is_marked, |tile| tile.focus_ring_style(window, cx))
+            .on_key_down(
+                cx.listener(move |settings, event: &KeyDownEvent, window, cx| {
+                    settings.press_key(&event.keystroke, Some(index), window, cx);
+                }),
+            )
             // マウスと指は、上の層が受け取る。ここに届くのは、キーボードだけ。
             .on_click(cx.listener(move |settings, _, window, cx| {
                 settings.choose(Some(index), window, cx);
@@ -975,6 +1226,46 @@ mod tests {
             }
         }
         config::parse(&text, Path::new("")).unwrap().pages
+    }
+
+    #[test]
+    fn tile_is_sent_only_where_it_fits_as_it_is() {
+        let text = "version = 1
+[[pages]]
+id = \"a\"
+[[pages.tiles]]
+widget = \"clock\"
+pos = [1, 1]
+span = [2, 2]
+[[pages.tiles]]
+widget = \"button\"
+pos = [3, 1]
+label = \"\"
+action = { type = \"page\", to = \"b\" }
+[[pages]]
+id = \"b\"
+grid = { columns = 3, rows = 2 }
+[[pages.tiles]]
+widget = \"clock\"
+pos = [1, 1]
+[[dashboard.pages]]
+id = \"b\"
+grid = { columns = 1, rows = 6 }
+";
+        let config = config::parse(text, Path::new("")).unwrap();
+        let send = |tile: usize, to| {
+            let (dock, others) = (&config.pages, config.pages_of(to).unwrap());
+            let index = others.last();
+            let tile = &dock.get(dock.id(0)).tiles[tile];
+            landing_on((Board::Dock, dock), tile, (to, others), index)
+                .map(|place| [place.column, place.row, place.width, place.height])
+        };
+        assert_eq!(send(0, Board::Dock), Ok([2, 1, 2, 2]));
+        let narrow = send(0, Board::Dashboard).unwrap_err();
+        assert!(narrow.contains("幅 2、高さ 2 の空き"), "{narrow}");
+        assert_eq!(send(1, Board::Dock), Ok([2, 1, 1, 1]));
+        let other = send(1, Board::Dashboard).unwrap_err();
+        assert!(other.contains("「b」のページを開くボタン"), "{other}");
     }
 
     #[test]

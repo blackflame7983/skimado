@@ -54,7 +54,7 @@ fn command(client: Client, path: &Path) -> Option<String> {
 }
 
 impl Settings {
-    pub fn assistant_rows(&self, window: &mut Window, cx: &mut Context<Self>) -> Vec<Div> {
+    pub fn assistant_row(&self, window: &mut Window, cx: &mut Context<Self>) -> Div {
         const NAME: &str = "AI からの変更";
         let is_on = self.config.assistant;
         let toggle = switch(
@@ -103,8 +103,9 @@ impl Settings {
             more: clients
                 .map(|client| self.connect(client, window, cx))
                 .collect(),
+            guide: None,
         };
-        self.feature_rows(feature, window, cx)
+        self.feature_row(feature, window, cx)
     }
 
     /// `client` をつなぐコマンドを、写すボタンの行。
@@ -116,7 +117,9 @@ impl Settings {
         };
         let id = SharedString::from(format!("copy-{}", client.name()));
         let face = parts::face(id.clone(), label);
-        let copy = pressable(id, face.min_w(px(140.)).justify_center(), window, cx).on_click(
+        let title = format!("{} につなぐ", client.name());
+        let name = format!("{title} {label}");
+        let copy = pressable(id, name, face.min_w(px(140.)).justify_center(), window, cx).on_click(
             cx.listener(move |settings, _, _, cx| {
                 if let Some(command) = command(client, settings.path()) {
                     cx.write_to_clipboard(ClipboardItem::new_string(command));
@@ -125,7 +128,6 @@ impl Settings {
                 }
             }),
         );
-        let title = format!("{} につなぐ", client.name());
         parts::row(title, Some(note.into()), None, copy)
     }
 }

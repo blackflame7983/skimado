@@ -4,7 +4,7 @@ use std::mem;
 
 use toml_edit::{Document, DocumentMut, Item, TableLike, TomlError, Value};
 
-use super::ConfigError;
+use super::{ConfigError, explain::explain};
 
 /// 表をたどる1歩。`[[key]]` と、`key = [{ … }]` のどちらの書き方でもたどれる。
 #[derive(Debug, Clone, Copy)]
@@ -35,7 +35,7 @@ pub fn missing() -> ConfigError {
 }
 
 pub fn unreadable(error: TomlError) -> ConfigError {
-    ConfigError::new(error.message())
+    ConfigError::new(explain(error.message()))
 }
 
 /// `text` に `act` を当てる。触らなかった所は、そのまま残る。

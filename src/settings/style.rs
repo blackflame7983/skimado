@@ -1,6 +1,6 @@
 //! 設定画面の色と大きさ。ドックの `[look]` を変えても、変わらない。
 
-use gpui::{App, Pixels, Rgba, px};
+use gpui::{App, Pixels, Rgba, Window, px};
 use gpui_kit::component::{Theme, ThemeMode};
 
 pub const FONT: &str = "Yu Gothic UI";
@@ -14,8 +14,10 @@ pub const CARD: Rgba = color(0x26282c);
 /// ボタンと選択の地。
 pub const FIELD: Rgba = color(0x34373d);
 pub const FIELD_HOVER: Rgba = color(0x3f434a);
-/// オフのスイッチと、一覧で指しているもの。
+/// 一覧で指しているもの。
 pub const FAINT: Rgba = color(0x4b4f57);
+/// オフのスイッチ。板から見分けられて、上の丸も見える明るさ。
+pub const OFF: Rgba = color(0x747a83);
 /// つまみの棒の、まだ通っていない所。
 pub const BAR: Rgba = color(0x3b3b3b);
 pub const BAR_EDGE: Rgba = color(0x858585);
@@ -53,8 +55,20 @@ pub const TOUCHABLE: Pixels = px(40.);
 pub const SIDE_WIDTH: Pixels = px(164.);
 /// ページの左右の余白。
 pub const MARGIN: Pixels = px(20.);
+/// 行を並べる所の幅の上限。広げすぎると、行の名前と右端の操作が離れて、目で追えない。
+pub const COLUMN: Pixels = px(960.);
 /// 板の縁と、中の文字の間。
 pub const INSET: Pixels = px(16.);
+
+/// ページの左右の余白を除いた幅。
+pub fn page_width(window: &Window) -> Pixels {
+    window.viewport_size().width - SIDE_WIDTH - MARGIN * 2.
+}
+
+/// 行を並べる所の幅。
+pub fn column_width(window: &Window) -> Pixels {
+    page_width(window).min(COLUMN)
+}
 
 const fn color(hex: u32) -> Rgba {
     let [_, red, green, blue] = hex.to_be_bytes();
@@ -82,4 +96,23 @@ pub fn apply(cx: &mut App) {
         theme.accent = FAINT.into();
         theme.accent_foreground = TEXT.into();
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::theme::contrast;
+
+    #[test]
+    fn edges_and_switches_stand_out() {
+        for (name, color, ground) in [
+            ("オフのスイッチ", OFF, CARD),
+            ("オフの丸", OFF_THUMB, OFF),
+            ("色の丸の縁", BAR_EDGE, CARD),
+            ("選んだ色の輪", WHITE, CARD),
+        ] {
+            let found = contrast(color, ground);
+            assert!(found >= 3., "{name}: {found}");
+        }
+    }
 }

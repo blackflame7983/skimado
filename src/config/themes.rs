@@ -20,6 +20,10 @@ use super::{
 
 /// テーマのファイルの、大きさの上限。ほかのファイルを選んだときに、全部は読まない。
 const MOST: u64 = 64 * 1024;
+/// お気に入りの一覧。1行に1つ、`SavedTheme::key` か `Colors::key` を書く。
+///
+/// テーマのファイルには書かない。人に渡したときに、付いていってしまう。
+const FAVORITES: &str = "favorites.txt";
 /// 名前の長さの上限。
 const NAME: usize = 40;
 
@@ -90,8 +94,71 @@ impl ThemeFolder {
             .map_err(|error| failure(&path, "書けません", &error))?;
         if path != theme.path {
             theme.remove()?;
+            let (old, new) = (theme.key(), key(&path));
+            self.keep_favorites(|favorites| {
+                for favorite in favorites.iter_mut().filter(|favorite| **favorite == old) {
+                    favorite.clone_from(&new);
+                }
+            });
         }
         Ok(path)
+    }
+
+    /// `theme` を消す。お気に入りからも外す。
+    pub fn remove(&self, theme: &SavedTheme) -> Result<(), ConfigError> {
+        theme.remove()?;
+        let gone = theme.key();
+        self.keep_favorites(|favorites| favorites.retain(|favorite| *favorite != gone));
+        Ok(())
+    }
+
+    /// お気に入りにした順の、テーマの `key`。
+    pub fn favorites(&self) -> Result<Vec<String>, ConfigError> {
+        let path = self.0.join(FAVORITES);
+        match fs::read_to_string(&path) {
+            Ok(text) => Ok(text.lines().map(str::to_owned).collect()),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(Vec::new()),
+            Err(error) => Err(failure(&path, "読めません", &error)),
+        }
+    }
+
+    /// `key` のテーマを、お気に入りにするか、外す。新しいお気に入りを返す。
+    pub fn toggle_favorite(&self, key: &str) -> Result<Vec<String>, ConfigError> {
+        self.edit_favorites(|favorites| {
+            match favorites.iter().position(|favorite| favorite == key) {
+                Some(index) => drop(favorites.remove(index)),
+                None => favorites.push(key.to_owned()),
+            }
+        })
+    }
+
+    fn edit_favorites(
+        &self,
+        edit: impl FnOnce(&mut Vec<String>),
+    ) -> Result<Vec<String>, ConfigError> {
+        let old = self.favorites()?;
+        let mut favorites = old.clone();
+        edit(&mut favorites);
+        if favorites == old {
+            return Ok(old);
+        }
+        // ほかのアプリで消したファイルのもの。同じ名前で作り直したときに、勝手に付かないようにする。
+        favorites.retain(|key| {
+            Colors::ALL.iter().any(|colors| colors.key() == key) || self.0.join(key).exists()
+        });
+        let path = self.0.join(FAVORITES);
+        let text: String = favorites.iter().map(|key| format!("{key}\n")).collect();
+        fs::create_dir_all(&self.0)
+            .and_then(|()| replace(&path, &text))
+            .map_err(|error| failure(&path, "書けません", &error))?;
+        Ok(favorites)
+    }
+
+    /// テーマのファイルに合わせて、お気に入りを直す。テーマのほうはもう変えたので、失敗しても続ける。
+    fn keep_favorites(&self, edit: impl FnOnce(&mut Vec<String>)) {
+        if let Err(error) = self.edit_favorites(edit) {
+            log::warn!("テーマのお気に入りを直せません: {error}");
+        }
     }
 
     /// よその場所の `file` を、取っておくものに足す。同じ名前の別のテーマは、置き換えない。
@@ -133,7 +200,18 @@ impl ThemeFolder {
     }
 }
 
+/// お気に入りに書く、ファイル `path` のテーマの名前。
+fn key(path: &Path) -> String {
+    let name = path.file_name().unwrap_or_default();
+    name.to_string_lossy().into_owned()
+}
+
 impl SavedTheme {
+    /// ほかのテーマと区別する名前。ファイルの名前なので、`Colors::key` とは重ならない。
+    pub fn key(&self) -> String {
+        key(&self.path)
+    }
+
     /// 選んだときの見た目。`now` は今の見た目で、`max_gap` は、今のドックに置ける間隔の上限。
     pub fn fitted(&self, now: &Look, max_gap: u32) -> Look {
         Look {
@@ -167,7 +245,7 @@ impl SavedTheme {
             .map_err(|error| failure(path, "書けません", &error))
     }
 
-    pub fn remove(&self) -> Result<(), ConfigError> {
+    fn remove(&self) -> Result<(), ConfigError> {
         match fs::remove_file(&self.path) {
             // ほかのアプリが、先に消していた。
             Err(error) if error.kind() != io::ErrorKind::NotFound => {
@@ -316,6 +394,32 @@ mod tests {
             gap: 6,
             ..Look::default().preset(Colors::Navy)
         }
+    }
+
+    #[test]
+    fn favorites_follow_the_files_of_the_themes() {
+        let dir = TestDir::new("themes-favorites");
+        let folder = ThemeFolder::of(&dir.path().join("config.toml"));
+        assert_eq!(folder.favorites(), Ok(vec![]), "ファイルがなくてもよい");
+        folder.toggle_favorite("night").unwrap();
+        folder.save("海", &sea()).unwrap();
+        let find = || folder.list().0.remove(0);
+        assert_eq!(
+            folder.toggle_favorite(&find().key()),
+            Ok(vec!["night".into(), "海.toml".into()])
+        );
+        // 名前を変えても付いていき、テーマとしては読まれない。
+        folder.rename(&find(), "山").unwrap();
+        assert_eq!(
+            folder.favorites(),
+            Ok(vec!["night".into(), "山.toml".into()])
+        );
+        assert_eq!(folder.list().1, vec![]);
+        // 消したあとに、同じ名前で作っても付かない。
+        folder.remove(&find()).unwrap();
+        folder.save("山", &sea()).unwrap();
+        assert_eq!(folder.favorites(), Ok(vec!["night".into()]));
+        assert_eq!(folder.toggle_favorite("night"), Ok(vec![]));
     }
 
     #[test]

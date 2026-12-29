@@ -13,8 +13,7 @@ use windows::{
         Foundation::GetLastError,
         Networking::WinHttp::{
             ERROR_WINHTTP_INVALID_URL, ERROR_WINHTTP_TIMEOUT, ERROR_WINHTTP_UNRECOGNIZED_SCHEME,
-            URL_COMPONENTS, WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
-            WINHTTP_DECOMPRESSION_FLAG_DEFLATE, WINHTTP_DECOMPRESSION_FLAG_GZIP,
+            URL_COMPONENTS, WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_DECOMPRESSION_FLAG_GZIP,
             WINHTTP_DISABLE_COOKIES, WINHTTP_FLAG_SECURE, WINHTTP_INTERNET_SCHEME_HTTP,
             WINHTTP_INTERNET_SCHEME_HTTPS, WINHTTP_OPEN_REQUEST_FLAGS,
             WINHTTP_OPTION_DECOMPRESSION, WINHTTP_OPTION_DISABLE_FEATURE,
@@ -261,7 +260,9 @@ fn in_time(started: Instant) -> Result<(), FetchError> {
     }
 }
 
-/// プロキシを自動で決め、gzip と deflate を展開し、https から http への転送を禁じたセッション。
+/// プロキシを自動で決め、gzip を展開し、https から http への転送を禁じたセッション。
+///
+/// deflate は頼まない。zlib の形で返すサーバーがあり、WinHTTP はそれを展開できない。
 fn session() -> Result<Handle, FetchError> {
     // SAFETY: AGENT は静的な文字列。自動のプロキシでは、名前と除外の一覧に null を渡す。
     let session = Handle::new(unsafe {
@@ -287,7 +288,7 @@ fn session() -> Result<Handle, FetchError> {
     set_option(
         &session,
         WINHTTP_OPTION_DECOMPRESSION,
-        WINHTTP_DECOMPRESSION_FLAG_GZIP | WINHTTP_DECOMPRESSION_FLAG_DEFLATE,
+        WINHTTP_DECOMPRESSION_FLAG_GZIP,
     )?;
     set_option(
         &session,
@@ -612,6 +613,7 @@ mod tests {
             "{head}"
         );
         assert!(head.contains("Accept: text/calendar"), "{head}");
+        assert!(!head.contains("deflate"), "{head}");
         // 利用者の名前も PC の名前も名乗らない。
         assert!(head.contains("User-Agent: Skimado\r\n"), "{head}");
         assert!(!head.to_lowercase().contains("cookie"), "{head}");

@@ -1,7 +1,8 @@
 //! ページの設定。タイルを選んでいないときに出す。
 
 use gpui::{
-    Context, Div, ParentElement as _, Styled as _, Window, div, prelude::FluentBuilder as _, px,
+    Context, Div, ParentElement as _, SharedString, Styled as _, Window, div,
+    prelude::FluentBuilder as _, px,
 };
 
 use super::{
@@ -32,7 +33,8 @@ impl Settings {
 
     /// 書いた名前を、設定に書く。使えない名前なら、理由を出して `false`。
     pub fn commit_name(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        let Some((Owner { board, .. }, name, written)) = self.boards.name.written(cx) else {
+        let Some((Owner { board, .. }, name, written)) = self.boards.name.written(window, cx)
+        else {
             return true;
         };
         let find = |id: &str| {
@@ -45,35 +47,44 @@ impl Settings {
             None => written.is_empty().then_some("名前を入れてください"),
         };
         if let Some(problem) = problem {
-            self.boards.name.settle(false, window, cx);
-            self.report(Field::PageName, problem, cx);
+            self.boards.name.refuse(Some(problem.into()), window, cx);
+            cx.notify();
             return false;
         }
         let edit = PageEdit::Rename(written);
         let change = Change::Page(PageChange { board, page, edit });
         let is_written = self.change(Field::PageName, change, window, cx);
-        self.boards.name.settle(is_written, window, cx);
+        if is_written {
+            self.boards.name.accept(window, cx);
+        } else {
+            let reason = self.take_problem(Field::PageName);
+            self.boards.name.refuse(reason, window, cx);
+        }
         is_written
     }
 
     /// 見ているページの列と行を変える。タイルやドックに収まらなければ、理由を出す。
     fn set_grid(&mut self, grid: Grid, window: &mut Window, cx: &mut Context<Self>) {
         let Some(shown) = self.shown() else { return };
+        let field = match grid.columns == shown.page().grid.columns {
+            true => Field::Rows,
+            false => Field::Columns,
+        };
         let tiles = &shown.page().tiles;
         if !tiles.iter().all(|tile| tile.place.is_within(grid)) {
             self.report(
-                Field::Grid,
+                field,
                 "タイルがはみ出すので、減らせません。先に、端のタイルを動かしてください",
                 cx,
             );
         } else if shown.board == Board::Dock && !self.config.holds(grid) {
             self.report(
-                Field::Grid,
+                field,
                 "指で押しにくい細かさになります。先に、「全般」でドックを厚くしてください",
                 cx,
             );
         } else {
-            self.edit(Field::Grid, PageEdit::Grid(grid), window, cx);
+            self.edit(field, PageEdit::Grid(grid), window, cx);
         }
     }
 
@@ -120,7 +131,7 @@ impl Settings {
         {
             let edit = PageEdit::SwapWithNext;
             let change = Change::Page(PageChange { board, page, edit });
-            self.change(Field::Board, change, window, cx);
+            self.change(Field::PageOrder, change, window, cx);
         }
     }
 
@@ -129,11 +140,11 @@ impl Settings {
         let Some(shown) = self.shown() else { return };
         if let Some((page, button)) = opener(&shown.pages, shown.index) {
             let problem = format!(
-                "「{page}」の「{button}」がこのページを開くので、消せません。先に、そのボタンの行き先を変えるか、消してください"
+                "「{page}」の「{button}」が、このページを開きます。先に、その行き先を変えてください"
             );
-            self.report(Field::Board, problem, cx);
+            self.report(Field::RemovePage, problem, cx);
         } else {
-            self.edit(Field::Board, PageEdit::Remove, window, cx);
+            self.edit(Field::RemovePage, PageEdit::Remove, window, cx);
         }
     }
 
@@ -162,14 +173,14 @@ impl Settings {
         let mut button = |label: &'static str, is_disabled| {
             let face =
                 parts::face(label, label).when(is_disabled, |face| face.opacity(style::DISABLED));
-            pressable(label, face, window, cx).disabled(is_disabled)
+            pressable(label, format!("ページを{label}"), face, window, cx).disabled(is_disabled)
         };
         let left = button("左へ", index == 0);
         let right = button("右へ", index == last);
         let is_last = last == 0;
         let remove =
             parts::danger("削除", "削除").when(is_last, |face| face.opacity(style::DISABLED));
-        let remove = pressable("削除", remove, window, cx).disabled(is_last);
+        let remove = pressable("削除", "ページを削除", remove, window, cx).disabled(is_last);
         let buttons = div()
             .flex()
             .flex_none()
@@ -185,7 +196,7 @@ impl Settings {
         let is_empty = shown.page().tiles.is_empty();
         let arrange =
             parts::face("arrange", "並べ直す").when(is_empty, |face| face.opacity(style::DISABLED));
-        let arrange = pressable("arrange", arrange, window, cx)
+        let arrange = pressable("arrange", "タイルを並べ直す", arrange, window, cx)
             .disabled(is_empty)
             .on_click(cx.listener(|settings, _, window, cx| settings.arrange(window, cx)));
         let advice = self.boards.advice.clone().unwrap_or_else(|| {
@@ -196,23 +207,32 @@ impl Settings {
             .name
             .draw("ページの名前", window, cx)
             .w(px(220.));
+        // 理由は、説明の代わりに出す。両方を出すと、行が高くなって、下のボタンが動く。
+        let either = |label, note: SharedString, field, control| {
+            let reason = self.problem(field);
+            let note = reason.is_none().then_some(note);
+            row(label, note, reason, control)
+        };
         panel(
             "ページ",
             [
-                row("名前", None, self.problem(Field::PageName), name),
-                row("列の数", None, self.problem(Field::Grid), columns),
-                row("行の数", None, None, rows),
+                row("名前", None, self.boards.name.refusal(cx), name),
+                row("列の数", None, self.problem(Field::Columns), columns),
+                row("行の数", None, self.problem(Field::Rows), rows),
+                either("おすすめの並び", advice, Field::Arrange, arrange),
                 row(
-                    "おすすめの並び",
-                    Some(advice),
-                    self.problem(Field::Arrange),
-                    arrange,
-                ),
-                row("ページの順番", None, None, buttons),
-                row(
-                    "ページを消す",
-                    Some("中のタイルも消えます".into()),
+                    "ページの順番",
                     None,
+                    self.problem(Field::PageOrder),
+                    buttons,
+                ),
+                either(
+                    "ページを消す",
+                    match is_last {
+                        true => "最後の1ページは消せません".into(),
+                        false => "中のタイルも消えます".into(),
+                    },
+                    Field::RemovePage,
                     remove,
                 ),
             ],

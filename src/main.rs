@@ -43,6 +43,7 @@ use crate::{
     config::ConfigError,
     platform::{appbar, autostart, log_file, package, single_instance, tray::Tray, window_hook},
     ui::DockView,
+    widgets::source::Source,
 };
 
 fn main() -> ExitCode {
@@ -52,16 +53,18 @@ fn main() -> ExitCode {
     if args.next_if(|arg| arg == "mcp").is_some() {
         return mcp::run(args.next());
     }
+    let page = args.next_if(|arg| is_settings && arg == "--page");
+    let source = page.and_then(|_| Source::from_key(args.next()?.to_str()?));
     let config_path = config::path(package::settings_dir(), args);
     if is_settings {
-        return settings::run(config_path);
+        return settings::run(config_path, source);
     }
     let by_user = !autostart::started_this(is_flagged);
     // ログのファイルは、動いている Skimado のものかもしれない。確認が済むまで触らない。
     match single_instance::acquire(single_instance::DOCK) {
         Ok(true) => log_file::init("skimado"),
         // ドックはもう出ているので、起動した人に見えるものを出す。
-        Ok(false) if by_user => return settings::run(config_path),
+        Ok(false) if by_user => return settings::run(config_path, None),
         Ok(false) => {
             eprintln!("Skimado はすでに動いています");
             return ExitCode::SUCCESS;

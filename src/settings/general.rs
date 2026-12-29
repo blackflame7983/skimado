@@ -16,6 +16,20 @@ use crate::{
 /// ドックを置くモニターがわからないときの、厚さの上限。
 const DEFAULT_MAX_THICKNESS: u32 = 480;
 
+/// ページを変える操作と、ダッシュボードを開閉する操作の名前。払う向きは、ドックの付いた辺で決まる。
+fn swipe_labels(edge: Edge) -> [&'static str; 2] {
+    match edge.is_vertical() {
+        false => [
+            "左右に払って、ページを変える",
+            "上下に払って、ダッシュボードを開閉する",
+        ],
+        true => [
+            "上下に払って、ページを変える",
+            "左右に払って、ダッシュボードを開閉する",
+        ],
+    }
+}
+
 /// 「表示するモニター」の選択肢。自動、メイン、つながっているモニターと、設定にあって、つながっていないモニター。
 pub fn monitor_choices(
     topology: Option<&Topology>,
@@ -92,6 +106,7 @@ impl Settings {
             settings.change(Field::Edge, Change::Edge(edge), window, cx);
         };
         let edge = self.config.dock.edge;
+        let [pages_label, dashboard_label] = swipe_labels(edge);
         let open = parts::face("open", "ファイルを開く");
         div()
             .child(title("全般"))
@@ -118,7 +133,7 @@ impl Settings {
                     "ドックの位置",
                     None,
                     self.problem(Field::Edge),
-                    segments(&edges, edge, false, set_edge, window, cx),
+                    segments("ドックの位置", &edges, edge, false, set_edge, window, cx),
                 ),
                 row(
                     "ドックの厚さ",
@@ -130,11 +145,11 @@ impl Settings {
             .child(heading("ページとダッシュボードの操作"))
             .child(card([
                 row(
-                    "左右に払って、ページを変える",
+                    pages_label,
                     Some("指で払うか、マウスで引っぱります".into()),
                     self.problem(Field::SwipePages),
                     switch(
-                        "左右に払って、ページを変える",
+                        pages_label,
                         self.config.swipe.pages,
                         |settings, is_on, window, cx| {
                             let change = Change::SwipePages(is_on);
@@ -145,11 +160,11 @@ impl Settings {
                     ),
                 ),
                 row(
-                    "上下に払って、ダッシュボードを開閉する",
+                    dashboard_label,
                     None,
                     self.problem(Field::SwipeDashboard),
                     switch(
-                        "上下に払って、ダッシュボードを開閉する",
+                        dashboard_label,
                         self.config.swipe.dashboard,
                         |settings, is_on, window, cx| {
                             let change = Change::SwipeDashboard(is_on);
@@ -181,7 +196,7 @@ impl Settings {
                 "この画面と同じ内容を、文字で編集できます",
                 None,
                 self.problem(Field::File),
-                pressable("open", open, window, cx)
+                pressable("open", "設定ファイルを開く", open, window, cx)
                     .on_click(cx.listener(|settings, _, _, cx| settings.open_file(cx))),
             )]))
     }
@@ -213,35 +228,39 @@ impl Settings {
             .disabled(is_disabled);
         let clear = (hotkey.is_some() && !is_recording).then(|| {
             let face = parts::face("clear", "消す");
-            pressable("clear", face, window, cx).on_click(
-                cx.listener(|settings, _, window, cx| settings.set_hotkey(None, window, cx)),
+            pressable(
+                "clear",
+                "ダッシュボードを開閉するキーを消す",
+                face,
+                window,
+                cx,
             )
+            .on_click(cx.listener(|settings, _, window, cx| settings.set_hotkey(None, window, cx)))
         });
+        let animations = segments(
+            "ダッシュボードの動き",
+            &animations,
+            animation,
+            is_disabled,
+            set_animation,
+            window,
+            cx,
+        );
+        let keys = div().flex().gap(px(8.)).children(clear).child(record);
+        // 理由は薄くしない。
+        let why = is_disabled.then(|| "「ダッシュボード」にページを足すと、使えます".into());
         card([
-            dim(
-                row(
-                    "動き",
-                    None,
-                    self.problem(Field::Animation),
-                    segments(
-                        &animations,
-                        animation,
-                        is_disabled,
-                        set_animation,
-                        window,
-                        cx,
-                    ),
-                ),
-                is_disabled,
+            row(
+                "動き",
+                why.clone(),
+                self.problem(Field::Animation),
+                dim(animations, is_disabled),
             ),
-            dim(
-                row(
-                    "キー",
-                    Some("どのアプリを使っているときでも効きます".into()),
-                    self.problem(Field::Hotkey),
-                    div().flex().gap(px(8.)).children(clear).child(record),
-                ),
-                is_disabled,
+            row(
+                "キー",
+                why.or_else(|| Some("どのアプリを使っているときでも効きます".into())),
+                self.problem(Field::Hotkey),
+                dim(keys, is_disabled),
             ),
         ])
     }
@@ -320,6 +339,21 @@ mod tests {
         assert_eq!(why("A"), None);
         assert!(why("B").unwrap().contains("2台以上"));
         assert!(why("C").unwrap().contains("合うモニターがない"));
+    }
+
+    /// 実際に動く向きは、`ui::swipe` が決める。
+    #[test]
+    fn swipes_are_named_for_the_edge_of_the_dock() {
+        for (edge, pages, dashboard) in [
+            (Edge::Bottom, "左右", "上下"),
+            (Edge::Top, "左右", "上下"),
+            (Edge::Left, "上下", "左右"),
+            (Edge::Right, "上下", "左右"),
+        ] {
+            let labels = swipe_labels(edge);
+            assert!(labels[0].starts_with(pages), "{edge:?}");
+            assert!(labels[1].starts_with(dashboard), "{edge:?}");
+        }
     }
 
     #[test]
