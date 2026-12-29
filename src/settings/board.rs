@@ -740,6 +740,7 @@ impl Settings {
     /// 引いていたものを、今の場所に置く。
     pub fn release(&mut self, is_finger: bool, window: &mut Window, cx: &mut Context<Self>) {
         let is_trashed = self.is_over_trash();
+        let tab = self.tab_under_tile();
         let drag = self.boards.drag.take_if(|drag| drag.is_finger == is_finger);
         let (Some(drag), Some(shown)) = (drag, self.shown()) else {
             return;
@@ -748,6 +749,9 @@ impl Settings {
         if is_trashed {
             // 引いているタイルは、選んでもいる。
             return self.remove(window, cx);
+        }
+        if let Some(tab) = tab {
+            return self.send(shown.board, tab, window, cx);
         }
         let edit = match drag.held {
             Held::Tab(from) => {
@@ -789,6 +793,19 @@ impl Settings {
         self.boards.drag.is_some_and(|drag| {
             matches!(drag.held, Held::Tile(_)) && drag.travel() != Point::default()
         })
+    }
+
+    /// 今離すと、引いているタイルが移るページ。見ているページのタブなら `None`。
+    fn tab_under_tile(&self) -> Option<usize> {
+        let position = self.boards.drag.filter(|_| self.is_moving())?.position();
+        // はみ出して見えないタブは、数えない。
+        if !self.boards.tabs.bounds().contains(&position) {
+            return None;
+        }
+        let shown = self.shown()?;
+        let mut tabs = 0..=shown.pages.last();
+        let tab = tabs.find(|&tab| self.tab_bounds(tab).contains(&position))?;
+        (tab != shown.index).then_some(tab)
     }
 
     /// 今離すと、引いているタイルが消えるか。
@@ -880,6 +897,9 @@ impl Settings {
         let hint = match self.problem(Field::Board) {
             Some(problem) => parts::problem(problem),
             None => parts::small(match (shown.tile, is_tall) {
+                (Some(_), _) if self.is_moving() && shown.pages.last() > 0 => {
+                    "ページのタブで離すと、そのページへ移動"
+                }
                 (Some(_), _) => "ドラッグで移動、右下の角でサイズ変更",
                 (None, true) => {
                     "タイルを選ぶと、ここに設定が出ます。ファイルやフォルダーをドロップすると、ボタンになります"
@@ -1174,6 +1194,20 @@ impl Settings {
                 .rounded_full()
                 .bg(style::ACCENT)
         });
+        // 引いているタイルの下に隠れないように、手前に描く。
+        let target = self.tab_under_tile().map(|index| {
+            placed(self.tab_bounds(index) - strip.origin).child(
+                div()
+                    .px(px(12.))
+                    .h(px(34.))
+                    .flex()
+                    .items_center()
+                    .rounded(style::RADIUS)
+                    .bg(style::ACCENT)
+                    .text_color(style::ON_ACCENT)
+                    .child(shown.pages.get(shown.pages.id(index)).id.clone()),
+            )
+        });
         let find = |settings: &Self, position, _: &Window, is_finger| {
             let tabs = &settings.boards.tabs;
             // 入りきらないタブは、指で送る。
@@ -1204,6 +1238,7 @@ impl Settings {
             .child(ScrollableMask::vertical_wheel(&self.boards.tabs))
             .children(copy.map(deferred))
             .children(mark.map(|mark| deferred(mark).with_priority(1)))
+            .children(target.map(|target| deferred(target).with_priority(1)))
             .child(drag::layer(find, cx));
         let add_page = parts::face("add-page", "＋ ページ");
         let add_page = pressable("add-page", "ページを追加", add_page, window, cx)
@@ -1280,7 +1315,8 @@ impl Settings {
             (travel != Point::default()).then_some((shown.tile?, drag.held, travel, place))
         });
         let lifted_tile = lifted.map(|(tile, ..)| tile);
-        let is_over_trash = self.is_over_trash();
+        // 見本の外の、離すと別のことが起きる所にいるか。
+        let is_leaving = self.is_over_trash() || self.tab_under_tile().is_some();
         let Grid { columns, rows } = page.grid;
         let cells = (1..=rows).flat_map(|row| {
             (1..=columns).map(move |column| Place {
@@ -1363,7 +1399,7 @@ impl Settings {
                     Held::Corner(_) => mini.bounds(place),
                     _ => mini.bounds(page.tiles[tile].place) + travel,
                 };
-                let opacity = if is_over_trash { 0.4 } else { 0.85 };
+                let opacity = if is_leaving { 0.4 } else { 0.85 };
                 let face = self.face(shown, tile, bounds, radius, window, cx);
                 // 見本の外まで引いても、ほかの部品の下に隠れないように、最後に描く。
                 let face = deferred(face.opacity(opacity));
@@ -1371,7 +1407,7 @@ impl Settings {
                     Landing::Blocked => style::PROBLEM,
                     Landing::Free | Landing::Swap(_) => style::ACCENT,
                 };
-                let frame = (!is_over_trash).then(|| outline(mini.bounds(place), color));
+                let frame = (!is_leaving).then(|| outline(mini.bounds(place), color));
                 (frame, None, Some(face))
             }
             None => {
