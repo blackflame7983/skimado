@@ -267,10 +267,13 @@ impl Settings {
             picker: Picker::new(
                 |settings| &mut settings.picker,
                 |settings, color, window, cx| {
-                    if let Some(paint) = settings.painting {
-                        let change = Change::Color(paint, Some(color));
-                        settings.change(Field::Color(paint), change, window, cx);
-                    }
+                    let Some(paint) = settings.painting else {
+                        return Ok(());
+                    };
+                    let field = Field::Color(paint);
+                    let change = Change::Color(paint, Some(color));
+                    let is_written = settings.change(field, change, window, cx);
+                    is_written.then_some(()).ok_or(field)
                 },
                 window,
                 cx,

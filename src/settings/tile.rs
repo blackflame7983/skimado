@@ -17,7 +17,7 @@ use super::{
         self, PANEL_ROW, inner, opened, panel, pressable, row, segments, small, stepper, switch,
     },
     style,
-    view::{Page, Settings},
+    view::{Field, Page, Settings},
 };
 use crate::{
     config::{Rgb, Setting, TileColors, TileEdit, Widget},
@@ -85,10 +85,12 @@ impl Tints {
     pub fn new(window: &mut Window, cx: &mut Context<Settings>) -> Self {
         let choose =
             |settings: &mut Settings, color, window: &mut Window, cx: &mut Context<Settings>| {
-                if let Some(open) = settings.boards.tints.open {
-                    let edit = TileEdit::set(TINTS[open].key, Some(Setting::Color(color)));
-                    settings.write_tile(edit, window, cx);
-                }
+                let Some(open) = settings.boards.tints.open else {
+                    return Ok(());
+                };
+                let edit = TileEdit::set(TINTS[open].key, Some(Setting::Color(color)));
+                let is_written = settings.write_tile(edit, window, cx);
+                is_written.then_some(()).ok_or(Field::Board)
             };
         Self {
             open: None,

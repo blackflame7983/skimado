@@ -364,16 +364,25 @@ impl Settings {
         }
     }
 
-    /// 選んだタイルを、欄に書いた文字には触れずに書き換える。
-    pub fn write_tile(&mut self, edit: TileEdit, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(shown) = self.shown() else { return };
-        let Some(tile) = shown.tile else { return };
+    /// 選んだタイルを、欄に書いた文字には触れずに書き換える。書けなければ、理由を出して `false`。
+    pub fn write_tile(
+        &mut self,
+        edit: TileEdit,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let Some(shown) = self.shown() else {
+            return true;
+        };
+        let Some(tile) = shown.tile else {
+            return true;
+        };
         let change = Change::Page(PageChange {
             board: shown.board,
             page: shown.index,
             edit: PageEdit::Tile(tile, edit),
         });
-        self.change(Field::Board, change, window, cx);
+        self.change(Field::Board, change, window, cx)
     }
 
     /// 見ているページのタイルを選ぶ。`None` なら、ページを選ぶ。
