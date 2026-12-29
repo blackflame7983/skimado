@@ -294,7 +294,7 @@ impl Settings {
                     .child(line.min_h_0().h_full().py(px(0.)).pl(GRIP)),
             );
         }
-        let find = move |_: &Self, position: Point<Pixels>, _: &Window| {
+        let find = move |_: &Self, position: Point<Pixels>, _: &Window, _| {
             let row = (position.y / PANEL_ROW) as usize;
             (row < shown).then_some(Held::Row { item, row })
         };

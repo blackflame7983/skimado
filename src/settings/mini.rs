@@ -115,7 +115,7 @@ impl<'a> Mini<'a> {
                 let place = self.page.tiles[tile].place;
                 Some(self.page.resized(tile, from([place.width, place.height])))
             }
-            Held::Row { .. } => None,
+            Held::Row { .. } | Held::Tab(_) => None,
         }
     }
 }
