@@ -9,6 +9,7 @@ mod explain;
 mod keys;
 mod look;
 mod parse;
+mod picture;
 mod place;
 mod schema;
 mod system;
@@ -37,6 +38,7 @@ pub use self::{
     keys::{Key, KeyChord},
     look::{Colors, FontName, IconStyle, Look, Material, Paint, Rgb, TileColors},
     parse::{glyph, parse, widgets},
+    picture::{Fit, Picture, is_picture},
     place::{Landing, Place},
     schema::Kind,
     system::Metric,
@@ -290,6 +292,14 @@ pub struct Page {
     pub tiles: Vec<Tile>,
 }
 
+impl Page {
+    /// `picture` を出すタイルがあるか。
+    pub fn has_picture(&self, picture: &Picture) -> bool {
+        let mut widgets = self.tiles.iter().map(|tile| &tile.widget);
+        widgets.any(|widget| matches!(widget, Widget::Picture(shown) if shown == picture))
+    }
+}
+
 /// ページを区切るマス目。列も行も 1 以上、`MAX` 以下。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Grid {
@@ -366,6 +376,8 @@ pub enum Widget {
         /// 最後の返答の書き出しを出すか。
         replies: bool,
     },
+    /// 選んだ画像か、フォルダーの画像。
+    Picture(Picture),
     View(View),
 }
 
@@ -377,6 +389,7 @@ impl Widget {
             Self::Volume => Kind::Volume,
             Self::Timer(_) => Kind::Timer,
             Self::Agents { .. } => Kind::Agents,
+            Self::Picture(_) => Kind::Picture,
             Self::View(View::Clock { .. }) => Kind::Clock,
             Self::View(View::Calendar { .. }) => Kind::Calendar,
             Self::View(View::Events { .. }) => Kind::Events,

@@ -23,8 +23,8 @@ pub struct Over {
 /// 離すと、ファイルが行く所。
 #[derive(Debug, PartialEq)]
 pub enum Aim {
-    /// この番号のボタンの、開くものを差し替える。
-    Button(usize),
+    /// この番号のボタンの開くものか、画像のタイルの画像を差し替える。
+    Tile(usize),
     /// ここに、順に足す。
     Places(Vec<Place>),
 }
@@ -39,12 +39,13 @@ impl Aim {
             width: 1,
             height: 1,
         };
-        let is_button = |tile: &crate::config::Tile| {
-            matches!(tile.widget, Widget::Button(_)) && tile.place.overlaps(place)
+        let takes = |tile: &crate::config::Tile| {
+            matches!(tile.widget, Widget::Button(_) | Widget::Picture(_))
+                && tile.place.overlaps(place)
         };
         // いくつかをまとめて落としたら、どれに差し替えるのか決められない。
-        match page.tiles.iter().position(is_button) {
-            Some(tile) if count == 1 => Some(Self::Button(tile)),
+        match page.tiles.iter().position(takes) {
+            Some(tile) if count == 1 => Some(Self::Tile(tile)),
             _ => page.vacancies(size, count, Some(cell)).map(Self::Places),
         }
     }
@@ -103,11 +104,15 @@ impl Settings {
         let Some(shown) = self.shown() else { return };
         let aim = self.aim(&shown, &self.mini(&shown, window), over);
         match aim {
-            Some(Aim::Button(tile)) => {
+            Some(Aim::Tile(tile)) => {
+                let is_picture = matches!(shown.page().tiles[tile].widget, Widget::Picture(_));
                 if let Some((name, path)) = files.pop()
                     && self.choose(Some(tile), window, cx)
                 {
-                    self.set_target(path, &name, window, cx);
+                    match is_picture {
+                        true => self.set_dropped_picture(path, window, cx),
+                        false => self.set_target(path, &name, window, cx),
+                    }
                 }
             }
             Some(Aim::Places(places)) => {
@@ -172,7 +177,7 @@ label = \"\"
             width: 1,
             height: 2,
         };
-        assert_eq!(aim([2, 2], 1), Some(Aim::Button(1)));
+        assert_eq!(aim([2, 2], 1), Some(Aim::Tile(1)));
         assert_eq!(aim([4, 2], 1), Some(Aim::Places(vec![at(4)])));
         assert_eq!(aim([2, 2], 2), Some(Aim::Places(vec![at(3), at(4)])));
         // ボタンでないタイルの上なら、空いている所に足す。

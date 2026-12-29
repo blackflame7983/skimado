@@ -49,7 +49,7 @@ use crate::{
         settings_window::WindowEvent,
     },
     surface::Topology,
-    widgets::source::Source,
+    widgets::source::{self, Source},
 };
 
 actions!(settings, [Undo, Redo, Paste]);
@@ -85,6 +85,8 @@ impl Page {
         match source {
             Source::Calendars => Self::Events,
             Source::Plugins => Self::Plugins,
+            // 画像は、そのタイルの設定で選ぶ。
+            Source::Pictures => Self::Board(Board::Dock),
         }
     }
 
@@ -149,6 +151,8 @@ pub enum Field {
     Target,
     /// ボタンの送るキー。
     Keys,
+    /// タイルに出す画像。
+    Picture,
     /// カレンダーを足すボタンの横。
     Calendars,
     /// 番号のカレンダーの板。
@@ -743,7 +747,17 @@ impl Settings {
     pub fn turn_to_source(&mut self, source: Source, window: &mut Window, cx: &mut Context<Self>) {
         self.finish_recording(window, cx);
         self.boards.chooser = None;
-        self.open_page(Page::of(source), window, cx);
+        let tile = match source {
+            Source::Pictures => source::first_without_picture(&self.config),
+            Source::Calendars | Source::Plugins => None,
+        };
+        match tile {
+            Some((board, page, tile)) => {
+                self.open_page(Page::Board(board), window, cx);
+                self.look_at_tile(board, page, tile, window, cx);
+            }
+            None => self.open_page(Page::of(source), window, cx),
+        }
     }
 
     /// 続きを `page` でする、案内の行。

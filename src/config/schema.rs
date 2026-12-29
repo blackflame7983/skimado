@@ -3,7 +3,10 @@
 use serde::Deserialize;
 use toml::Spanned;
 
-use super::look::{Colors, IconStyle, Material};
+use super::{
+    look::{Colors, IconStyle, Material},
+    picture::Fit,
+};
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -189,6 +192,11 @@ pub struct Tile {
     pub replies: Option<Spanned<bool>>,
     /// `timer` だけが使う。
     pub minutes: Option<Spanned<Vec<Spanned<u32>>>>,
+    /// ここから `shuffle` までは、`picture` だけが使う。
+    pub path: Option<Spanned<String>>,
+    pub fit: Option<Spanned<Fit>>,
+    pub every: Option<Spanned<u32>>,
+    pub shuffle: Option<Spanned<bool>>,
     /// このタイルだけの色。どの種類にも書ける。
     pub accent: Option<Spanned<String>>,
     pub background: Option<Spanned<String>>,
@@ -209,6 +217,7 @@ pub enum Kind {
     Timer,
     Agents,
     Usage,
+    Picture,
 }
 
 impl Kind {
@@ -225,6 +234,7 @@ impl Kind {
             Self::Timer => "timer",
             Self::Agents => "agents",
             Self::Usage => "usage",
+            Self::Picture => "picture",
         }
     }
 }

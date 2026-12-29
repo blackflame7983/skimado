@@ -366,7 +366,7 @@ pub fn segments<T: Copy + PartialEq + 'static>(
     options: &[(&'static str, T)],
     selected: T,
     is_disabled: bool,
-    choose: impl Fn(&mut Settings, T, &mut Window, &mut Context<Settings>) + Copy + 'static,
+    choose: impl Fn(&mut Settings, T, &mut Window, &mut Context<Settings>) + Clone + 'static,
     window: &mut Window,
     cx: &mut Context<Settings>,
 ) -> Div {
@@ -385,6 +385,7 @@ pub fn segments<T: Copy + PartialEq + 'static>(
                 .child(label)
                 .when(is_selected, |face| chosen(label, face));
             let button = pressable(label, format!("{name} {label}"), face, window, cx);
+            let choose = choose.clone();
             option(button, is_selected)
                 .disabled(is_disabled)
                 .on_click(cx.listener(move |settings, _, window, cx| {

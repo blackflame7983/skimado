@@ -37,6 +37,7 @@ use crate::{
     ui::{
         icons::{HasIcons, Icons},
         material,
+        pictures::Pictures,
         tile::glyph,
     },
     widgets::{
@@ -106,6 +107,8 @@ pub struct Boards {
     /// この PC に固定されたドライブ。
     pub drives: Vec<char>,
     icons: Icons,
+    /// 見本のタイルに敷く画像。
+    pub pictures: Pictures,
     /// 引いたタイルを離すと消える所。最後に描いたときのもの。
     trash: Rc<Cell<Bounds<Pixels>>>,
     pub tabs: ScrollHandle,
@@ -129,6 +132,7 @@ impl Boards {
             tints: Tints::new(window, cx),
             drives: system::fixed_drives(),
             icons: Icons::default(),
+            pictures: Pictures::default(),
             trash: Rc::default(),
             tabs: ScrollHandle::new(),
             focus: cx.focus_handle(),
@@ -392,6 +396,22 @@ impl Settings {
     pub fn look_at(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
         if self.shown().is_some_and(|shown| shown.index != index) {
             self.turn_to(index, window, cx);
+        }
+    }
+
+    /// `page` 番目のページの、`tile` 番目のタイルを選ぶ。`board` を見ていなければ、何もしない。
+    pub fn look_at_tile(
+        &mut self,
+        board: Board,
+        page: usize,
+        tile: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.board() == Some(board) {
+            let tile = Some(tile);
+            *self.boards.chosen(board) = Chosen { page, tile };
+            self.follow_choice(window, cx);
         }
     }
 
@@ -995,6 +1015,9 @@ impl Settings {
         self.boards
             .icons
             .fit(mini.size(), theme.tile_gap, window.scale_factor());
+        // 模様の細かさも、見本の縮尺に合わせる。
+        let scale = window.scale_factor() * mini.scale;
+        self.boards.pictures.fit(mini.size(), theme.tile_gap, scale);
 
         // 引いているタイルと、置く場所。
         let lifted = self.boards.drag.and_then(|drag| {
@@ -1031,7 +1054,7 @@ impl Settings {
         };
         // ほかのアプリから引いてきたファイルを、離すと置く場所。
         let aimed: Vec<_> = match self.aimed(shown, mini, cx) {
-            Some(Aim::Button(tile)) => vec![page.tiles[tile].place],
+            Some(Aim::Tile(tile)) => vec![page.tiles[tile].place],
             Some(Aim::Places(places)) => places,
             None => Vec::new(),
         };
@@ -1144,6 +1167,7 @@ impl Settings {
         let theme = theme.with(&self.shown_colors(shown, index, cx));
         let about = about(tile.widget.kind());
         let scale = window.scale_factor();
+        let mut whole = None;
         let (picture, name, side) = match &tile.widget {
             Widget::Button(button) => {
                 let face = Face::fit(bounds.size, true);
@@ -1152,10 +1176,14 @@ impl Settings {
                 (picture, button.label.clone(), face)
             }
             Widget::Media { .. }
+            | Widget::Picture(_)
             | Widget::Volume
             | Widget::Timer(_)
             | Widget::Agents { .. }
             | Widget::View(_) => {
+                if let Widget::Picture(picture) = &tile.widget {
+                    whole = self.picture_face(picture, bounds.size, radius, scale, cx);
+                }
                 let face = Face::fit(bounds.size, true);
                 let picture = div()
                     .text_color(theme.accent)
@@ -1190,18 +1218,21 @@ impl Settings {
             .on_click(cx.listener(move |settings, _, window, cx| {
                 settings.choose(Some(index), window, cx);
             }))
-            .children(picture)
-            .children((side.lines > 0 && !name.is_empty()).then(|| {
-                div()
-                    .w_full()
-                    .px(px(2.))
-                    .text_center()
-                    .map(|text| match side.lines {
-                        1 => text.truncate(),
-                        lines => text.line_clamp(lines).text_ellipsis(),
-                    })
-                    .child(name)
-            }))
+            .children(picture.filter(|_| whole.is_none()))
+            .children(
+                (side.lines > 0 && !name.is_empty() && whole.is_none()).then(|| {
+                    div()
+                        .w_full()
+                        .px(px(2.))
+                        .text_center()
+                        .map(|text| match side.lines {
+                            1 => text.truncate(),
+                            lines => text.line_clamp(lines).text_ellipsis(),
+                        })
+                        .child(name)
+                }),
+            )
+            .children(whole)
     }
 }
 

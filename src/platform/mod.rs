@@ -23,6 +23,7 @@ pub mod media;
 pub mod monitors;
 mod network;
 pub mod package;
+pub mod picture;
 pub mod process;
 pub mod protect;
 pub mod settings_window;

@@ -7,7 +7,8 @@ use toml::Spanned;
 use super::{
     Action, Animation, Board, Button, Config, ConfigError, Dashboard, DockConfig, Edge, Grid, Icon,
     Key, KeyChord, Kind, MonitorSelector, Page, PageId, Pages, Place, Plugin, Swipe, Tile,
-    TileColors, View, Widget, calendar, explain::explain, look, schema, system, timer, usage,
+    TileColors, View, Widget, calendar, explain::explain, look, picture, schema, system, timer,
+    usage,
 };
 
 /// ダッシュボードを開く指定があるのに、ページがないときの文。
@@ -194,7 +195,7 @@ struct Targets<'a> {
 #[derive(Clone, Copy)]
 pub struct Source<'a> {
     text: &'a str,
-    dir: &'a Path,
+    pub dir: &'a Path,
 }
 
 impl<'a> Source<'a> {
@@ -368,6 +369,10 @@ fn widget(
         artwork,
         replies,
         minutes,
+        path,
+        fit,
+        every,
+        shuffle,
         accent,
         background,
         text,
@@ -386,6 +391,10 @@ fn widget(
         ("artwork", artwork.as_ref().map(Spanned::span), "media"),
         ("replies", replies.as_ref().map(Spanned::span), "agents"),
         ("minutes", minutes.as_ref().map(Spanned::span), "timer"),
+        ("path", path.as_ref().map(Spanned::span), "picture"),
+        ("fit", fit.as_ref().map(Spanned::span), "picture"),
+        ("every", every.as_ref().map(Spanned::span), "picture"),
+        ("shuffle", shuffle.as_ref().map(Spanned::span), "picture"),
     ];
     // `show` は、2つの種類が使う。
     let show_owner = match kind.get_ref() {
@@ -434,6 +443,10 @@ fn widget(
             replies: is_on(replies, true),
         },
         Kind::Usage => Widget::View(View::Usage(usage::products(source, show)?)),
+        Kind::Picture => {
+            let shuffle = is_on(shuffle, false);
+            Widget::Picture(picture::picture(source, path, fit, every, shuffle)?)
+        }
     };
     let frame = Frame {
         pos,
@@ -590,7 +603,7 @@ pub fn glyph(code: &str) -> Option<char> {
 #[cfg(test)]
 mod tests {
     use super::{
-        super::{Colors, FontName, IconStyle, Look, Material, Metric, Paint, Rgb},
+        super::{Colors, Fit, FontName, IconStyle, Look, Material, Metric, Paint, Picture, Rgb},
         *,
     };
 
@@ -1202,6 +1215,26 @@ action = { type = "page", to = "main" }
             ("timer", "", Widget::Timer(vec![3, 5, 10, 25])),
             ("timer", "minutes = [90, 1]", Widget::Timer(vec![90, 1])),
             (
+                "picture",
+                "",
+                Widget::Picture(Picture {
+                    path: None,
+                    fit: Fit::Cover,
+                    every: 10,
+                    shuffle: false,
+                }),
+            ),
+            (
+                "picture",
+                "path = '絵'\nfit = \"repeat\"\nevery = 60\nshuffle = true",
+                Widget::Picture(Picture {
+                    path: Some(r"C:\Skimado\絵".into()),
+                    fit: Fit::Repeat,
+                    every: 60,
+                    shuffle: true,
+                }),
+            ),
+            (
                 "clock",
                 "",
                 Widget::View(View::Clock {
@@ -1267,6 +1300,10 @@ action = { type = "page", to = "main" }
             ("media", "background = \"#12\"", "background は、"),
             ("system", "text = \"white\"", "text は、"),
             ("clock", "radius = 8", "radius"),
+            ("clock", "every = 5", "every は picture"),
+            ("picture", "every = 0", "every は 1 から"),
+            ("picture", "path = \" \"", "path が空です"),
+            ("picture", "fit = \"fill\"", "cover、contain、repeat"),
         ] {
             let error = parse(&format!("{}{line}", single(widget))).expect_err(line);
             assert_eq!(error.line, Some(8), "{line}: {error}");

@@ -19,6 +19,7 @@ mod look;
 mod mini;
 mod page;
 mod parts;
+mod picture;
 mod plugins;
 mod preview;
 pub mod style;

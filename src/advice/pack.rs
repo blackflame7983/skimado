@@ -505,7 +505,7 @@ mod tests {
     use gpui::size;
 
     use super::*;
-    use crate::config::{Icon, Metric, PageId, Product, View};
+    use crate::config::{Fit, Icon, Metric, PageId, Picture, Product, View};
 
     fn button(label: &str) -> Widget {
         Widget::Button(Button {
@@ -544,6 +544,12 @@ mod tests {
                 events: true,
             }),
             Widget::View(View::Events { location: true }),
+            Widget::Picture(Picture {
+                path: None,
+                fit: Fit::Cover,
+                every: 10,
+                shuffle: false,
+            }),
         ]
     }
 

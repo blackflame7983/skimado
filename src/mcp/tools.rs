@@ -198,6 +198,18 @@ fn layout_schema() -> Value {
             "holidays": switch("calendar: 祝日を出す。"),
             "events": switch("calendar: 予定のある日に点を出す。"),
             "location": switch("events: 場所を出す。"),
+            "fit": {
+                "type": "string",
+                "enum": ["cover", "contain", "repeat"],
+                "description": "picture: タイルを埋めるか、全体を収めるか、模様のように並べる。",
+            },
+            "every": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 1440,
+                "description": "picture: フォルダーのとき、次の画像に替えるまでの分数。",
+            },
+            "shuffle": switch("picture: フォルダーのとき、順番を混ぜる。"),
             "replies": switch("agents: 最後の返答の書き出しを出す。"),
         },
         "additionalProperties": false,

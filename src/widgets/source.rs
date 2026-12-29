@@ -4,7 +4,7 @@
 //! 済ませた人に、もう片方を案内するために使う。
 
 use crate::{
-    config::{Board, Config, Kind, Plugin},
+    config::{Board, Config, Kind, Plugin, Widget},
     plugin::agents::{AGENTS, USAGE},
 };
 
@@ -13,16 +13,19 @@ use crate::{
 pub enum Source {
     Calendars,
     Plugins,
+    /// 出す画像。そのタイルの設定で選ぶ。
+    Pictures,
 }
 
 impl Source {
-    pub const ALL: [Self; 2] = [Self::Calendars, Self::Plugins];
+    pub const ALL: [Self; 3] = [Self::Calendars, Self::Plugins, Self::Pictures];
 
     /// 設定画面を開くときに、`--page` のあとに書く名前。
     pub fn key(self) -> &'static str {
         match self {
             Self::Calendars => "events",
             Self::Plugins => "plugins",
+            Self::Pictures => "pictures",
         }
     }
 
@@ -35,6 +38,7 @@ impl Source {
         match kind {
             Kind::Events => Some(Self::Calendars),
             Kind::Agents | Kind::Usage => Some(Self::Plugins),
+            Kind::Picture => Some(Self::Pictures),
             _ => None,
         }
     }
@@ -47,9 +51,25 @@ pub fn missing(kind: Kind, config: &Config) -> Option<Source> {
         Kind::Events => !config.calendars.is_empty(),
         Kind::Agents => is_on(&AGENTS),
         Kind::Usage => is_on(&USAGE),
+        Kind::Picture => first_without_picture(config).is_none(),
         _ => true,
     };
     Source::of(kind).filter(|_| !is_ready)
+}
+
+/// 画像をまだ選んでいない、最初のタイル。どの画面の、何番目のページの、何番目のタイルか。
+pub fn first_without_picture(config: &Config) -> Option<(Board, usize, usize)> {
+    let is_empty =
+        |widget: &Widget| matches!(widget, Widget::Picture(shown) if shown.path.is_none());
+    [Board::Dock, Board::Dashboard]
+        .into_iter()
+        .find_map(|board| {
+            let mut pages = config.pages_of(board)?.iter().enumerate();
+            pages.find_map(|(index, page)| {
+                let mut tiles = page.tiles.iter();
+                Some((board, index, tiles.position(|tile| is_empty(&tile.widget))?))
+            })
+        })
 }
 
 /// `plugin` が渡したものを出す、タイルの種類。
@@ -108,6 +128,25 @@ mod tests {
             assert!(is_placed(&[Kind::Agents, Kind::Events], &config));
             assert!(!is_placed(&[Kind::Agents], &config));
         }
+    }
+
+    #[test]
+    fn first_tile_without_a_picture_is_found() {
+        let tile = |board: &str, column, line| {
+            format!("[[{board}.tiles]]\nwidget = \"picture\"\npos = [{column}, 1]\n{line}\n")
+        };
+        let filled = tile("pages", 1, "path = 'a.png'");
+        let all = |rest: &str| {
+            config(&format!(
+                "[[pages]]\nid = \"a\"\n{filled}[[dashboard.pages]]\nid = \"b\"\n{rest}"
+            ))
+        };
+        assert_eq!(first_without_picture(&all("")), None);
+        let empty = all(&tile("dashboard.pages", 2, ""));
+        assert_eq!(
+            first_without_picture(&empty),
+            Some((Board::Dashboard, 0, 0))
+        );
     }
 
     #[test]

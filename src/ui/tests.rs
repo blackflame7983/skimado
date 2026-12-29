@@ -1,12 +1,15 @@
 //! 画面を出さない試験用のウィンドウに、マウス、指、ホイールの知らせを送る。
 
-use std::{iter, path::Path};
+use std::{fs, iter, path::Path};
 
 use async_channel::Receiver;
 use gpui::{Modifiers, PlatformInput, TestAppContext, VisualTestContext};
 
 use super::*;
-use crate::config;
+use crate::{
+    config::{self, Widget},
+    test_dir::TestDir,
+};
 
 /// 左上の半分がボタンで、ほかは空いている、3ページのドックと、2ページのダッシュボード。
 fn config(edge: &str) -> Config {
@@ -300,4 +303,56 @@ fn wheel_and_touchpad_turn_the_page_under_the_cursor(cx: &mut TestAppContext) {
     screen.act(|view, _, _| view.swipe.wheel = false);
     screen.wheel(ScrollDelta::Lines(point(0., notch)));
     assert_eq!(screen.page(), 2, "切ってある");
+}
+
+/// フォルダーの画像は、押すと次へ進む。1枚だけなら、押せない。
+#[gpui::test]
+fn click_turns_the_picture_of_a_folder(cx: &mut TestAppContext) {
+    turn_pictures(&["1.svg"], &["1.svg", "1.svg"], cx);
+    turn_pictures(&["1.svg", "2.svg"], &["1.svg", "2.svg", "1.svg"], cx);
+}
+
+/// `names` の入ったフォルダーを出し、1回ずつ押して、`seen` の順に出ることを確かめる。
+fn turn_pictures(names: &[&str], seen: &[&str], cx: &mut TestAppContext) {
+    let dir = TestDir::new("dock-pictures");
+    let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"/>"#;
+    for name in names {
+        fs::write(dir.path().join(name), svg).unwrap();
+    }
+    let mut screen = Screen::new("bottom", cx);
+    let text = format!(
+        "version = 1\n[[pages]]\nid = \"a\"\n[[pages.tiles]]\nwidget = \"picture\"\n\
+         pos = [1, 1]\nspan = [6, 2]\npath = '{}'",
+        dir.path().display()
+    );
+    let config = config::parse(&text, Path::new("")).unwrap();
+    let Widget::Picture(picture) = &config.pages.get(config.pages.id(0)).tiles[0].widget else {
+        panic!("画像のタイルがない");
+    };
+    let click = |screen: &mut Screen| {
+        let at = point(px(300.), px(1080.));
+        screen.cx.simulate_click(at, Modifiers::default());
+        screen.cx.run_until_parked();
+    };
+    let file = |screen: &mut Screen| {
+        screen.view.read_with(screen.cx, |view, cx| {
+            let dock = view.decks.as_ref().unwrap().dock.read(cx);
+            let file = dock.pictures.file(picture).unwrap();
+            file.file_name().unwrap().to_owned()
+        })
+    };
+    let show = |screen: &mut Screen| {
+        let view = screen.view.clone();
+        screen
+            .cx
+            .update(|window, cx| view.update(cx, |view, cx| view.show(&config, window, cx)));
+        screen.cx.run_until_parked();
+    };
+    show(&mut screen);
+    for (index, name) in seen.iter().enumerate() {
+        if index > 0 {
+            click(&mut screen);
+        }
+        assert_eq!(file(&mut screen), *name, "{index} 回押したあと");
+    }
 }

@@ -104,6 +104,11 @@ pub fn sight(widget: &Widget, tile: Size<Pixels>, theme: &Theme) -> Sight {
             let share = if rows.is_wide() { share } else { share * 0.8 };
             Sight::new(share, "エージェントの一部の行か、返答", [620., 210.])
         }
+        Widget::Picture(_) => {
+            let is_clear = tile.width.min(tile.height) >= px(100.);
+            let share = if is_clear { 1. } else { 0.7 };
+            Sight::new(share, "画像の細かい所", [300., 220.])
+        }
         Widget::View(view) => of_view(view, tile, theme),
     }
 }
