@@ -371,6 +371,7 @@ fn widget(
         minutes,
         path,
         fit,
+        align,
         every,
         shuffle,
         accent,
@@ -393,6 +394,7 @@ fn widget(
         ("minutes", minutes.as_ref().map(Spanned::span), "timer"),
         ("path", path.as_ref().map(Spanned::span), "picture"),
         ("fit", fit.as_ref().map(Spanned::span), "picture"),
+        ("align", align.as_ref().map(Spanned::span), "picture"),
         ("every", every.as_ref().map(Spanned::span), "picture"),
         ("shuffle", shuffle.as_ref().map(Spanned::span), "picture"),
     ];
@@ -445,7 +447,7 @@ fn widget(
         Kind::Usage => Widget::View(View::Usage(usage::products(source, show)?)),
         Kind::Picture => {
             let shuffle = is_on(shuffle, false);
-            Widget::Picture(picture::picture(source, path, fit, every, shuffle)?)
+            Widget::Picture(picture::picture(source, path, fit, align, every, shuffle)?)
         }
     };
     let frame = Frame {
@@ -1220,16 +1222,18 @@ action = { type = "page", to = "main" }
                 Widget::Picture(Picture {
                     path: None,
                     fit: Fit::Cover,
+                    align: [50, 50],
                     every: 10,
                     shuffle: false,
                 }),
             ),
             (
                 "picture",
-                "path = '絵'\nfit = \"repeat\"\nevery = 60\nshuffle = true",
+                "path = '絵'\nfit = \"repeat\"\nalign = [0, 100]\nevery = 60\nshuffle = true",
                 Widget::Picture(Picture {
                     path: Some(r"C:\Skimado\絵".into()),
                     fit: Fit::Repeat,
+                    align: [0, 100],
                     every: 60,
                     shuffle: true,
                 }),
@@ -1303,6 +1307,9 @@ action = { type = "page", to = "main" }
             ("clock", "every = 5", "every は picture"),
             ("picture", "every = 0", "every は 1 から"),
             ("picture", "path = \" \"", "path が空です"),
+            ("picture", "align = [50, 101]", "align は [左右"),
+            ("picture", "align = [50]", "align は [左右"),
+            ("clock", "align = [50, 50]", "align は picture"),
             ("picture", "fit = \"fill\"", "cover、contain、repeat"),
         ] {
             let error = parse(&format!("{}{line}", single(widget))).expect_err(line);

@@ -158,7 +158,7 @@ impl Settings {
             Widget::Button(button) => self.button_panel(button, window, cx),
             Widget::Picture(picture) => {
                 let items = items::items(widget, &[]);
-                self.picture_panel(picture, items, window, cx)
+                self.picture_panel(shown, picture, items, window, cx)
             }
             _ => {
                 let kind = widget.kind();

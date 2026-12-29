@@ -76,6 +76,7 @@ id = "main"                         # ページを切り替えるボタンが使
 #   "events"    location = true     場所を出す
 #   "picture"   path = 'C:\絵\猫.png'   画像か、画像の入ったフォルダー。省くと、何も出ません
 #               fit = "cover"       cover（タイルを埋める）/ contain（全体を収める）/ repeat（模様のように並べる）
+#               align = [50, 50]    形が違う画像の、左右と上下の位置。0 が左と上、100 が右と下
 #               every = 10          フォルダーのとき、次の画像に替えるまでの分数。1 から 1440 まで
 #               shuffle = false     フォルダーのとき、順番を混ぜる
 #   "agents"    replies = true      最後の返答の書き出しを出す

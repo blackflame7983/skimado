@@ -10,14 +10,15 @@ use std::{
 };
 
 use gpui::{
-    AppContext as _, Context, Img, ObjectFit, Pixels, RenderImage, Size, Styled as _,
-    StyledImage as _, Task, img,
+    AppContext as _, Bounds, Context, Img, ObjectFit, Pixels, Point, RenderImage, Size,
+    Styled as _, StyledImage as _, Task, img, point,
 };
 
 use super::icons;
 use crate::{
     config::{Fit, Picture},
-    picture::{self, Ask, Shown, Step, Trouble},
+    picture::{self, Ask, Shown, Step, Trouble, mark_of, mark_of_all},
+    platform::showing,
 };
 
 /// 前の大きさの絵を代わりに出せるときに、読み直すまで待つ時間。
@@ -27,6 +28,9 @@ const SETTLE: Duration = Duration::from_millis(200);
 
 /// 読めなかったあと、もう一度試すまでの時間。サインインした直後は、つながっていない場所がある。
 const RETRY: Duration = Duration::from_secs(60);
+
+/// 見本が、ドックの出している画像を確かめる間隔。
+const GLANCE: Duration = Duration::from_secs(1);
 
 /// 画像を出す画面。読み終えると、描き直される。
 pub trait HasPictures: Sized + 'static {
@@ -47,6 +51,8 @@ pub struct Pictures {
     shows: HashMap<Key, Show>,
     /// ドックかダッシュボードが、画面に出ているか。
     pub is_awake: bool,
+    /// 自分では替えず、ドックが出している画像に合わせるか。
+    is_mirror: bool,
 }
 
 /// 1つの出し方の、今の画像。
@@ -62,6 +68,10 @@ pub struct Show {
     has_tried: bool,
     /// 次に読む時刻。替えるものがなければ `None`。
     due: Option<Instant>,
+    /// 大きさだけが違う絵を、代わりに出しているか。
+    is_stretched: bool,
+    /// 最後に合わせた、ドックの画像の印。合うファイルがなくても、くり返し探さない。
+    asked: Option<u64>,
     /// 押されて、次の画像を読んでいるか。
     is_turning: bool,
     /// 最後に大きさが変わってから、描いたか。
@@ -71,8 +81,8 @@ pub struct Show {
 }
 
 impl Show {
-    /// `last` は、大きさだけが違う、同じ出し方。
-    fn new(last: Option<&Self>) -> Self {
+    /// `last` は、同じ画像を出している、前のもの。`is_stretched` なら、違うのは大きさだけ。
+    fn new(last: Option<&Self>, is_stretched: bool) -> Self {
         Self {
             file: last.and_then(|last| last.file.clone()),
             count: last.map_or(0, |last| last.count),
@@ -81,6 +91,8 @@ impl Show {
             seed: last.map_or_else(|| RandomState::new().hash_one(()), |last| last.seed),
             has_tried: false,
             due: None,
+            is_stretched,
+            asked: None,
             is_turning: false,
             is_drawn: true,
             work: None,
@@ -93,7 +105,11 @@ impl Show {
             return Some((Step::Next, Duration::ZERO));
         }
         if !self.has_tried {
-            let wait = self.image.as_ref().map_or(Duration::ZERO, |_| SETTLE);
+            let wait = if self.is_stretched {
+                SETTLE
+            } else {
+                Duration::ZERO
+            };
             return Some((Step::Stay, wait));
         }
         let step = self.trouble.map_or(Step::Next, |_| Step::Stay);
@@ -124,6 +140,14 @@ impl Show {
 }
 
 impl Pictures {
+    /// 設定画面の見本のもの。
+    pub fn mirror() -> Self {
+        Self {
+            is_mirror: true,
+            ..Self::default()
+        }
+    }
+
     /// 大きさが変わっていたら、使わなくなった大きさの絵を捨てる。
     pub fn fit(&mut self, area: Size<Pixels>, gap: Pixels, scale: f32) {
         let fitted = Some((area, gap, scale));
@@ -134,7 +158,7 @@ impl Pictures {
     }
 
     /// 前の `forget_unused` から、一度も描いていないものを捨てる。
-    fn forget_unused(&mut self) {
+    pub fn forget_unused(&mut self) {
         self.shows.retain(|_, show| mem::take(&mut show.is_drawn));
     }
 
@@ -157,9 +181,13 @@ impl Pictures {
     ) -> &Show {
         let key = (picture.clone(), size);
         if !self.shows.contains_key(&key) {
-            let mut others = self.shows.iter().filter(|((other, _), _)| other == picture);
-            let last = others.find(|(_, show)| show.image.is_some());
-            let show = Show::new(last.map(|(_, show)| show));
+            // 見せ方や位置だけを変えたときも、同じ画像から続ける。
+            let others = self.shows.iter();
+            let others = others
+                .filter(|((other, _), show)| other.shares_files(picture) && show.image.is_some());
+            let last = others.max_by_key(|((other, _), _)| other == picture);
+            let is_stretched = last.is_some_and(|((other, _), _)| other == picture);
+            let show = Show::new(last.map(|(_, show)| show), is_stretched);
             self.shows.insert(key.clone(), show);
         }
         self.work(&key, cx);
@@ -182,6 +210,12 @@ impl Pictures {
         show.file.as_deref()
     }
 
+    /// `picture` の、読み終えた画像。
+    pub fn image(&self, picture: &Picture) -> Option<&Arc<RenderImage>> {
+        let mut shows = self.shows.iter();
+        shows.find_map(|((other, _), show)| show.image.as_ref().filter(|_| other == picture))
+    }
+
     /// 次の画像に進める。
     pub fn turn<T: HasPictures>(&mut self, picture: &Picture, size: [u32; 2], cx: &Context<T>) {
         let key = (picture.clone(), size);
@@ -199,10 +233,18 @@ impl Pictures {
         let Some(show) = self.shows.get_mut(key).filter(|show| show.work.is_none()) else {
             return;
         };
-        let Some((step, wait)) = show.next(Instant::now()) else {
+        let Some((mut step, mut wait)) = show.next(Instant::now()) else {
             return;
         };
-        let ask = Ask {
+        let is_mirror = self.is_mirror;
+        if is_mirror && step == Step::Next {
+            wait = GLANCE;
+        }
+        if is_mirror && let Some(asked) = showing::read(mark_of_all(&key.0)) {
+            step = Step::To(asked);
+        }
+        let last_asked = show.asked;
+        let mut ask = Ask {
             picture: key.0.clone(),
             last: show.file.clone(),
             step,
@@ -227,11 +269,32 @@ impl Pictures {
                     return;
                 }
             }
+            if is_mirror && wait == GLANCE {
+                let asked = showing::read(mark_of_all(&key.0));
+                let Some(asked) = asked.filter(|_| asked != last_asked) else {
+                    let _ = screen.update(cx, |screen, cx| {
+                        screen.pictures().rest(&key);
+                        screen.pictures().work(&key, cx);
+                    });
+                    return;
+                };
+                step = Step::To(asked);
+                ask.step = step;
+            }
             let got = cx
                 .background_spawn(async move { picture::show(&ask) })
                 .await;
             let _ = screen.update(cx, |screen, cx| {
                 if let Some(show) = screen.pictures().shows.get_mut(&key) {
+                    if let Ok(shown) = got.as_ref()
+                        && shown.count > 1
+                        && !is_mirror
+                    {
+                        showing::write(mark_of_all(&key.0), mark_of(&shown.file));
+                    }
+                    if let Step::To(asked) = step {
+                        show.asked = Some(asked);
+                    }
                     let every = Duration::from_secs(u64::from(key.0.every) * 60);
                     show.store(got, every, Instant::now());
                     show.work = None;
@@ -249,22 +312,55 @@ impl Pictures {
     }
 }
 
-/// タイルの縁まで敷いた `image`。
-pub fn draw(image: Arc<RenderImage>, fit: Fit, radius: Pixels) -> Img {
+/// `size` のタイルに敷いた `image`。
+pub fn draw(image: Arc<RenderImage>, picture: &Picture, size: Size<Pixels>, radius: Pixels) -> Img {
+    let bounds = match picture.fit {
+        // 切り取りと並べる計算は、読むときに済ませた。
+        Fit::Cover | Fit::Repeat => Bounds::new(Point::default(), size),
+        Fit::Contain => spread(&image, picture.fit, picture.align.map(f32::from), size),
+    };
+    place(image, bounds).rounded(radius)
+}
+
+/// `bounds` に置いた `image`。形が違えば、はみ出す分を隠す。
+pub fn place(image: Arc<RenderImage>, bounds: Bounds<Pixels>) -> Img {
     img(image)
         .absolute()
-        .top_0()
-        .left_0()
-        .size_full()
-        .rounded(radius)
-        .object_fit(match fit {
-            Fit::Cover | Fit::Repeat => ObjectFit::Cover,
-            Fit::Contain => ObjectFit::Contain,
-        })
+        .left(bounds.left())
+        .top(bounds.top())
+        .w(bounds.size.width)
+        .h(bounds.size.height)
+        .object_fit(ObjectFit::Cover)
+}
+
+/// 切り取る前の `image` を、`size` のタイルに合わせて置く所。`Fit::Cover` なら、タイルからはみ出す。
+///
+/// `align` は、`Picture` と同じ割合。
+pub fn spread(
+    image: &RenderImage,
+    fit: Fit,
+    align: [f32; 2],
+    size: Size<Pixels>,
+) -> Bounds<Pixels> {
+    let own = image.size(0).map(|side| side.0.max(1) as f32);
+    let ratios = (size.width / own.width, size.height / own.height);
+    let ratio = match fit {
+        Fit::Cover | Fit::Repeat => ratios.0.max(ratios.1),
+        Fit::Contain => ratios.0.min(ratios.1),
+    };
+    let shown = own.map(|side| ratio * side);
+    let rest = size - shown;
+    let from = point(
+        rest.width * (align[0] / 100.),
+        rest.height * (align[1] / 100.),
+    );
+    Bounds::new(from, shown)
 }
 
 #[cfg(test)]
 mod tests {
+    use gpui::px;
+
     use super::*;
     use crate::platform::icon::Icon;
 
@@ -285,7 +381,7 @@ mod tests {
     #[test]
     fn only_a_folder_with_more_pictures_turns_by_itself() {
         let now = Instant::now();
-        let mut show = Show::new(None);
+        let mut show = Show::new(None, false);
         assert_eq!(show.next(now), Some((Step::Stay, Duration::ZERO)));
         show.store(shown(1), EVERY, now);
         assert_eq!(show.next(now), None);
@@ -302,7 +398,7 @@ mod tests {
     #[test]
     fn last_picture_stays_while_it_cannot_be_read_again() {
         let now = Instant::now();
-        let mut show = Show::new(None);
+        let mut show = Show::new(None, false);
         show.store(shown(1), EVERY, now);
         show.store(Err(Trouble::Missing), EVERY, now);
         assert!(show.image.is_some());
@@ -310,11 +406,33 @@ mod tests {
     }
 
     #[test]
+    fn picture_is_moved_by_the_part_that_does_not_fit() {
+        let image = icons::render_image(icons::pixels(Icon {
+            width: 40,
+            height: 20,
+            bgra: vec![0; 40 * 20 * 4],
+        }));
+        let size = Size::new(px(100.), px(100.));
+        for (fit, align, from, shown) in [
+            (Fit::Cover, [0., 50.], [0., 0.], [200., 100.]),
+            (Fit::Cover, [75., 50.], [-75., 0.], [200., 100.]),
+            (Fit::Contain, [0., 100.], [0., 50.], [100., 50.]),
+        ] {
+            let bounds = spread(&image, fit, align, size);
+            let expected = Bounds::new(
+                point(px(from[0]), px(from[1])),
+                Size::new(px(shown[0]), px(shown[1])),
+            );
+            assert_eq!(bounds, expected);
+        }
+    }
+
+    #[test]
     fn other_size_starts_from_the_same_picture() {
         let now = Instant::now();
-        let mut last = Show::new(None);
+        let mut last = Show::new(None, false);
         last.store(shown(3), EVERY, now);
-        let show = Show::new(Some(&last));
+        let show = Show::new(Some(&last), true);
         assert_eq!((&show.file, show.seed), (&last.file, last.seed));
         assert_eq!(show.next(now), Some((Step::Stay, SETTLE)));
     }

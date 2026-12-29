@@ -50,11 +50,10 @@ fn draw(svg: &[u8], plan: impl FnOnce([f32; 2]) -> Plan) -> Option<Icon> {
         .inspect_err(|_| log::warn!("SVG を読めません"))
         .ok()?;
     let own = [tree.size().width(), tree.size().height()];
-    let Plan { scaled, crop } = plan(own);
+    let Plan { scaled, crop, from } = plan(own);
     let mut pixmap = Pixmap::new(crop[0], crop[1])?;
-    let shift = [0, 1].map(|side| (scaled[side] - crop[side]) as f32 / 2.);
     let place = Transform::from_scale(scaled[0] as f32 / own[0], scaled[1] as f32 / own[1])
-        .post_translate(-shift[0], -shift[1]);
+        .post_translate(-(from[0] as f32), -(from[1] as f32));
     resvg::render(&tree, place, &mut pixmap.as_mut());
     let bgra = pixmap.pixels().iter().flat_map(|pixel| {
         let color = pixel.demultiply();
@@ -77,6 +76,7 @@ mod tests {
         Plan {
             scaled: own,
             crop: own,
+            from: [0, 0],
         }
     }
 
@@ -96,11 +96,12 @@ mod tests {
     }
 
     #[test]
-    fn picture_is_cut_from_the_middle() {
+    fn picture_is_cut_where_it_was_asked() {
         let half = svg(r##"<rect x="20" width="20" height="40" fill="#0000ff"/>"##);
         let cut = |_| Plan {
             scaled: [80, 80],
             crop: [20, 10],
+            from: [30, 35],
         };
         let icon = draw(half.as_bytes(), cut).unwrap();
         assert_eq!((icon.width, icon.height), (20, 10));

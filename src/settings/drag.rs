@@ -18,6 +18,8 @@ pub enum Held {
     Corner(usize),
     /// 選んだタイルの `item` 番目の項目の、`row` 番目の行。
     Row { item: usize, row: usize },
+    /// 画像のタイルの、位置を決める欄の画像。
+    Picture,
     /// ページのタブ。
     Tab(usize),
 }

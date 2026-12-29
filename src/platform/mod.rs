@@ -27,6 +27,7 @@ pub mod picture;
 pub mod process;
 pub mod protect;
 pub mod settings_window;
+pub mod showing;
 pub mod single_instance;
 pub mod system;
 pub mod text;

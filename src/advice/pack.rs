@@ -547,6 +547,7 @@ mod tests {
             Widget::Picture(Picture {
                 path: None,
                 fit: Fit::Cover,
+                align: [50, 50],
                 every: 10,
                 shuffle: false,
             }),

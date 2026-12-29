@@ -195,6 +195,7 @@ pub struct Tile {
     /// ここから `shuffle` までは、`picture` だけが使う。
     pub path: Option<Spanned<String>>,
     pub fit: Option<Spanned<Fit>>,
+    pub align: Option<Spanned<Vec<u32>>>,
     pub every: Option<Spanned<u32>>,
     pub shuffle: Option<Spanned<bool>>,
     /// このタイルだけの色。どの種類にも書ける。

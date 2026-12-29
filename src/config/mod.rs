@@ -38,7 +38,7 @@ pub use self::{
     keys::{Key, KeyChord},
     look::{Colors, FontName, IconStyle, Look, Material, Paint, Rgb, TileColors},
     parse::{glyph, parse, widgets},
-    picture::{Fit, Picture, is_picture},
+    picture::{CENTER, Fit, Picture, is_picture},
     place::{Landing, Place},
     schema::Kind,
     system::Metric,
@@ -293,10 +293,11 @@ pub struct Page {
 }
 
 impl Page {
-    /// `picture` を出すタイルがあるか。
-    pub fn has_picture(&self, picture: &Picture) -> bool {
+    /// `picture` と同じ画像を出すタイルがあるか。見せ方は、違ってもよい。
+    pub fn shows_files_of(&self, picture: &Picture) -> bool {
         let mut widgets = self.tiles.iter().map(|tile| &tile.widget);
-        widgets.any(|widget| matches!(widget, Widget::Picture(shown) if shown == picture))
+        widgets
+            .any(|widget| matches!(widget, Widget::Picture(shown) if shown.shares_files(picture)))
     }
 }
 

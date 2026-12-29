@@ -5,7 +5,10 @@
 mod album;
 mod vector;
 
-use std::path::PathBuf;
+use std::{
+    hash::{DefaultHasher, Hash, Hasher as _},
+    path::{Path, PathBuf},
+};
 
 use crate::{
     config::{Fit, Picture},
@@ -38,6 +41,8 @@ pub enum Step {
     /// 前の画像のまま。なければ、最初のもの。
     Stay,
     Next,
+    /// この印の画像。なければ、`Stay` と同じ。
+    To(u64),
 }
 
 pub struct Shown {
@@ -72,6 +77,23 @@ impl Trouble {
     }
 }
 
+/// ドックと設定画面のどちらで計算しても、同じになる値。0 にはならない。
+fn mark(of: impl Hash) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    of.hash(&mut hasher);
+    hasher.finish().max(1)
+}
+
+/// 画像のファイルの印。場所や名前は、ここからはわからない。
+pub fn mark_of(file: &Path) -> u64 {
+    mark(file)
+}
+
+/// 同じ画像を同じ順に出すタイルの印。
+pub fn mark_of_all(picture: &Picture) -> u64 {
+    mark((&picture.path, picture.shuffle))
+}
+
 /// `ask` の画像を読む。読めないものは飛ばす。
 pub fn show(ask: &Ask) -> Result<Shown, Trouble> {
     let path = ask.picture.path.as_deref().ok_or(Trouble::Missing)?;
@@ -85,7 +107,13 @@ pub fn show(ask: &Ask) -> Result<Shown, Trouble> {
     }
     let seed = ask.picture.shuffle.then_some(ask.seed);
     let mut files = album::after(album.files, ask.last.as_deref(), seed);
-    if ask.step == Step::Stay && files.last() == ask.last.as_ref() {
+    let asked = match ask.step {
+        Step::To(asked) => files.iter().position(|file| mark_of(file) == asked),
+        Step::Stay | Step::Next => None,
+    };
+    if let Some(asked) = asked {
+        files.rotate_left(asked);
+    } else if ask.step != Step::Next && files.last() == ask.last.as_ref() {
         files.rotate_right(1);
     }
     let mut files = files.into_iter().take(TRIES);
@@ -100,19 +128,21 @@ pub fn show(ask: &Ask) -> Result<Shown, Trouble> {
     found.ok_or(Trouble::Unreadable)
 }
 
-fn render(file: &std::path::Path, ask: &Ask) -> Option<Icon> {
+fn render(file: &Path, ask: &Ask) -> Option<Icon> {
     let (fit, size) = (ask.picture.fit, ask.size);
+    let align = ask.picture.align;
     let is_vector = file
         .extension()
         .is_some_and(|extension| extension.eq_ignore_ascii_case("svg"));
     let pixels = match is_vector {
         true => vector::read(file, |own| {
-            plan(own.map(|side| side * ask.scale), size, fit, true)
+            plan(own.map(|side| side * ask.scale), size, fit, align, true)
         }),
         false => {
             // 模様の大きさは、SVG と同じく、画面の倍率に合わせる。
             let scale = if fit == Fit::Repeat { ask.scale } else { 1. };
-            let own = |own: [u32; 2]| plan(own.map(|side| side as f32 * scale), size, fit, false);
+            let own =
+                |own: [u32; 2]| plan(own.map(|side| side as f32 * scale), size, fit, align, false);
             // 理由の文に、場所や名前は入らない。
             picture::read(file, own)
                 .inspect_err(|error| log::warn!("画像を読めません: {}", error.code()))
@@ -128,7 +158,7 @@ fn render(file: &std::path::Path, ask: &Ask) -> Option<Icon> {
 /// もとの大きさが `own` の絵を、`tile` のタイルに合わせる大きさ。
 ///
 /// 写真は、読むときには拡大しない。足りない分は、描くときに広げる。
-fn plan(own: [f32; 2], tile: [u32; 2], fit: Fit, can_grow: bool) -> Plan {
+fn plan(own: [f32; 2], tile: [u32; 2], fit: Fit, align: [u8; 2], can_grow: bool) -> Plan {
     let ratios = [0, 1].map(|side| tile[side] as f32 / own[side].max(f32::MIN_POSITIVE));
     let share = match fit {
         Fit::Cover => ratios[0].max(ratios[1]),
@@ -136,13 +166,19 @@ fn plan(own: [f32; 2], tile: [u32; 2], fit: Fit, can_grow: bool) -> Plan {
         // 大きな絵でも、繰り返しだとわかるように、短い辺に2つは入れる。
         Fit::Repeat => (tile[0].min(tile[1]) as f32 / 2. / own[0].max(own[1])).min(1.),
     };
+    let full = share;
     let share = if can_grow { share } else { share.min(1.) };
     let scaled = own.map(|side| (side * share).round().max(1.) as u32);
     let crop = match fit {
-        Fit::Cover => [0, 1].map(|side| scaled[side].min(tile[side].max(1))),
+        // 拡大しないときも、タイルと同じ形に切る。
+        Fit::Cover => [0, 1].map(|side| {
+            let shown = (tile[side] as f32 * share / full).round() as u32;
+            shown.clamp(1, scaled[side])
+        }),
         Fit::Contain | Fit::Repeat => scaled,
     };
-    Plan { scaled, crop }
+    let from = [0, 1].map(|side| (scaled[side] - crop[side]) * u32::from(align[side]) / 100);
+    Plan { scaled, crop, from }
 }
 
 /// `cell` を、左上から並べて `size` を埋める。
@@ -163,10 +199,10 @@ fn repeat(cell: &Icon, size: [u32; 2]) -> Icon {
 
 #[cfg(test)]
 mod tests {
-    use std::{fs, path::Path};
+    use std::fs;
 
     use super::*;
-    use crate::test_dir::TestDir;
+    use crate::{config::CENTER, test_dir::TestDir};
 
     const RED: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width="20" height="10"><rect width="20" height="10" fill="#ff0000"/></svg>"##;
 
@@ -175,6 +211,7 @@ mod tests {
             picture: Picture {
                 path: Some(path.to_owned()),
                 fit,
+                align: CENTER,
                 every: 10,
                 shuffle: false,
             },
@@ -197,7 +234,7 @@ mod tests {
             ([4000., 3000.], Fit::Cover, false, [200, 150], [200, 100]),
             ([4000., 3000.], Fit::Contain, false, [133, 100], [133, 100]),
             ([3000., 4000.], Fit::Cover, false, [200, 267], [200, 100]),
-            ([40., 40.], Fit::Cover, false, [40, 40], [40, 40]),
+            ([40., 40.], Fit::Cover, false, [40, 40], [40, 20]),
             ([40., 40.], Fit::Cover, true, [200, 200], [200, 100]),
             ([40., 40.], Fit::Contain, true, [100, 100], [100, 100]),
             ([24., 24.], Fit::Repeat, true, [24, 24], [24, 24]),
@@ -205,8 +242,21 @@ mod tests {
             // 細長い絵でも、なくならない。
             ([10000., 1.], Fit::Contain, false, [200, 1], [200, 1]),
         ] {
-            let plan = plan(own, tile, fit, can_grow);
-            assert_eq!(plan, Plan { scaled, crop }, "{own:?} {fit:?}");
+            let plan = plan(own, tile, fit, CENTER, can_grow);
+            let from = [0, 1].map(|side| (scaled[side] - crop[side]) / 2);
+            assert_eq!(plan, Plan { scaled, crop, from }, "{own:?} {fit:?}");
+        }
+    }
+
+    #[test]
+    fn covering_picture_is_cut_at_the_chosen_place() {
+        for (own, align, from) in [
+            ([4000., 3000.], [50, 0], [0, 0]),
+            ([4000., 3000.], [0, 100], [0, 50]),
+            ([4000., 1000.], [25, 50], [50, 0]),
+        ] {
+            let plan = plan(own, [200, 100], Fit::Cover, align, false);
+            assert_eq!(plan.from, from, "{own:?} {align:?}");
         }
     }
 
@@ -247,6 +297,22 @@ mod tests {
             ask.last = Some(shown.file);
         }
         assert_eq!(seen, ["1.svg", "1.svg", "4.svg", "1.svg"]);
+    }
+
+    #[test]
+    fn picture_with_the_asked_mark_is_shown() {
+        let dir = TestDir::new("picture-marked");
+        let path = dir.path();
+        for name in ["1.svg", "2.svg", "3.svg"] {
+            fs::write(path.join(name), RED).unwrap();
+        }
+        let mut ask = ask(path, Fit::Cover);
+        ask.last = Some(path.join("2.svg"));
+        ask.step = Step::To(mark_of(&path.join("3.svg")));
+        assert_eq!(show(&ask).ok().unwrap().file, path.join("3.svg"));
+        // 消えたファイルの印なら、前のまま。
+        ask.step = Step::To(1);
+        assert_eq!(show(&ask).ok().unwrap().file, path.join("2.svg"));
     }
 
     #[test]

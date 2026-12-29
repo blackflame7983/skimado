@@ -149,7 +149,7 @@ impl HasPictures for Deck {
     fn shows_picture(&self, picture: &Picture) -> bool {
         self.pictures.is_awake
             && shown(self.slide.position(), self.pages.last())
-                .any(|index| self.pages.get(self.pages.id(index)).has_picture(picture))
+                .any(|index| self.pages.get(self.pages.id(index)).shows_files_of(picture))
     }
 }
 
@@ -787,7 +787,7 @@ impl Deck {
             let lines = trouble.map(|lines| part::note(&lines, inner, theme));
             return tile.children(words(lines.unwrap_or_default()));
         };
-        let image = pictures::draw(image, picture.fit, theme.radius);
+        let image = pictures::draw(image, picture, bounds.size, theme.radius);
         let tile = tile.child(image);
         if !self.pictures.can_turn(picture) {
             return tile;

@@ -136,7 +136,7 @@ impl Boards {
             tints: Tints::new(window, cx),
             drives: system::fixed_drives(),
             icons: Icons::default(),
-            pictures: Pictures::default(),
+            pictures: Pictures::mirror(),
             trash: Rc::default(),
             tabs: ScrollHandle::new(),
             focus: cx.focus_handle(),
@@ -146,6 +146,8 @@ impl Boards {
     /// 設定が変わった。引いていたものは、もうないかもしれない。
     pub fn follow(&mut self, old: &Config, new: &Config) {
         self.drag = None;
+        // 位置を変えるたびに、前の絵が残らないようにする。
+        self.pictures.forget_unused();
         for (chosen, board) in [
             (&mut self.dock, Board::Dock),
             (&mut self.dashboard, Board::Dashboard),
@@ -624,7 +626,7 @@ impl Settings {
                 self.turn_to(page, window, cx);
                 self.shown().is_some_and(|shown| shown.index == page)
             }
-            Held::Corner(_) | Held::Row { .. } => true,
+            Held::Corner(_) | Held::Row { .. } | Held::Picture => true,
         };
         // 欄の文字を書けずに断ったときも、欄を離れる。もう一度押せば、選べる。
         self.boards.focus.focus(window, cx);
@@ -673,6 +675,7 @@ impl Settings {
                 }
                 return;
             }
+            Held::Picture => self.realigned(drag.travel(), window),
             Held::Row { item, row } => self.sorted(&shown, item, row, drag.travel()),
             Held::Tile(tile) | Held::Corner(tile) => {
                 let place = self.mini(&shown, window).target(drag.held, drag.travel());

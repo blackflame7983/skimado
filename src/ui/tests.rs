@@ -8,6 +8,8 @@ use gpui::{Modifiers, PlatformInput, TestAppContext, VisualTestContext};
 use super::*;
 use crate::{
     config::{self, Widget},
+    picture::{mark_of, mark_of_all},
+    platform::showing,
     test_dir::TestDir,
 };
 
@@ -354,5 +356,9 @@ fn turn_pictures(names: &[&str], seen: &[&str], cx: &mut TestAppContext) {
             click(&mut screen);
         }
         assert_eq!(file(&mut screen), *name, "{index} 回押したあと");
+        // 設定画面の見本は、この印を見て、同じ画像を出す。
+        let shown = showing::read(mark_of_all(picture));
+        let expected = (names.len() > 1).then(|| mark_of(&dir.path().join(name)));
+        assert_eq!(shown, expected, "{index} 回押したあとの印");
     }
 }

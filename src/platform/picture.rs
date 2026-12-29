@@ -18,8 +18,10 @@ use super::{icon::Icon, media::block_on};
 pub struct Plan {
     /// 絵の全体の、幅と高さ。
     pub scaled: [u32; 2],
-    /// 真ん中から切り取る、幅と高さ。`scaled` を超えない。
+    /// 切り取る、幅と高さ。`scaled` を超えない。
     pub crop: [u32; 2],
+    /// 切り取る所の、左上。
+    pub from: [u32; 2],
 }
 
 /// `path` の画像。`plan` には、もとの幅と高さを渡す。読み終えるまで戻らない。
@@ -41,7 +43,7 @@ async fn decode(stream: &IRandomAccessStream, plan: impl FnOnce([u32; 2]) -> Pla
         decoder.OrientedPixelWidth()?,
         decoder.OrientedPixelHeight()?,
     ];
-    let Plan { scaled, crop } = plan(shown);
+    let Plan { scaled, crop, from } = plan(shown);
     // 縮める大きさは、向きを直す前の幅と高さで、切り取る所は、直したあとの位置で決める【実測】。
     let [width, height] = match raw == shown {
         true => scaled,
@@ -51,8 +53,8 @@ async fn decode(stream: &IRandomAccessStream, plan: impl FnOnce([u32; 2]) -> Pla
     transform.SetScaledWidth(width)?;
     transform.SetScaledHeight(height)?;
     transform.SetBounds(BitmapBounds {
-        X: (scaled[0] - crop[0]) / 2,
-        Y: (scaled[1] - crop[1]) / 2,
+        X: from[0],
+        Y: from[1],
         Width: crop[0],
         Height: crop[1],
     })?;
@@ -134,7 +136,8 @@ mod tests {
                 assert_eq!(own, shown, "向き {turn}");
                 let scaled = own.map(|side| side / 2);
                 let crop = [scaled[0], scaled[1].min(10)];
-                Plan { scaled, crop }
+                let from = [0, (scaled[1] - crop[1]) / 2];
+                Plan { scaled, crop, from }
             })
             .unwrap();
             assert_eq!([icon.width, icon.height], [shown[0] / 2, 10]);
@@ -148,10 +151,11 @@ mod tests {
     }
 
     #[test]
-    fn large_photo_is_cut_from_the_middle_and_a_broken_one_is_an_error() {
+    fn large_photo_is_cut_and_a_broken_one_is_an_error() {
         let icon = read(Path::new("assets/skimado.ico"), |[width, height]| Plan {
             scaled: [width, height],
             crop: [width, height / 2],
+            from: [0, height / 2],
         });
         let icon = icon.unwrap();
         assert_eq!(icon.width, icon.height * 2);
@@ -159,6 +163,7 @@ mod tests {
         let whole = |own| Plan {
             scaled: own,
             crop: own,
+            from: [0, 0],
         };
         assert!(read(Path::new("Cargo.toml"), whole).is_err());
         assert!(read(Path::new("assets/no-such-file"), whole).is_err());
