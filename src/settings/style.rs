@@ -11,6 +11,8 @@ pub fn font() -> &'static str {
         Language::Japanese => "Yu Gothic UI",
         // Yu Gothic UI では、パスの「\」が円記号になる。
         Language::English => "Segoe UI",
+        // 簡体字の形は、中国語の書体で決まる。
+        Language::SimplifiedChinese => "Microsoft YaHei UI",
     }
 }
 

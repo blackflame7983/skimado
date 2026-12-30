@@ -6,16 +6,27 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use gpui::{Font, FontId, FontWeight, Pixels, TextRun, TextSystem, WindowTextSystem, font, px};
 
-/// 何も選んでいないときの書体。
-pub const USUAL: &str = "Yu Gothic UI";
+use crate::text::{self, Language};
+
+/// 幅の表を、下の `known_width` に持っている書体。
+const KNOWN: &str = "Yu Gothic UI";
 /// 省略記号。入りきらない文字の代わりに、末尾に付ける。
 const ELLIPSIS: &str = "…";
+
+/// 何も選んでいないときの書体。
+pub fn usual() -> &'static str {
+    match text::language() {
+        Language::Japanese | Language::English => KNOWN,
+        // 日本語の書体には簡体字の一部がなく、代わりの書体が1文字ずつ混ざる。
+        Language::SimplifiedChinese => "Microsoft YaHei UI",
+    }
+}
 
 /// 書体の名前と、幅の表。表は、プログラムが終わるまで残す。
 #[derive(Clone, Copy)]
 pub struct Face {
     pub name: &'static str,
-    /// `USUAL` なら `None`。見て決めた、少し広めの幅を使う。
+    /// `KNOWN` なら `None`。見て決めた、少し広めの幅を使う。
     table: Option<&'static Table>,
 }
 
@@ -73,7 +84,7 @@ impl Table {
 impl Default for Face {
     fn default() -> Self {
         Self {
-            name: USUAL,
+            name: KNOWN,
             table: None,
         }
     }
@@ -91,11 +102,11 @@ impl Face {
     ///
     /// この PC に入っていなければ、GPUI が代わりに使う書体の幅になる。
     pub fn of(name: &'static str, system: &Arc<TextSystem>) -> Self {
-        static KNOWN: Mutex<Vec<Face>> = Mutex::new(Vec::new());
-        if name == USUAL {
+        static MEASURED: Mutex<Vec<Face>> = Mutex::new(Vec::new());
+        if name == KNOWN {
             return Self::default();
         }
-        let mut known = KNOWN.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut known = MEASURED.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some(face) = known.iter().find(|face| face.name == name) {
             return *face;
         }
@@ -113,7 +124,7 @@ impl Face {
     pub fn width(&self, text: &str, size: Pixels) -> Pixels {
         let letter = |letter| match self.table {
             Some(table) => table.width(letter),
-            None => usual_width(letter),
+            None => known_width(letter),
         };
         size * text.chars().map(letter).sum::<f32>()
     }
@@ -149,8 +160,8 @@ impl Face {
     }
 }
 
-/// `USUAL` の、大きさを 1 としたときの幅。
-fn usual_width(letter: char) -> f32 {
+/// `KNOWN` の、大きさを 1 としたときの幅。
+fn known_width(letter: char) -> f32 {
     match letter {
         '.' | ':' => 0.245,
         ',' | ';' | '·' => 0.25,

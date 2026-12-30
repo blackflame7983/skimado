@@ -6,7 +6,7 @@ use gpui::{
 
 use crate::{
     config::{Colors, IconStyle, Look, Material, Rgb, TileColors},
-    face::{Face, USUAL},
+    face::{self, Face},
 };
 
 /// 強調の色の上の文字と、その地のコントラストの下限。
@@ -153,7 +153,7 @@ impl Theme {
 
     /// `look` の値に、フォントの幅も合わせたもの。文字を並べるときは、こちらを使う。
     pub fn shown(look: &Look, cx: &App) -> Self {
-        let name = look.font.map_or(USUAL, |font| font.0);
+        let name = look.font.map_or_else(face::usual, |font| font.0);
         Self {
             face: Face::of(name, cx.text_system()),
             ..Self::new(look)

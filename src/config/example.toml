@@ -3,7 +3,7 @@
 
 version = 1
 
-# 画面の言語です。ja / en。書かなければ、Windows の表示言語に合わせます。
+# 画面の言語です。ja / en / zh-CN。書かなければ、Windows の表示言語に合わせます。
 # language = "ja"
 
 [monitor]

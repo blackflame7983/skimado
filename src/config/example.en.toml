@@ -3,7 +3,7 @@
 
 version = 1
 
-# Language: ja / en. If you leave it out, it follows the display language of Windows.
+# Language: ja / en / zh-CN. If you leave it out, it follows the display language of Windows.
 # language = "en"
 
 [monitor]

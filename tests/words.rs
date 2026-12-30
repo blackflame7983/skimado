@@ -16,8 +16,13 @@ const PAGES: [&str; 4] = [
 ];
 /// 画面の文。
 const TEXT: &str = "locales/ja.toml";
-/// 訳した画面の文。
-const TRANSLATED: [&str; 1] = ["locales/en.toml"];
+/// 文字の種類。
+type Letters = fn(char) -> bool;
+/// 訳した画面の文と、その中に残っていてはいけない文字。
+const TRANSLATED: [(&str, Letters); 2] = [
+    ("locales/en.toml", is_japanese),
+    ("locales/zh-CN.toml", is_kana),
+];
 /// 直に書いてよいもの。AI に渡す説明と、試験と、その言語で書く言語の名前。
 const HIDDEN: [&str; 4] = ["src/mcp", "src/advice", "src/design.rs", "src/text.rs"];
 /// 使わない言葉を含むが、別の意味の言葉。
@@ -59,11 +64,9 @@ fn words_follow_the_glossary() {
 
 #[test]
 fn nothing_is_left_untranslated() {
-    for file in TRANSLATED {
+    for (file, is_left) in TRANSLATED {
         let texts = texts(file).into_iter();
-        let found: Vec<_> = texts
-            .filter(|(_, text)| text.contains(is_japanese))
-            .collect();
+        let found: Vec<_> = texts.filter(|(_, text)| text.contains(is_left)).collect();
         assert!(found.is_empty(), "訳していない文があります: {found:?}");
     }
 }
@@ -268,6 +271,11 @@ fn collect(tokens: TokenStream, texts: &mut Vec<String>) {
 /// かな、漢字と、「、」や全角の空白などの記号。
 fn is_japanese(letter: char) -> bool {
     ('\u{3000}'..='\u{9fff}').contains(&letter)
+}
+
+/// 中国語にはない文字。「・」は、どちらでも使わない。
+fn is_kana(letter: char) -> bool {
+    ('\u{3041}'..='\u{30ff}').contains(&letter)
 }
 
 fn is_path(token: &TokenTree) -> bool {

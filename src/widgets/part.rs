@@ -277,6 +277,9 @@ pub mod tests {
             outer.contains(&inner.origin) && outer.contains(&inner.bottom_right())
         };
         let whole = Bounds::new(point(px(0.), px(0.)), tile);
+        // 上から順に見れば、下の端より下で始まるものとは、もう重ならない。
+        let mut parts: Vec<_> = parts.iter().collect();
+        parts.sort_by(|a, b| a.bounds.top().partial_cmp(&b.bounds.top()).unwrap());
         for (index, part) in parts.iter().enumerate() {
             assert!(contains(&whole, &part.bounds), "{tile:?} {part:?}");
             if let Shape::Text {
@@ -291,7 +294,8 @@ pub mod tests {
                     "{tile:?} {part:?}"
                 );
             }
-            for other in &parts[..index] {
+            let below = parts[index + 1..].iter();
+            for other in below.take_while(|other| other.bounds.top() < part.bounds.bottom()) {
                 let (a, b) = (&part.bounds, &other.bounds);
                 if !a.inset(SLACK).intersects(&b.inset(SLACK)) {
                     continue;
@@ -317,6 +321,22 @@ pub mod tests {
                 Shape::Fill(_) | Shape::Plate { .. } => None,
             })
             .collect()
+    }
+
+    /// 重なりは、どの順に並べても、縦に少しだけでも見つかる。
+    #[test]
+    fn overlap_is_found_in_any_order() {
+        let at = |x: f32, y: f32| Part {
+            bounds: Bounds::new(point(px(x), px(y)), size(px(20.), px(20.))),
+            shape: Shape::Fill(Theme::default().text),
+        };
+        let tile = size(px(100.), px(100.));
+        let is_fine = |parts: [Part; 3]| {
+            std::panic::catch_unwind(|| check(&parts, tile, &Theme::default())).is_ok()
+        };
+        assert!(is_fine([at(0., 40.), at(0., 0.), at(0., 20.)]));
+        assert!(!is_fine([at(0., 40.), at(0., 0.), at(5., 21.)]));
+        assert!(!is_fine([at(5., 19.), at(50., 0.), at(0., 0.)]));
     }
 
     #[test]

@@ -13,8 +13,7 @@ use super::{
 };
 use crate::{
     config::{Change, FontName},
-    face::USUAL,
-    text,
+    face, text,
 };
 
 /// 一覧の1行。名前と、その書体で書いた見本。
@@ -28,7 +27,7 @@ pub struct Choice {
 impl Choice {
     fn usual() -> Self {
         Self {
-            name: text::fonts::usual(USUAL).into(),
+            name: text::fonts::usual(face::usual()).into(),
             value: None,
         }
     }
@@ -49,7 +48,7 @@ impl SelectItem for Choice {
     }
 
     fn render(&self, _: &mut Window, _: &mut App) -> impl IntoElement {
-        let family = self.value.map_or(USUAL, |name| name.0);
+        let family = self.value.map_or_else(face::usual, |name| name.0);
         div()
             .h(TOUCHABLE - px(8.))
             .flex()
@@ -122,7 +121,7 @@ impl Settings {
 
     /// 欄を、設定に合わせる。
     pub fn follow_font(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let chosen = self.config.look.font.filter(|font| font.0 != USUAL);
+        let chosen = self.config.look.font.filter(|font| font.0 != face::usual());
         let found = &self.fonts.found;
         // 一覧にないものも、今の値としては出す。入っていないものと、英語の名前で書いたもの。
         let unlisted = chosen.filter(|font| !found.contains(font));
@@ -152,14 +151,14 @@ impl Settings {
     }
 }
 
-/// 数字と英字のある書体。日本語のあるものを、前に並べる。
+/// 数字と英字のある書体。今の言語の文字があるものを、前に並べる。
 ///
 /// 絵文字や記号だけの書体を選ぶと、何も読めなくなる。
 fn usable(system: &TextSystem) -> Vec<FontName> {
     let names = system.all_font_names();
     let mut found: Vec<_> = names
         .iter()
-        .filter(|name| *name != USUAL)
+        .filter(|name| *name != face::usual())
         .filter_map(|name| {
             let name = FontName::new(name)?;
             let id = system.resolve_font(&font(name.0));

@@ -5,9 +5,10 @@ mod text;
 use std::{env, fs, path::Path};
 
 /// `src/text.rs` の `Language` の名前と、その文のファイル。最初のものに、ほかを合わせる。
-const TEXTS: [(&str, &str); 2] = [
+const TEXTS: [(&str, &str); 3] = [
     ("Japanese", "locales/ja.toml"),
     ("English", "locales/en.toml"),
+    ("SimplifiedChinese", "locales/zh-CN.toml"),
 ];
 
 fn main() {
