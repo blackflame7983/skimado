@@ -91,6 +91,8 @@ pub struct Monitor {
     pub dpi: u32,
     pub primary: bool,
     pub touch: bool,
+    /// HDR で映しているか。
+    pub is_hdr: bool,
 }
 
 /// つながっているモニターの構成。
@@ -103,7 +105,7 @@ pub struct Topology {
 
 impl Topology {
     /// 画面に並べる順の、モニターと、その名前。`first` を先頭に、残りは左から。
-    pub fn named(&self, first: MonitorId) -> Vec<(MonitorId, String)> {
+    pub fn named(&self, first: MonitorId) -> Vec<(&Monitor, String)> {
         let mut monitors: Vec<_> = self.monitors.iter().collect();
         monitors.sort_by_key(|monitor| (monitor.id != first, monitor.rect.left, monitor.rect.top));
         let name = |monitor: &&Monitor| match monitor.name.as_deref().map(str::trim) {
@@ -112,16 +114,17 @@ impl Topology {
         };
         let names: Vec<_> = monitors.iter().map(name).collect();
         let count = |names: &[String], name| names.iter().filter(|other| *other == name).count();
-        let numbered = |(at, monitor): (usize, &&Monitor)| {
+        let monitors = monitors.into_iter().enumerate();
+        let numbered = monitors.map(|(at, monitor)| {
             let name = &names[at];
             // 同じ製品が何台もあれば、番号で見分ける。
             let name = match count(&names, name) {
                 1 => name.clone(),
                 _ => format!("{name} ({})", count(&names[..=at], name)),
             };
-            (monitor.id, name)
-        };
-        monitors.iter().enumerate().map(numbered).collect()
+            (monitor, name)
+        });
+        numbered.collect()
     }
 
     /// タッチ対応のサブモニターの表示名。1台に決まらなければ `None`。
@@ -351,6 +354,7 @@ mod tests {
             dpi: 96,
             primary: id == 1,
             touch: false,
+            is_hdr: false,
         };
         let topology = Topology {
             monitors: vec![
@@ -362,7 +366,10 @@ mod tests {
             had_touch: false,
         };
         let named = topology.named(MonitorId(3));
-        let named: Vec<_> = named.iter().map(|(id, name)| (id.0, &**name)).collect();
+        let named: Vec<_> = named
+            .iter()
+            .map(|(monitor, name)| (monitor.id.0, &**name))
+            .collect();
         assert_eq!(
             named,
             [(3, "B"), (2, "モニター"), (1, "A (1)"), (4, "A (2)")]
@@ -406,6 +413,7 @@ mod tests {
             dpi: 96,
             primary: false,
             touch: false,
+            is_hdr: false,
         }
     }
 

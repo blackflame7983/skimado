@@ -29,7 +29,7 @@ use crate::{
         window_hook::DockWindow,
     },
     plugin::music::{self, Music},
-    surface::{self, PhysRect, Plan, Topology},
+    surface::{self, Monitor, PhysRect, Plan, Topology},
     ui::DockView,
     widgets::source::Source,
 };
@@ -492,9 +492,10 @@ impl Dock {
             self.view.update(cx, |view, window, cx| {
                 view.set_strip(edge, thickness, window, cx);
                 view.set_place(Some((screen, *granted)), cx);
-                let target = |(monitor, name): (_, String)| Target {
-                    monitor,
+                let target = |(monitor, name): (&Monitor, String)| Target {
+                    monitor: monitor.id,
                     name: name.into(),
+                    is_hdr: monitor.is_hdr,
                 };
                 let targets = topology.named(monitor).into_iter().map(target);
                 view.set_targets(targets.collect(), cx);

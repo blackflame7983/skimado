@@ -42,6 +42,7 @@ pub struct Target {
     pub monitor: MonitorId,
     /// 画面に出す名前。
     pub name: Arc<str>,
+    pub is_hdr: bool,
 }
 
 /// 明るさを変えられるモニター。
@@ -53,6 +54,8 @@ pub struct Screen {
     pub level: f32,
     /// 最後に頼んだ明るさを、受け取ったのに変えなかったか。HDR の間は変えないモニターがある。
     pub is_fixed: bool,
+    /// HDR で映しているか。頼んだ値を受け取って答えも変えるのに、画面の明るさは変えないモニターがある。
+    pub is_hdr: bool,
 }
 
 /// モニターの名前は、ログに書かない。
@@ -236,6 +239,7 @@ impl Desk {
                 name: target.name.clone(),
                 level: panel.range.share(panel.now),
                 is_fixed: panel.is_fixed,
+                is_hdr: target.is_hdr,
             })
         };
         Report {
@@ -442,6 +446,7 @@ mod tests {
             .map(|monitor| Target {
                 monitor: monitor.id,
                 name: monitor.name.clone().unwrap_or_default().into(),
+                is_hdr: monitor.is_hdr,
             })
             .collect();
         let (sender, received) = mpsc::channel();
@@ -475,10 +480,11 @@ mod tests {
             };
             let changed = find(settled(&dimmer));
             println!(
-                "{:.2} -> {:.2} 固定: {} ({} ms)",
+                "{:.2} -> {:.2} 固定: {} HDR: {} ({} ms)",
                 screen.level,
                 changed.level,
                 changed.is_fixed,
+                changed.is_hdr,
                 started.elapsed().as_millis()
             );
             dimmer.set(screen.monitor, screen.level);

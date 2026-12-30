@@ -1,7 +1,7 @@
-//! モニターの明るさのタイル。
+//! ディスプレイ輝度のタイル。
 
 use gpui::{
-    Bounds, Div, InteractiveElement as _, ParentElement as _, Pixels, Stateful, Styled as _,
+    Bounds, Div, InteractiveElement as _, ParentElement as _, Pixels, Stateful, Styled as _, point,
     prelude::FluentBuilder as _, px,
 };
 
@@ -15,17 +15,19 @@ use crate::{
     platform::brightness::Screen,
     theme::{Theme, over},
     widgets::{
-        part::{self, Align, Part, placed},
+        part::{self, Align, MIN_TEXT, Part, placed},
         volume::{Bar, Layout, name_size, number_size, percent},
     },
 };
 
 const SUN: char = '\u{E706}';
-/// 明るさを変えられるモニターがないときの文と、それが入らない幅で書く文。
-const NONE: [&str; 2] = ["明るさを変えられる", "モニターがありません"];
-const NONE_SHORT: [&str; 2] = ["明るさ", FIXED];
+/// 輝度を変えられるディスプレイがないときの文と、それが入らない幅で書く文。
+const NONE: [&str; 2] = ["輝度を変えられる", "ディスプレイがありません"];
+const NONE_SHORT: [&str; 2] = ["輝度", FIXED];
 /// 頼んでも変わらなかったときに、数字の代わりに書く文。
 const FIXED: &str = "変更不可";
+/// HDR で映していることの印。なぞっても変わらないときに、理由がわかるように、いつも出す。
+const HDR: &str = "HDR";
 /// `FIXED` と名前の間。
 const SPACE: Pixels = px(8.);
 
@@ -58,13 +60,19 @@ impl Deck {
                 let color = over(theme.level(true), rest);
                 let symbol = glyph(SUN, contents.icon);
                 let tile = frame.bg(fill(first.level, color, rest));
-                tile::fill(tile, &contents, Some(symbol), &value(first))
+                let label = match first.is_fixed {
+                    // 印も付けると、細いタイルに入らない。
+                    true => value(first),
+                    false => marked(first, &value(first)),
+                };
+                tile::fill(tile, &contents, Some(symbol), &label)
             }
             Layout::Large { number, label, bar } => {
                 let share = if first.is_fixed { 0.2 } else { 0.5 };
                 let size = (number.size.width * share).min(number.size.height * 0.8);
                 let number = Part::text(number, Align::Center, value(first), size, theme.text);
-                let name = theme.face.clip(&first.name, px(16.), label.size.width);
+                let name = marked(first, &first.name);
+                let name = theme.face.clip(&name, px(16.), label.size.width);
                 let label = Part::text(label, Align::Center, name, px(16.), theme.muted);
                 frame
                     .child(number.weight(theme.strong).draw())
@@ -93,11 +101,28 @@ fn row(index: usize, bar: &Bar, screen: &Screen, theme: &Theme) -> Stateful<Div>
     let excess = bar.value.map_or(Pixels::ZERO, |bounds| {
         (theme.face.width(&text, size) - bounds.size.width).max(Pixels::ZERO)
     });
-    let name = bar.name.map(|mut bounds| {
+    let lines = bar.name.into_iter().flat_map(|mut bounds| {
         bounds.size.width = (bounds.size.width - excess).max(Pixels::ZERO);
         let size = name_size(bar.scale);
         let name = theme.face.clip(&screen.name, size, bounds.size.width);
-        Part::text(inside(bounds), Align::Left, name, size, theme.text).draw()
+        let line = |bounds, text, size| {
+            Part::text(inside(bounds), Align::Left, text, size, theme.text).draw()
+        };
+        if !screen.is_hdr {
+            return vec![line(bounds, name, size)];
+        }
+        // 名前の下に、印を小さく添える。2行をまとめて、上下の中央に置く。
+        let small = (size * 0.75).max(MIN_TEXT);
+        let [first, second] = [size, small].map(|size| (size * 1.3).round());
+        let top = bounds.top() + ((bounds.size.height - first - second) / 2.).round();
+        let at = |top, height| {
+            let origin = point(bounds.left(), top);
+            Bounds::new(origin, gpui::size(bounds.size.width, height))
+        };
+        vec![
+            line(at(top, first), name, size),
+            line(at(top + first, second), HDR.into(), small),
+        ]
     });
     let value = bar.value.map(|mut bounds| {
         let room = bar.name.map_or(Pixels::ZERO, |name| name.size.width);
@@ -114,8 +139,16 @@ fn row(index: usize, bar: &Bar, screen: &Screen, theme: &Theme) -> Stateful<Div>
         .bg(fill(screen.level, theme.level(true), theme.button))
         .map(|bar| material::groove(bar, theme))
         .child(icon)
-        .children(name)
+        .children(lines)
         .children(value)
+}
+
+/// 小さいタイルで、HDR の印を前に付けた `text`。後ろが切れても、印は残る。
+fn marked(screen: &Screen, text: &str) -> String {
+    match screen.is_hdr {
+        true => format!("{HDR} {text}"),
+        false => text.into(),
+    }
 }
 
 fn value(screen: &Screen) -> String {

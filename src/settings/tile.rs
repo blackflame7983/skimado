@@ -173,10 +173,14 @@ impl Settings {
                     };
                     Some(self.guide("まだ何も出ません", note, Page::of(source), window, cx))
                 });
+                let note = matches!(widget, Widget::Brightness).then(|| {
+                    let note = "DDC/CI 対応の外付けのみ。HDR の間は変わらないものもあります";
+                    row("対応ディスプレイ", Some(note.into()), None, div())
+                });
                 let items = items::items(widget, &self.boards.drives);
                 let items = items.iter().enumerate();
                 let items = items.map(|(index, item)| self.item(index, item, window, cx));
-                let rows: Vec<_> = guide.into_iter().chain(items).collect();
+                let rows: Vec<_> = guide.into_iter().chain(note).chain(items).collect();
                 panel(about(kind).name, rows)
             }
         };

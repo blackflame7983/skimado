@@ -1396,6 +1396,7 @@ mod tests {
             name: "モニター".into(),
             level: 0.5,
             is_fixed: false,
+            is_hdr: false,
         };
         let mut values = Values::of(&[]);
         values.screens = Some(vec![screen(7), screen(8)]);

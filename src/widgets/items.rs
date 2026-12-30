@@ -43,7 +43,7 @@ pub fn about(kind: Kind) -> About {
         Kind::System => ("PC のリソース", '\u{E9D9}', (4, 3)),
         Kind::Volume => ("音量", '\u{E767}', (4, 2)),
         Kind::Microphone => ("マイク", '\u{E720}', (1, 2)),
-        Kind::Brightness => ("明るさ", '\u{E706}', (3, 2)),
+        Kind::Brightness => ("ディスプレイ輝度", '\u{E706}', (3, 2)),
         Kind::Timer => ("タイマー", '\u{E916}', (2, 2)),
         Kind::Agents => ("AI エージェント", '\u{E99A}', (5, 2)),
         Kind::Usage => ("AI の使用量", '\u{E9D2}', (3, 2)),

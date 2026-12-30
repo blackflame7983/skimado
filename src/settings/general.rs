@@ -290,6 +290,7 @@ mod tests {
             dpi,
             primary: false,
             touch: true,
+            is_hdr: false,
         }
     }
 
