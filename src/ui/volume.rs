@@ -15,7 +15,7 @@ use super::{
     tile::{self, Contents, glyph},
 };
 use crate::{
-    platform::volume::{Sound, Volume},
+    platform::volume::{Line, Sound, Volume},
     theme::{Theme, over},
     widgets::{
         part::{self, Align, Part, placed},
@@ -51,14 +51,10 @@ impl Deck {
             Layout::Whole => {
                 let contents = Contents::fit(bounds.size);
                 let symbol = glyph(symbol(master.volume), contents.icon);
-                let tile = self.frame(id, bounds, theme).bg(fill(
-                    master,
-                    theme.tile_fill(),
-                    theme.tile_fill(),
-                    theme,
-                ));
+                let [ground, held] = grounds(master.volume, theme);
+                let tile = self.frame(id, bounds, theme).bg(ground);
                 let tile = tile::fill(tile, &contents, Some(symbol), &value(master.volume));
-                self.mutes(tile, id, 0, master, theme, cx)
+                self.mutes(tile, id, 0, &master.line, held, cx)
             }
             Layout::Large { number, label, bar } => {
                 let is_muted = master.volume.is_muted;
@@ -117,7 +113,7 @@ impl Deck {
             .id("mute")
             .rounded(theme.inner_radius)
             .child(picture);
-        let icon = self.mutes(icon, id, index, entry, theme, cx);
+        let icon = self.mutes(icon, id, index, &entry.line, theme.pressed.into(), cx);
 
         let name = bar.name.map(|bounds| {
             let size = name_size(bar.scale);
@@ -137,25 +133,29 @@ impl Deck {
         placed(bar.bounds)
             .id(("bar", index))
             .rounded(theme.inner_radius)
-            .bg(fill(entry, theme.button, Rgba::default(), theme))
+            .bg(fill(
+                entry.volume.level,
+                level_color(entry.volume, entry.icon.is_none(), theme),
+                theme.button,
+            ))
             .map(|bar| material::groove(bar, theme))
             .child(icon)
             .children(name)
             .children(value)
     }
 
-    /// `element` を、`index` 行目の `entry` を消音にするボタンにする。
-    fn mutes(
+    /// `element` を、`index` 行目の `line` を消音にするボタンにする。押している間の地は `pressed`。
+    pub(super) fn mutes(
         &self,
         element: Stateful<Div>,
         id: TileId,
         index: usize,
-        entry: &Entry,
-        theme: &Theme,
+        line: &Line,
+        pressed: Background,
         cx: &Context<Self>,
     ) -> Stateful<Div> {
-        let line = entry.line.clone();
-        self.pressable(element, id, Some(Piece::Mute(index)), theme)
+        let line = line.clone();
+        self.pressable_as(element, id, Some(Piece::Mute(index)), pressed)
             .on_click(cx.listener(move |_, _, _, cx| cx.emit(Control::Mute(line.clone()))))
     }
 
@@ -180,7 +180,7 @@ impl Deck {
 }
 
 /// `bounds` の中央に書く、1つの文。
-fn message(bounds: Bounds<Pixels>, phrases: [&'static str; 2], theme: &Theme) -> Div {
+pub(super) fn message(bounds: Bounds<Pixels>, phrases: [&'static str; 2], theme: &Theme) -> Div {
     placed(bounds)
         .flex_wrap()
         .content_center()
@@ -190,14 +190,31 @@ fn message(bounds: Bounds<Pixels>, phrases: [&'static str; 2], theme: &Theme) ->
         .children(phrases.map(|phrase| div().child(phrase)))
 }
 
-/// 左から今の音量までと、残りの `rest` を塗り分けた地。今の音量までは、`under` に重ねる。
-fn fill(entry: &Entry, rest: Rgba, under: Rgba, theme: &Theme) -> Background {
-    let Volume { level, is_muted } = entry.volume;
-    let color: Rgba = match is_muted {
-        true => theme.muted_level(),
-        false => theme.level(entry.icon.is_none()),
+/// タイル全体を1本の帯にしたときの、ふだんの地と、押している間の地。どちらも、今の音量で塗り分ける。
+pub(super) fn grounds(volume: Volume, theme: &Theme) -> [Background; 2] {
+    let rest = theme.tile_fill();
+    let color = over(level_color(volume, true, theme), rest);
+    let held = match volume.level {
+        ..=0. => theme.held_whole(rest).into(),
+        1.0.. => theme.held_whole(color).into(),
+        _ => {
+            let [color, rest] = theme.held(color, rest);
+            fill(volume.level, color, rest)
+        }
     };
-    let color = over(color, under);
+    [fill(volume.level, color, rest), held]
+}
+
+/// 今の音量まで塗る色。アプリの音量でなければ、`is_main` にする。
+fn level_color(volume: Volume, is_main: bool, theme: &Theme) -> Rgba {
+    match volume.is_muted {
+        true => theme.muted_level(),
+        false => theme.level(is_main),
+    }
+}
+
+/// 左から `level` までを `color` で、残りを `rest` で塗り分けた地。
+fn fill(level: f32, color: Rgba, rest: Rgba) -> Background {
     match level {
         ..=0. => rest.into(),
         1.0.. => color.into(),

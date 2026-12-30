@@ -40,7 +40,7 @@ fn shapes(kind: Kind) -> &'static [(&'static str, Shape)] {
         Kind::Calendar => &[("holidays", Shape::Switch), ("events", Shape::Switch)],
         Kind::Events => &[("location", Shape::Switch)],
         Kind::System | Kind::Usage => &[("show", Shape::Names)],
-        Kind::Volume => &[],
+        Kind::Volume | Kind::Microphone => &[],
         Kind::Timer => &[("minutes", Shape::Minutes)],
         Kind::Agents => &[("replies", Shape::Switch)],
         // 画像は、利用者が設定画面で選ぶ。
@@ -59,7 +59,7 @@ pub fn shown(widget: &Widget, pages: &Pages) -> Map<String, Value> {
             json!({ "label": label, "opens": opens(action.as_ref(), pages) })
         }
         Widget::Media { artwork } => json!({ "artwork": artwork }),
-        Widget::Volume => json!({}),
+        Widget::Volume | Widget::Microphone => json!({}),
         Widget::Timer(minutes) => json!({ "minutes": minutes }),
         Widget::Agents { replies } => json!({ "replies": replies }),
         // 場所と名前からは、好みや暮らしがわかるので見せない。
@@ -314,6 +314,7 @@ mod tests {
             (Kind::System, json!({ "show": ["cpu", "gpu"] })),
             (Kind::Timer, json!({ "minutes": [5, 25] })),
             (Kind::Volume, json!({})),
+            (Kind::Microphone, json!({})),
             (Kind::Picture, json!({ "fit": "contain", "every": 60 })),
             (Kind::Picture, json!({ "every": 0.5 })),
         ];

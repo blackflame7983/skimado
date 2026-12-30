@@ -9,11 +9,11 @@ use std::{
 
 use async_channel::Sender;
 use gpui::{
-    AnyElement, Bounds, Context, Div, Edges, EventEmitter, InteractiveElement as _, IntoElement,
-    MouseButton, ObjectFit, ParentElement as _, Pixels, PlatformInput, Point, SharedString, Size,
-    Stateful, StatefulInteractiveElement as _, Styled as _, StyledImage as _, Task, TouchEvent,
-    TouchId, TouchPhase, Window, div, img, linear_color_stop, linear_gradient, point,
-    prelude::FluentBuilder as _, px, relative,
+    AnyElement, Background, Bounds, Context, Div, Edges, EventEmitter, InteractiveElement as _,
+    IntoElement, MouseButton, ObjectFit, ParentElement as _, Pixels, PlatformInput, Point,
+    SharedString, Size, Stateful, StatefulInteractiveElement as _, Styled as _, StyledImage as _,
+    Task, TouchEvent, TouchId, TouchPhase, Window, div, img, linear_color_stop, linear_gradient,
+    point, prelude::FluentBuilder as _, px, relative,
 };
 
 use super::{
@@ -229,7 +229,7 @@ impl Deck {
             for tile in &self.pages.get(self.pages.id(index)).tiles {
                 match &tile.widget {
                     Widget::View(view) => widgets::add_needs(view, needs),
-                    Widget::Volume => needs.sound = true,
+                    Widget::Volume | Widget::Microphone => needs.sound = true,
                     Widget::Timer(_) => needs.timer = true,
                     Widget::Agents { .. } => {
                         needs.time = true;
@@ -400,6 +400,10 @@ impl Deck {
                 agent.opens.as_ref()?;
                 Some(Piece::Agent(agent.key()))
             }
+            Widget::Microphone => {
+                values.sound.microphone?;
+                Some(Piece::Mute(0))
+            }
             Widget::Volume if values.sound.master.is_none() => return None,
             Widget::Volume => {
                 let lines = volume::count(&values.sound);
@@ -411,23 +415,33 @@ impl Deck {
         Some(Target { tile: index, piece })
     }
 
-    /// 大きさが `area` の今のページの、`position` にある音量の帯。上から数えた番号と、幅。
+    /// 大きさが `area` の今のページの、`position` にある、音量かマイクの帯。変える相手と、幅。
     pub fn slider_at(
         &self,
         position: Point<Pixels>,
         area: Size<Pixels>,
         values: &Values,
-    ) -> Option<(usize, Pixels)> {
+    ) -> Option<(Line, Pixels)> {
         let page = self.pages.get(self.page());
         let index = tile::at(position, page, area, self.theme.tile_gap)?;
         let tile = &page.tiles[index];
-        let lines = volume::count(&values.sound);
-        if tile.widget != Widget::Volume || lines == 0 {
-            return None;
-        }
         let bounds = tile::bounds(tile.place, page.grid, area, self.theme.tile_gap);
-        volume::Layout::fit(bounds.size, lines, &self.theme)
-            .bar_at(position - bounds.origin, bounds.size)
+        match tile.widget {
+            Widget::Microphone => {
+                // オフの間は、払う操作にする。ページをめくる指で、音が入らないようにする。
+                let volume = values.sound.microphone?;
+                (!volume.is_muted).then_some((Line::Microphone, bounds.size.width))
+            }
+            Widget::Volume => {
+                let entries = volume::entries(&values.sound);
+                // 出力先がなければ、帯もない。
+                entries.first()?;
+                let (index, width) = volume::Layout::fit(bounds.size, entries.len(), &self.theme)
+                    .bar_at(position - bounds.origin, bounds.size)?;
+                Some((entries.into_iter().nth(index)?.line, width))
+            }
+            _ => None,
+        }
     }
 
     /// 大きさが `area` の今のページの、`position` にある、なぞれる再生位置のバー。その幅も返す。
@@ -745,6 +759,7 @@ impl Deck {
             Widget::Button(button) => self.button(id, button, bounds, scale, &theme, cx),
             &Widget::Media { artwork } => self.media(id, artwork, bounds, scale, &theme, cx),
             Widget::Volume => self.volume(id, bounds, scale, &values.sound, &theme, cx),
+            Widget::Microphone => self.microphone(id, bounds, values.sound.microphone, &theme, cx),
             Widget::Timer(minutes) => self.timer(id, minutes, bounds, &values.timer, &theme, cx),
             &Widget::Agents { replies } => self.agents(id, replies, bounds, values, &theme, cx),
             Widget::Picture(picture) => {
@@ -968,11 +983,21 @@ impl Deck {
         piece: Option<Piece>,
         theme: &Theme,
     ) -> Stateful<Div> {
+        self.pressable_as(element, id, piece, theme.pressed.into())
+    }
+
+    /// 押している間の地を、`pressed` にする。
+    pub(super) fn pressable_as(
+        &self,
+        element: Stateful<Div>,
+        id: TileId,
+        piece: Option<Piece>,
+        pressed: Background,
+    ) -> Stateful<Div> {
         let target = Target {
             tile: id.index,
             piece,
         };
-        let pressed = theme.pressed;
         element
             .when(self.is_lit(id.page, target), |element| element.bg(pressed))
             .when(!self.is_dragged, |element| {
@@ -1236,10 +1261,17 @@ mod tests {
         }
     }
 
-    /// 何も再生していないときの `media`、出力先のない `volume`、見るだけのウィジェット。
+    /// 何も再生していないときの `media`、出力先のない `volume`、マイクのない `microphone`、見るだけのウィジェット。
     #[test]
     fn tiles_with_nothing_to_press_ignore_the_finger() {
-        for widget in ["media", "volume", "clock", "calendar", "system"] {
+        for widget in [
+            "media",
+            "volume",
+            "microphone",
+            "clock",
+            "calendar",
+            "system",
+        ] {
             let deck = deck_of(&format!(
                 "version = 1\n[[pages]]\nid = \"main\"\n[[pages.tiles]]\n\
                  widget = \"{widget}\"\npos = [1, 1]\nspan = [5, 2]"
@@ -1276,6 +1308,7 @@ mod tests {
         };
         let sound = Sound {
             master: Some(volume),
+            microphone: None,
             apps: (0..8).map(app).collect(),
         };
         let mut values = Values::of(&[]);
@@ -1285,18 +1318,52 @@ mod tests {
             let piece = deck
                 .target(position, DOCK, &values)
                 .and_then(|target| target.piece);
-            let slider = deck
-                .slider_at(position, DOCK, &values)
-                .map(|(index, _)| index);
+            let slider = deck.slider_at(position, DOCK, &values);
+            let slider = slider.map(|(line, _)| line);
             (piece, slider)
         };
-        assert_eq!(at(200., 60.), (Some(Piece::Mute(0)), Some(0)));
-        assert_eq!(at(500., 60.), (None, Some(0)));
-        assert_eq!(at(200., 190.), (Some(Piece::Mute(2)), Some(2)));
+        assert_eq!(at(200., 60.), (Some(Piece::Mute(0)), Some(Line::Master)));
+        assert_eq!(at(500., 60.), (None, Some(Line::Master)));
+        assert_eq!(
+            at(200., 190.),
+            (Some(Piece::Mute(2)), Some(Line::App("1".into())))
+        );
         assert_eq!(at(100., 60.), (None, None), "左の空いた所");
         let mut needs = Needs::default();
         deck.add_needs(&mut needs);
         assert!(needs.sound);
+    }
+
+    #[test]
+    fn microphone_is_muted_and_slid_anywhere_on_the_tile() {
+        let deck = deck_of(
+            "version = 1\n[[pages]]\nid = \"main\"\n[[pages.tiles]]\n\
+             widget = \"microphone\"\npos = [2, 1]\nspan = [1, 2]",
+        );
+        let mut values = Values::of(&[]);
+        values.sound.microphone = Some(Volume {
+            level: 0.5,
+            is_muted: false,
+        });
+        for (x, y) in [(180., 20.), (240., 120.), (315., 220.)] {
+            let position = point(px(x), px(y));
+            let target = deck.target(position, DOCK, &values).unwrap();
+            assert_eq!(target.piece, Some(Piece::Mute(0)));
+            let (line, width) = deck.slider_at(position, DOCK, &values).unwrap();
+            assert_eq!(line, Line::Microphone);
+            assert!(width > px(140.) && width < px(150.), "{width}");
+        }
+        let mut needs = Needs::default();
+        deck.add_needs(&mut needs);
+        assert!(needs.sound);
+        // オフの間は、押せるが、なぞれない。
+        values.sound.microphone = Some(Volume {
+            level: 0.5,
+            is_muted: true,
+        });
+        let position = point(px(240.), px(120.));
+        assert!(deck.target(position, DOCK, &values).is_some());
+        assert_eq!(deck.slider_at(position, DOCK, &values), None);
     }
 
     /// 2列2行のタイルには、分数のボタンが2×2に並ぶ。動いている間は、下に2つ。

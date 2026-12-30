@@ -1,4 +1,4 @@
-//! 全体の音量と、音を出すアプリごとの音量。
+//! 全体の音量と、音を出すアプリごとの音量と、マイクの音量。マイクの音は読まない。
 //!
 //! 出力先が多いと、全部を調べるのに 200 ms を超えることがある。画面を止めないように、専用の
 //! スレッドで読み、変える。
@@ -32,8 +32,8 @@ use windows::{
             IAudioSessionControl, IAudioSessionControl2, IAudioSessionEvents,
             IAudioSessionEvents_Impl, IAudioSessionManager2, IAudioSessionNotification,
             IAudioSessionNotification_Impl, IMMDevice, IMMDeviceEnumerator, IMMNotificationClient,
-            IMMNotificationClient_Impl, ISimpleAudioVolume, MMDeviceEnumerator, eMultimedia,
-            eRender,
+            IMMNotificationClient_Impl, ISimpleAudioVolume, MMDeviceEnumerator, eCapture,
+            eCommunications, eConsole, eMultimedia, eRender,
         },
         Storage::FileSystem::{GetFileVersionInfoSizeW, GetFileVersionInfoW, VerQueryValueW},
         System::Com::{CLSCTX_ALL, CoCreateInstance},
@@ -92,6 +92,8 @@ impl fmt::Debug for App {
 pub struct Sound {
     /// 既定の出力の音量。出力先がなければ `None`。
     pub master: Option<Volume>,
+    /// 既定のマイクの音量。マイクがなければ `None`。
+    pub microphone: Option<Volume>,
     /// 名前の順。
     pub apps: Vec<App>,
 }
@@ -100,6 +102,7 @@ pub struct Sound {
 #[derive(Clone, PartialEq, Eq)]
 pub enum Line {
     Master,
+    Microphone,
     /// `App::id`。
     App(Arc<str>),
 }
@@ -109,6 +112,7 @@ impl fmt::Debug for Line {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         f.write_str(match self {
             Self::Master => "Master",
+            Self::Microphone => "Microphone",
             Self::App(_) => "App",
         })
     }
@@ -116,7 +120,7 @@ impl fmt::Debug for Line {
 
 /// 専用のスレッドに届くもの。
 enum Event {
-    /// 出力先か、アプリの一覧が変わった。
+    /// 出力先か、マイクか、アプリの一覧が変わった。
     Outputs,
     /// 音量か、音を出しているかどうかが変わった。
     Levels,
@@ -141,7 +145,7 @@ impl Mixer {
         Ok(Self(events))
     }
 
-    /// 音量を 0 から 1 の `level` にする。消音していれば、解く。
+    /// 音量を 0 から 1 の `level` にする。消音していれば、解く。マイクの消音は、解かない。
     pub fn set_level(&self, line: Line, level: f32) {
         self.send(Event::SetLevel(line, level.clamp(0., 1.)));
     }
@@ -294,14 +298,17 @@ fn newest(events: impl Iterator<Item = Event>) -> Vec<Event> {
 
 /// 調べた時点の、出力先とアプリ。通知の登録も持ち、破棄すると外す。
 struct Board {
-    master: Option<Master>,
+    master: Option<Endpoint>,
+    /// 通話用とふつう用の、既定のマイク。同じものなら、2つとも同じものを指す。
+    microphones: Vec<Endpoint>,
     outputs: Vec<Output>,
     /// 読めない出力があったか。出力先が1台もないときは含まない。
     has_failed: bool,
     _watch: OutputWatching,
 }
 
-struct Master {
+/// 出力かマイクの、全体の音量。
+struct Endpoint {
     volume: IAudioEndpointVolume,
     callback: IAudioEndpointVolumeCallback,
 }
@@ -331,13 +338,27 @@ impl Board {
         // SAFETY: ポインターを渡さない。
         let default = unsafe { devices.GetDefaultAudioEndpoint(eRender, eMultimedia) };
         let master = default
-            .and_then(|device| Master::open(&device, events))
+            .and_then(|device| Endpoint::open(&device, events))
             .inspect_err(|error| {
                 // 出力先が1台もなければ、必ずこの誤りになる。
                 has_failed = error.code() != ERROR_NOT_FOUND.to_hresult();
                 log::debug!("既定の出力を読めません: {error}");
             })
             .ok();
+        // 片方だけを読めたことにすると、もう片方が入っていても、オフに見える。
+        let microphones = [eCommunications, eConsole]
+            .into_iter()
+            .map(|role| {
+                // SAFETY: ポインターを渡さない。
+                let device = unsafe { devices.GetDefaultAudioEndpoint(eCapture, role) }?;
+                Endpoint::open(&device, events)
+            })
+            .collect::<Result<Vec<_>>>()
+            .inspect_err(|error| {
+                has_failed |= error.code() != ERROR_NOT_FOUND.to_hresult();
+                log::debug!("既定のマイクを読めません: {error}");
+            })
+            .unwrap_or_default();
         // SAFETY: 引数は定数だけ。
         let active = unsafe { devices.EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE) }?;
         // SAFETY: ポインターを渡さない。
@@ -357,6 +378,7 @@ impl Board {
             .collect();
         Ok(Self {
             master,
+            microphones,
             outputs,
             has_failed,
             _watch: watch,
@@ -392,18 +414,40 @@ impl Board {
         apps.sort_by(|a, b| (&a.name, &a.id).cmp(&(&b.name, &b.id)));
         Sound {
             master: self.master.as_ref().and_then(|master| master.read().ok()),
+            microphone: self.microphone(),
             apps,
         }
     }
 
+    /// 既定のマイクを合わせた音量。片方でも読めなければ `None`。
+    fn microphone(&self) -> Option<Volume> {
+        let all: Result<Vec<_>> = self.microphones.iter().map(Endpoint::read).collect();
+        all.ok()?.into_iter().reduce(together)
+    }
+
+    /// `line` の、出力かマイク。アプリなら空。
+    fn endpoints(&self, line: &Line) -> &[Endpoint] {
+        match line {
+            Line::Master => self.master.as_slice(),
+            Line::Microphone => &self.microphones,
+            Line::App(_) => &[],
+        }
+    }
+
     fn set_level(&self, line: &Line, level: f32) -> Result<()> {
-        if let (Line::Master, Some(Master { volume, .. })) = (line, &self.master) {
+        let endpoints = self.endpoints(line);
+        // どれかが失敗しても、残りを変える。
+        endpoints
+            .iter()
             // SAFETY: 渡す GUID は定数。
-            unsafe {
-                volume.SetMasterVolumeLevelScalar(level, &OURS)?;
-                if volume.GetMute()?.as_bool() {
-                    volume.SetMute(false, &OURS)?;
-                }
+            .map(|Endpoint { volume, .. }| unsafe {
+                volume.SetMasterVolumeLevelScalar(level, &OURS)
+            })
+            .fold(Ok(()), Result::and)?;
+        // なぞっている間に、ほかのアプリがマイクをオフにしたのかもしれない。解くのは、押したときだけ。
+        if *line != Line::Microphone {
+            for endpoint in endpoints {
+                endpoint.set_muted(false)?;
             }
         }
         self.each(line, |volume| {
@@ -416,17 +460,18 @@ impl Board {
     }
 
     fn set_muted(&self, line: &Line, is_muted: bool) -> Result<()> {
-        if let (Line::Master, Some(Master { volume, .. })) = (line, &self.master) {
-            // SAFETY: 渡す GUID は定数。
-            unsafe { volume.SetMute(is_muted, &OURS) }?;
-        }
+        // どれかが失敗しても、残りを変える。
+        self.endpoints(line)
+            .iter()
+            .map(|endpoint| endpoint.set_muted(is_muted))
+            .fold(Ok(()), Result::and)?;
         self.each(line, |volume| {
             // SAFETY: 渡す GUID は定数。
             unsafe { volume.SetMute(is_muted, &OURS) }
         })
     }
 
-    /// `line` の音の口を、全部変える。どれかが失敗しても残りを変えて、最初の誤りを返す。全体なら何もしない。
+    /// `line` の音の口を、全部変える。どれかが失敗しても残りを変えて、最初の誤りを返す。アプリでなければ何もしない。
     fn each(&self, line: &Line, change: impl Fn(&ISimpleAudioVolume) -> Result<()>) -> Result<()> {
         self.sessions()
             .filter(|session| matches!(line, Line::App(id) if *id == session.program.id))
@@ -435,7 +480,7 @@ impl Board {
     }
 }
 
-/// 1つのアプリの、2つの音の口を合わせた音量。どちらかが聞こえていれば、消音ではない。
+/// 1つのアプリの2つの音の口か、2つのマイクを合わせた音量。どちらかが聞こえていれば、消音ではない。
 fn together(a: Volume, b: Volume) -> Volume {
     match (a.is_muted, b.is_muted) {
         (true, false) => b,
@@ -447,9 +492,9 @@ fn together(a: Volume, b: Volume) -> Volume {
     }
 }
 
-impl Master {
+impl Endpoint {
     fn open(device: &IMMDevice, events: &Sender<Event>) -> Result<Self> {
-        let callback = MasterCallback(events.clone()).into();
+        let callback = EndpointCallback(events.clone()).into();
         // SAFETY: 登録したものは、Drop で外すまで Self が持つ。
         unsafe {
             let volume: IAudioEndpointVolume = device.Activate(CLSCTX_ALL, None)?;
@@ -467,9 +512,19 @@ impl Master {
             })
         }
     }
+
+    fn set_muted(&self, is_muted: bool) -> Result<()> {
+        // SAFETY: 渡す GUID は定数。
+        unsafe {
+            if self.volume.GetMute()?.as_bool() != is_muted {
+                self.volume.SetMute(is_muted, &OURS)?;
+            }
+        }
+        Ok(())
+    }
 }
 
-impl Drop for Master {
+impl Drop for Endpoint {
     fn drop(&mut self) {
         // SAFETY: open で登録したものを、1回だけ外す。
         let _ = unsafe { self.volume.UnregisterControlChangeNotify(&self.callback) };
@@ -575,7 +630,7 @@ impl Drop for Session {
     }
 }
 
-/// 出力先の変化の、通知の登録。
+/// 出力先とマイクの変化の、通知の登録。
 struct OutputWatching {
     devices: IMMDeviceEnumerator,
     callback: IMMNotificationClient,
@@ -636,7 +691,12 @@ impl IMMNotificationClient_Impl for OutputCallback_Impl {
     }
 
     fn OnDefaultDeviceChanged(&self, flow: EDataFlow, role: ERole, _: &PCWSTR) -> Result<()> {
-        match (flow, role) == (eRender, eMultimedia) {
+        let used = [
+            (eRender, eMultimedia),
+            (eCapture, eCommunications),
+            (eCapture, eConsole),
+        ];
+        match used.contains(&(flow, role)) {
             true => tell(&self.0, Event::Outputs),
             false => Ok(()),
         }
@@ -648,9 +708,9 @@ impl IMMNotificationClient_Impl for OutputCallback_Impl {
 }
 
 #[implement(IAudioEndpointVolumeCallback)]
-struct MasterCallback(Sender<Event>);
+struct EndpointCallback(Sender<Event>);
 
-impl IAudioEndpointVolumeCallback_Impl for MasterCallback_Impl {
+impl IAudioEndpointVolumeCallback_Impl for EndpointCallback_Impl {
     fn OnNotify(&self, change: *mut AUDIO_VOLUME_NOTIFICATION_DATA) -> Result<()> {
         // SAFETY: 呼ばれている間は、Windows の渡した値を指す。
         let is_ours = unsafe { is_ours(&raw const (*change).guidEventContext) };
@@ -833,6 +893,7 @@ mod tests {
     fn kept(events: Vec<Event>) -> Vec<String> {
         let name = |line: &Line| match line {
             Line::Master => "全体".to_owned(),
+            Line::Microphone => "マイク".to_owned(),
             Line::App(id) => id.to_string(),
         };
         newest(events.into_iter())
@@ -914,6 +975,7 @@ mod tests {
         let line = Line::App(app.id.clone());
         let sound = Sound {
             master: None,
+            microphone: None,
             apps: vec![app],
         };
         let text = format!("{sound:?} {line:?}");
@@ -936,6 +998,82 @@ mod tests {
         let store = store.expect("Windows に入っているストアアプリ");
         let _com = Apartment::enter_shared().unwrap();
         assert_eq!(apps::name_here(&store.target).unwrap(), store.name);
+    }
+
+    /// 既定のマイクの消音と音量を変えて、すぐに元へ戻す。通話中には動かさない。
+    ///
+    /// 実行: `cargo test microphone_is -- --ignored`
+    #[test]
+    #[ignore = "マイクが要る。1秒ほど、本物のマイクの消音と音量が変わる"]
+    fn microphone_is_muted_and_followed() {
+        /// 途中で落ちても、元の消音と音量に戻す。
+        struct Restore(Vec<(IAudioEndpointVolume, BOOL, f32)>);
+        impl Drop for Restore {
+            fn drop(&mut self) {
+                for (volume, was_muted, level) in &self.0 {
+                    // SAFETY: 印のない変更には、null を渡す。
+                    unsafe {
+                        let _ = volume.SetMasterVolumeLevelScalar(*level, ptr::null());
+                        let _ = volume.SetMute(was_muted.as_bool(), ptr::null());
+                    }
+                }
+            }
+        }
+        let _com = Apartment::enter_shared().unwrap();
+        let open = |role| {
+            // SAFETY: 引数は定数だけ。
+            unsafe {
+                let devices: IMMDeviceEnumerator =
+                    CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL).unwrap();
+                let device = devices.GetDefaultAudioEndpoint(eCapture, role).unwrap();
+                let volume: IAudioEndpointVolume = device.Activate(CLSCTX_ALL, None).unwrap();
+                let was_muted = volume.GetMute().unwrap();
+                let level = volume.GetMasterVolumeLevelScalar().unwrap();
+                (volume, was_muted, level)
+            }
+        };
+        let all = Restore([eCommunications, eConsole].map(open).into());
+        let (sender, received) = mpsc::channel();
+        let mixer = Mixer::start(move |sound: Sound| {
+            let _ = sender.send(sound);
+        })
+        .unwrap();
+        let wait = |what: &str, is_muted: bool| {
+            let started = Instant::now();
+            loop {
+                let left = Duration::from_secs(5).saturating_sub(started.elapsed());
+                let sound: Sound = received.recv_timeout(left).expect(what);
+                if sound.microphone.expect("マイク").is_muted == is_muted {
+                    println!("{what}: {} ms", started.elapsed().as_millis());
+                    return;
+                }
+            }
+        };
+        let was_muted = all.0.iter().all(|(_, was_muted, _)| was_muted.as_bool());
+        wait("見つかる", was_muted);
+        mixer.set_muted(Line::Microphone, !was_muted);
+        wait("自分の変更", !was_muted);
+        for (volume, ..) in &all.0 {
+            // SAFETY: ポインターを渡さない。
+            assert_eq!(unsafe { volume.GetMute() }.unwrap().as_bool(), !was_muted);
+            // ほかのアプリが変えたときと同じ。
+            // SAFETY: 印のない変更には、null を渡す。
+            unsafe { volume.SetMute(was_muted, ptr::null()) }.unwrap();
+        }
+        wait("ほかからの変更", was_muted);
+        // 音量を変えても、オフのまま。音量は、どちらのマイクにも効く。
+        mixer.set_muted(Line::Microphone, true);
+        mixer.set_level(Line::Microphone, 0.5);
+        wait("オフのまま", true);
+        thread::sleep(SETTLE * 3);
+        for (volume, ..) in &all.0 {
+            // SAFETY: ポインターを渡さない。
+            let (is_muted, level) = unsafe {
+                let is_muted = volume.GetMute().unwrap().as_bool();
+                (is_muted, volume.GetMasterVolumeLevelScalar().unwrap())
+            };
+            assert!(is_muted && (level - 0.5).abs() < 0.02, "{is_muted} {level}");
+        }
     }
 
     /// 自分のプロセスが開いた、音を出さない口だけを変える。

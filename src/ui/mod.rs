@@ -6,6 +6,7 @@ mod backdrop;
 mod deck;
 pub mod icons;
 pub mod material;
+mod microphone;
 mod motion;
 mod notice;
 pub mod pictures;
@@ -66,7 +67,6 @@ use crate::{
         part::placed,
         playhead::SEEKING,
         timer::Command,
-        volume::entries,
     },
 };
 
@@ -1096,9 +1096,8 @@ impl DockView {
         if let Some((tile, width)) = deck.read(cx).track_at(position, area.size) {
             return Some(Slider::Track(tile, width));
         }
-        let (index, width) = deck.read(cx).slider_at(position, area.size, values)?;
-        let mut entries = entries(&values.sound).into_iter();
-        Some(Slider::Volume(entries.nth(index)?.line, width))
+        let (line, width) = deck.read(cx).slider_at(position, area.size, values)?;
+        Some(Slider::Volume(line, width))
     }
 
     /// `touch` で触れ始めた、送れる一覧。

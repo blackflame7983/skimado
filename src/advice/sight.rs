@@ -84,6 +84,19 @@ pub fn sight(widget: &Widget, tile: Size<Pixels>, theme: &Theme) -> Sight {
             let share = [0.35, 0.55, 0.8, 0.95, 1.][shown.min(LINES)];
             Sight::new(share, "アプリごとの音量", [320., 230.])
         }
+        Widget::Microphone => {
+            let contents = Contents::fit(tile);
+            let is_clear = contents.icon >= px(40.);
+            Sight {
+                widest: 1.9,
+                tallest: 1.5,
+                ..Sight::new(
+                    if is_clear { 1. } else { 0.75 },
+                    "見分けやすい大きさの絵",
+                    [160., 110.],
+                )
+            }
+        }
         Widget::Timer(minutes) => {
             let layout = timer::Layout::fit(tile, &timer::Timer::Idle, minutes, theme);
             let shown = layout.buttons.len().max(1);

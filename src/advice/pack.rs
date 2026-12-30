@@ -551,6 +551,7 @@ mod tests {
                 every: 10,
                 shuffle: false,
             }),
+            Widget::Microphone,
         ]
     }
 

@@ -1470,6 +1470,7 @@ impl Settings {
             Widget::Media { .. }
             | Widget::Picture(_)
             | Widget::Volume
+            | Widget::Microphone
             | Widget::Timer(_)
             | Widget::Agents { .. }
             | Widget::View(_) => {
