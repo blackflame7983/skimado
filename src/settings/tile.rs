@@ -1,5 +1,7 @@
 //! 選んだタイルの設定。
 
+use std::rc::Rc;
+
 use gpui::{
     Context, Div, InteractiveElement as _, KeyDownEvent, ParentElement as _, Pixels, Point, Rgba,
     Role, SharedString, Stateful, StatefulInteractiveElement as _, Styled as _, Window, div,
@@ -11,9 +13,11 @@ use super::{
     board::{Shown, Step},
     drag::{self, Held},
     look::{ACCENTS, HARD_TO_READ, Picker, TEXTS, TILES, to_rgb},
-    parts::{self, PANEL_ROW, inner, opened, panel, pressable, row, small, stepper, switch},
+    parts::{
+        self, PANEL_ROW, inner, opened, panel, pressable, row, segments, small, stepper, switch,
+    },
     style,
-    view::{Page, Settings},
+    view::{Field, Page, Settings},
 };
 use crate::{
     config::{Rgb, Setting, TileColors, TileEdit, Widget},
@@ -81,10 +85,12 @@ impl Tints {
     pub fn new(window: &mut Window, cx: &mut Context<Settings>) -> Self {
         let choose =
             |settings: &mut Settings, color, window: &mut Window, cx: &mut Context<Settings>| {
-                if let Some(open) = settings.boards.tints.open {
-                    let edit = TileEdit::set(TINTS[open].key, Some(Setting::Color(color)));
-                    settings.write_tile(edit, window, cx);
-                }
+                let Some(open) = settings.boards.tints.open else {
+                    return Ok(());
+                };
+                let edit = TileEdit::set(TINTS[open].key, Some(Setting::Color(color)));
+                let is_written = settings.write_tile(edit, window, cx);
+                is_written.then_some(()).ok_or(Field::Board)
             };
         Self {
             open: None,
@@ -152,14 +158,20 @@ impl Settings {
         let widget = &shown.page().tiles[tile].widget;
         let own = match widget {
             Widget::Button(button) => self.button_panel(button, window, cx),
+            Widget::Picture(picture) => {
+                let items = items::items(widget, &[]);
+                self.picture_panel(shown, picture, items, window, cx)
+            }
             _ => {
                 let kind = widget.kind();
-                let guide = source::missing(kind, &self.config).map(|source| {
+                let guide = source::missing(kind, &self.config).and_then(|source| {
                     let note = match source {
                         Source::Calendars => "カレンダーを足すと、予定が出ます",
                         Source::Plugins => "渡す製品をオンにすると出ます",
+                        // 画像は、そのタイルの板で選ぶ。
+                        Source::Pictures => return None,
                     };
-                    self.guide("まだ何も出ません", note, Page::of(source), window, cx)
+                    Some(self.guide("まだ何も出ません", note, Page::of(source), window, cx))
                 });
                 let items = items::items(widget, &self.boards.drives);
                 let items = items.iter().enumerate();
@@ -180,7 +192,13 @@ impl Settings {
     }
 
     /// `index` 番目の項目。
-    fn item(&self, index: usize, item: &Item, window: &mut Window, cx: &mut Context<Self>) -> Div {
+    pub fn item(
+        &self,
+        index: usize,
+        item: &Item,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
         let key = item.key;
         match &item.value {
             &ItemValue::Switch(is_on) => {
@@ -190,6 +208,21 @@ impl Settings {
                         settings.edit_tile(edit, window, cx);
                     };
                 let control = switch(item.label, is_on, change, window, cx);
+                row(item.label, None, None, control)
+            }
+            ItemValue::One { options, chosen } => {
+                let labels = options.iter().enumerate();
+                let labels: Vec<_> = labels.map(|(at, (label, _))| (*label, Some(at))).collect();
+                let values: Rc<[Setting]> =
+                    options.iter().map(|(_, value)| value.clone()).collect();
+                let change = move |settings: &mut Self,
+                                   at: Option<usize>,
+                                   window: &mut Window,
+                                   cx: &mut Context<_>| {
+                    let value = at.map(|at| values[at].clone());
+                    settings.edit_tile(TileEdit::set(key, value), window, cx);
+                };
+                let control = segments(item.label, &labels, *chosen, false, change, window, cx);
                 row(item.label, None, None, control)
             }
             ItemValue::List(choices) => {
@@ -263,7 +296,7 @@ impl Settings {
                     .child(line.min_h_0().h_full().py(px(0.)).pl(GRIP)),
             );
         }
-        let find = move |_: &Self, position: Point<Pixels>, _: &Window| {
+        let find = move |_: &Self, position: Point<Pixels>, _: &Window, _| {
             let row = (position.y / PANEL_ROW) as usize;
             (row < shown).then_some(Held::Row { item, row })
         };

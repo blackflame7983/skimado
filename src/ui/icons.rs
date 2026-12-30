@@ -252,7 +252,7 @@ pub fn pixels(icon: Icon) -> RgbaImage {
 }
 
 /// GPUI は、青と赤を入れ替えた並びのまま受け取る。
-fn render_image(pixels: RgbaImage) -> Arc<RenderImage> {
+pub fn render_image(pixels: RgbaImage) -> Arc<RenderImage> {
     Arc::new(RenderImage::new([Frame::new(pixels)]))
 }
 

@@ -14,11 +14,17 @@ use super::package;
 /// 1つのファイルに書く量の上限。何週間も動かしたまま、同じ誤りが続いても、増え続けないようにする。
 const LIMIT: usize = 1024 * 1024;
 
+/// `RUST_LOG` がないときに書くもの。
+///
+/// SVG を読む部品は、利用者の画像の中身を書くことがある。動く SVG では、同じ警告を1コマごとに書くこともある。
+const FILTER: &str =
+    "warn,skimado=info,resvg=off,simplecss=off,svgtypes=off,tiny_skia=off,usvg=off";
+
 /// `name` の名前のファイルに、ログを書き始める。書けなければ、stderr だけに出す。
 ///
 /// 動いている Skimado のログを動かさないように、二重起動の確認のあとで呼ぶ。
 pub fn init(name: &str) {
-    let mut builder = Builder::from_env(Env::default().default_filter_or("warn,skimado=info"));
+    let mut builder = Builder::from_env(Env::default().default_filter_or(FILTER));
     builder.format(|buffer, record| {
         // SAFETY: 引数のない関数で、今の時刻を値で返す。
         let now = unsafe { GetLocalTime() };

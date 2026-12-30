@@ -21,6 +21,7 @@ use super::{
     icons::{HasIcons, IconImage, Icons, snap},
     material,
     motion::{Motion, Progress},
+    pictures::{self, HasPictures, Pictures},
     press::{Piece, Press, Target},
     swipe::Axis,
     tile::{self, Contents, MARGIN, glyph},
@@ -28,7 +29,9 @@ use super::{
 use crate::{
     action,
     app::AppEvent,
-    config::{Action, Animation, Button, Edge, Material, PageId, Pages, Tile, Widget},
+    config::{
+        Action, Animation, Button, Edge, Kind, Material, PageId, Pages, Picture, Tile, Widget,
+    },
     platform::{
         media::{MediaCommand, NowPlaying},
         volume::Line,
@@ -39,7 +42,7 @@ use crate::{
         self, agents,
         live::{Needs, Values},
         media::{Layout, Player},
-        part::placed,
+        part::{self, Part, placed},
         timer, volume,
     },
 };
@@ -58,6 +61,13 @@ const ICON_SHARE: f32 = 0.57;
 /// 実際の指では、画面の左右の端の近くをタップすると、触れた通知と離れた通知がほぼ同時に届く。
 /// 残さないと、押した色が一度も描かれない。
 const TAP_TIME: Duration = Duration::from_millis(150);
+
+/// 画像をまだ選んでいないタイルに書く文。長い順。
+const NO_PICTURE: [&str; 3] = [
+    "タップして、設定で画像を選びます",
+    "設定で画像を選びます",
+    "未設定",
+];
 
 /// 失敗の文を出しておく時間。
 const FAILURE_TIME: Duration = Duration::from_secs(4);
@@ -85,6 +95,7 @@ pub struct Deck {
     /// ホイールで送り残した分。1行を 1 とする。
     pub(super) wheel_rest: f32,
     pub(super) icons: Icons,
+    pub(super) pictures: Pictures,
     /// ガラスのタイルに敷く絵。
     panes: Panes,
 }
@@ -130,6 +141,18 @@ impl HasIcons for Deck {
     }
 }
 
+impl HasPictures for Deck {
+    fn pictures(&mut self) -> &mut Pictures {
+        &mut self.pictures
+    }
+
+    fn shows_picture(&self, picture: &Picture) -> bool {
+        self.pictures.is_awake
+            && shown(self.slide.position(), self.pages.last())
+                .any(|index| self.pages.get(self.pages.id(index)).shows_files_of(picture))
+    }
+}
+
 impl Deck {
     pub fn new(
         pages: Arc<Pages>,
@@ -137,7 +160,7 @@ impl Deck {
         player: Player,
         theme: Theme,
         events: Sender<AppEvent>,
-        icons: Icons,
+        (icons, pictures): (Icons, Pictures),
     ) -> Self {
         Self {
             // 読み込み直す前の `page` は、もうないかもしれない。
@@ -154,8 +177,14 @@ impl Deck {
             scrolls: HashMap::new(),
             wheel_rest: 0.,
             icons,
+            pictures,
             panes: Panes::default(),
         }
+    }
+
+    /// 読み終わった絵を、作り直す画面に渡す。
+    pub fn hand_over(&mut self) -> (Icons, Pictures) {
+        (self.icons.hand_over(), self.pictures.hand_over())
     }
 
     pub fn pages(&self) -> &Arc<Pages> {
@@ -205,7 +234,7 @@ impl Deck {
                         needs.time = true;
                         needs.agents = true;
                     }
-                    Widget::Button(_) | Widget::Media { .. } => {}
+                    Widget::Button(_) | Widget::Media { .. } | Widget::Picture(_) => {}
                 }
             }
         }
@@ -344,7 +373,8 @@ impl Deck {
             Widget::Button(Button {
                 action: Some(_), ..
             }) => None,
-            Widget::Button(_) | Widget::View(_) => return None,
+            Widget::Picture(picture) if self.pictures.can_turn(picture) => None,
+            Widget::Button(_) | Widget::Picture(_) | Widget::View(_) => return None,
             &Widget::Media { artwork } => {
                 let has_artwork = artwork && self.player.now().is_some();
                 let layout = Layout::fit(bounds.size, has_artwork, &self.theme);
@@ -535,6 +565,7 @@ impl Deck {
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         self.icons.fit(area.size, self.theme.tile_gap, scale);
+        self.pictures.fit(area.size, self.theme.tile_gap, scale);
         self.panes.follow(behind);
         let length = Axis::Pages.length(edge, area.size);
         let pages: Vec<_> = visible_pages(self.slide.position(), self.pages.last(), length, scale)
@@ -589,7 +620,7 @@ impl Deck {
                 self.tile(
                     TileId { page, index },
                     tile,
-                    bounds(tile),
+                    (bounds(tile), frame.size),
                     scale,
                     values,
                     cx,
@@ -672,19 +703,24 @@ impl Deck {
         &mut self,
         id: TileId,
         tile: &Tile,
-        bounds: Bounds<Pixels>,
+        // `drawn` は、画素にそろえた、描くときの大きさ。
+        (bounds, drawn): (Bounds<Pixels>, Size<Pixels>),
         scale: f32,
         values: &Values,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         // このタイルの見た目。中身を描く関数には、必ずこれを渡す。
         let theme = self.theme.with(&tile.colors);
-        let drawn = match &tile.widget {
+        let contents = match &tile.widget {
             Widget::Button(button) => self.button(id, button, bounds, scale, &theme, cx),
             &Widget::Media { artwork } => self.media(id, artwork, bounds, scale, &theme, cx),
             Widget::Volume => self.volume(id, bounds, scale, &values.sound, &theme, cx),
             Widget::Timer(minutes) => self.timer(id, minutes, bounds, &values.timer, &theme, cx),
             &Widget::Agents { replies } => self.agents(id, replies, bounds, values, &theme, cx),
+            Widget::Picture(picture) => {
+                let size = [drawn.width, drawn.height].map(|side| snap(side, scale).0);
+                self.picture(id, picture, bounds, size, &theme, cx)
+            }
             Widget::View(view) => {
                 let contents = widgets::draw(view, values, bounds.size, &theme);
                 let marks: Vec<_> = widgets::marks(view, values, bounds.size, &theme)
@@ -699,9 +735,9 @@ impl Deck {
             }
         };
         let Some(source) = widgets::needs_setup(&tile.widget, values) else {
-            return drawn;
+            return contents;
         };
-        self.pressable(drawn, id, None, &theme)
+        self.pressable(contents, id, None, &theme)
             .on_click(cx.listener(move |deck, _, _, _| {
                 // 受け手がなくなるのは、終了するときだけ。
                 let _ = deck.events.try_send(AppEvent::OpenSettings(Some(source)));
@@ -726,6 +762,47 @@ impl Deck {
         }
         self.pressable(tile, id, None, theme)
             .on_click(cx.listener(move |deck, _, window, cx| deck.run(id, window, cx)))
+    }
+
+    /// 画像を、タイルの縁まで敷く。`size` は、タイルの幅と高さの物理ピクセル。
+    fn picture(
+        &mut self,
+        id: TileId,
+        picture: &Picture,
+        bounds: Bounds<Pixels>,
+        size: [u32; 2],
+        theme: &Theme,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let tile = self.frame(id, bounds, theme);
+        let inner = part::inner(bounds.size, theme);
+        let words = |parts: Vec<Part>| parts.into_iter().map(Part::draw);
+        if picture.path.is_none() {
+            return tile.children(words(part::setup(Kind::Picture, &NO_PICTURE, inner, theme)));
+        }
+        let show = self.pictures.get(picture, size, cx);
+        let Some(image) = show.image.clone() else {
+            // 読み終えるまでは、空けておく。
+            let trouble = show.trouble.map(|trouble| trouble.lines());
+            let lines = trouble.map(|lines| part::note(&lines, inner, theme));
+            return tile.children(words(lines.unwrap_or_default()));
+        };
+        let image = pictures::draw(image, picture, bounds.size, theme.radius);
+        let tile = tile.child(image);
+        if !self.pictures.can_turn(picture) {
+            return tile;
+        }
+        // 押した色は、画像の上に薄く重ねる。
+        let mut shade = *theme;
+        shade.pressed.a = 0.35;
+        let cover = div().absolute().size_full().rounded(theme.radius);
+        let picture = picture.clone();
+        let cover = self
+            .pressable(cover.id("next"), id, None, &shade)
+            .on_click(cx.listener(move |deck, _, _, cx| {
+                deck.pictures.turn(&picture, size, cx);
+            }));
+        tile.child(cover)
     }
 
     /// 再生中の曲と、その操作のタイル。`shows_artwork` でなければ、絵を出さない。
@@ -986,7 +1063,7 @@ mod tests {
 
     fn new_deck(pages: Arc<Pages>, page: PageId, events: Sender<AppEvent>) -> Deck {
         let (player, theme) = (Player::default(), Theme::default());
-        Deck::new(pages, page, player, theme, events, Icons::default())
+        Deck::new(pages, page, player, theme, events, Default::default())
     }
 
     /// 2つ目のページ。

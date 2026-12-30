@@ -13,6 +13,7 @@ mod events;
 mod face;
 mod holidays;
 mod mcp;
+mod picture;
 mod platform;
 mod plugin;
 mod settings;

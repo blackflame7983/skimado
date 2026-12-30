@@ -18,6 +18,10 @@ pub enum Held {
     Corner(usize),
     /// 選んだタイルの `item` 番目の項目の、`row` 番目の行。
     Row { item: usize, row: usize },
+    /// 画像のタイルの、位置を決める欄の画像。
+    Picture,
+    /// ページのタブ。
+    Tab(usize),
 }
 
 /// 引いている間の状態。離すまで、設定は変えない。
@@ -64,9 +68,9 @@ impl Drag {
 
 /// 親の全体に敷いて、引く操作を受け取る層。
 ///
-/// `find` は、層の左上から数えた位置にあるもの。何もない所から始めた指は、スクロールになる。
+/// `find` は、層の左上から数えた位置にあるもの。指なら、最後の値が `true`。何もない所から始めた指は、スクロールになる。
 pub fn layer(
-    find: impl Fn(&Settings, Point<Pixels>, &Window) -> Option<Held> + 'static,
+    find: impl Fn(&Settings, Point<Pixels>, &Window, bool) -> Option<Held> + 'static,
     cx: &Context<Settings>,
 ) -> impl IntoElement {
     let settings = cx.entity();
@@ -80,7 +84,8 @@ pub fn layer(
                     if !hitbox.is_hovered(window) {
                         return false;
                     }
-                    let found = find(settings.read(cx), position - bounds.origin, window);
+                    let at = position - bounds.origin;
+                    let found = find(settings.read(cx), at, window, is_finger);
                     if let Some(held) = found {
                         settings.update(cx, |settings, cx| {
                             settings.hold(Drag::new(held, is_finger, position), window, cx);
@@ -145,5 +150,7 @@ pub fn layer(
         },
     )
     .absolute()
+    .top_0()
+    .left_0()
     .size_full()
 }

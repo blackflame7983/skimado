@@ -124,14 +124,22 @@ impl Settings {
         }
     }
 
-    /// `page` 番目のページと、その次のページの順番を入れ替える。
-    fn swap_pages(&mut self, page: usize, window: &mut Window, cx: &mut Context<Self>) {
+    /// `from` 番目のページを、`to` 番目に動かす。
+    pub fn move_page(
+        &mut self,
+        from: usize,
+        to: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if let Some(board) = self.board()
             && self.commit(window, cx)
         {
-            let edit = PageEdit::SwapWithNext;
-            let change = Change::Page(PageChange { board, page, edit });
-            self.change(Field::PageOrder, change, window, cx);
+            let swaps = swaps(from, to).into_iter().map(|page| {
+                let edit = PageEdit::SwapWithNext;
+                Change::Page(PageChange { board, page, edit })
+            });
+            self.change(Field::PageOrder, Change::All(swaps.collect()), window, cx);
         }
     }
 
@@ -186,10 +194,10 @@ impl Settings {
             .flex_none()
             .gap(px(8.))
             .child(left.on_click(cx.listener(move |settings, _, window, cx| {
-                settings.swap_pages(index - 1, window, cx);
+                settings.move_page(index, index - 1, window, cx);
             })))
             .child(right.on_click(cx.listener(move |settings, _, window, cx| {
-                settings.swap_pages(index, window, cx);
+                settings.move_page(index, index + 1, window, cx);
             })));
         let remove = remove
             .on_click(cx.listener(|settings, _, window, cx| settings.remove_page(window, cx)));
@@ -240,6 +248,14 @@ impl Settings {
     }
 }
 
+/// `from` 番目を `to` 番目に動かすために、次のものと順に入れ替える番号。
+fn swaps(from: usize, to: usize) -> Vec<usize> {
+    match from < to {
+        true => (from..to).collect(),
+        false => (to..from).rev().collect(),
+    }
+}
+
 /// `target` 番目のページを開くボタンがある、ほかのページの名前と、そのボタンの名前。
 fn opener(pages: &Pages, target: usize) -> Option<(&str, &str)> {
     let others = pages
@@ -261,6 +277,21 @@ mod tests {
 
     use super::*;
     use crate::config::parse;
+
+    #[test]
+    fn swaps_carry_a_page_to_its_new_place() {
+        for (from, to, expected) in [
+            (0, 2, ["b", "c", "a", "d"]),
+            (3, 1, ["a", "d", "b", "c"]),
+            (2, 2, ["a", "b", "c", "d"]),
+        ] {
+            let mut pages = ["a", "b", "c", "d"];
+            for page in swaps(from, to) {
+                pages.swap(page, page + 1);
+            }
+            assert_eq!(pages, expected);
+        }
+    }
 
     #[test]
     fn page_opened_by_a_button_is_named_with_it() {

@@ -142,6 +142,8 @@ fn not_set_up(config: &Config) -> Vec<&'static str> {
         (Kind::Events, !config.calendars.is_empty()),
         (Kind::Agents, has(&[ClaudeCode, Codex, Orca, T3Code])),
         (Kind::Usage, has(&[Codex, Orca, T3Code])),
+        // 画像は、タイルごとに利用者が選ぶ。
+        (Kind::Picture, false),
     ];
     let missing = ready.into_iter().filter(|(_, is_ready)| !is_ready);
     missing.map(|(kind, _)| kind.name()).collect()

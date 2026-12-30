@@ -401,7 +401,7 @@ pub fn read_picture(path: &Path) -> Result<Icon> {
 }
 
 /// 今のスレッドで、`work` が終わるまで待つ。
-fn block_on<T>(work: impl Future<Output = T>) -> T {
+pub fn block_on<T>(work: impl Future<Output = T>) -> T {
     struct Unpark(Thread);
     impl Wake for Unpark {
         fn wake(self: Arc<Self>) {

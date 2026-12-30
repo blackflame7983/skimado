@@ -5,7 +5,7 @@
 use std::time::Duration;
 
 use super::{system, timer, usage};
-use crate::config::{Kind, Metric, Product, Setting, View, Widget};
+use crate::config::{Fit, Kind, Metric, Product, Setting, View, Widget};
 
 /// 設定画面での、種類の見せ方。
 pub struct About {
@@ -17,7 +17,7 @@ pub struct About {
 }
 
 /// 「＋ タイル」で選べる種類。
-pub const ADDABLE: [Kind; 10] = [
+pub const ADDABLE: [Kind; 11] = [
     Kind::Button,
     Kind::Media,
     Kind::Volume,
@@ -25,6 +25,7 @@ pub const ADDABLE: [Kind; 10] = [
     Kind::Timer,
     Kind::Calendar,
     Kind::Events,
+    Kind::Picture,
     Kind::System,
     Kind::Agents,
     Kind::Usage,
@@ -42,6 +43,7 @@ pub fn about(kind: Kind) -> About {
         Kind::Timer => ("タイマー", '\u{E916}', (2, 2)),
         Kind::Agents => ("AI エージェント", '\u{E99A}', (5, 2)),
         Kind::Usage => ("AI の使用量", '\u{E9D2}', (3, 2)),
+        Kind::Picture => ("画像", '\u{E91B}', (3, 2)),
     };
     About { name, symbol, size }
 }
@@ -60,6 +62,11 @@ pub struct Item {
 pub enum ItemValue {
     /// オンとオフ。`true` か `false` で書く。
     Switch(bool),
+    /// 1つだけ選ぶもの。名前と、書く値。今の値がどれでもなければ、`chosen` は `None`。
+    One {
+        options: Vec<(&'static str, Setting)>,
+        chosen: Option<usize>,
+    },
     /// 並べ替えられる一覧。オンのものだけを、並べた順に、配列で書く。
     List(Vec<Choice>),
 }
@@ -91,6 +98,32 @@ pub fn items(widget: &Widget, drives: &[char]) -> Vec<Item> {
         Widget::Agents { replies } => {
             vec![switch("replies", "最後の返答を出す", replies)]
         }
+        Widget::Picture(ref picture) => {
+            let fits = [Fit::Cover, Fit::Contain, Fit::Repeat];
+            let labels = ["埋める", "全体", "並べる"];
+            let names = fits.map(|fit| Setting::text(fit.name()));
+            let mut items = vec![Item {
+                key: "fit",
+                label: "見せ方",
+                value: ItemValue::One {
+                    options: labels.into_iter().zip(names).collect(),
+                    chosen: fits.iter().position(|fit| *fit == picture.fit),
+                },
+            }];
+            if picture.is_folder() {
+                let options = TURNS.map(|(label, minutes)| (label, Setting::Number(minutes)));
+                items.push(Item {
+                    key: "every",
+                    label: "替える間隔",
+                    value: ItemValue::One {
+                        options: options.into(),
+                        chosen: TURNS.iter().position(|(_, every)| *every == picture.every),
+                    },
+                });
+                items.push(switch("shuffle", "順番を混ぜる", picture.shuffle));
+            }
+            items
+        }
         Widget::View(View::Clock { date, seconds }) => vec![
             switch("date", "日付を出す", date),
             switch("seconds", "秒を出す", seconds),
@@ -114,6 +147,9 @@ pub fn items(widget: &Widget, drives: &[char]) -> Vec<Item> {
         }],
     }
 }
+
+/// 設定画面で選べる、次の画像に替えるまでの分数。
+const TURNS: [(&str, u32); 3] = [("1 分", 1), ("10 分", 10), ("1 時間", 60)];
 
 /// 出している `shown` を順番どおりに、出していないものをその後ろに並べる。
 fn choices(shown: &[Metric], drives: &[char]) -> Vec<Choice> {

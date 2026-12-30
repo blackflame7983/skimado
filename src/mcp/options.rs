@@ -4,7 +4,8 @@ use serde_json::{Map, Value, json};
 
 use crate::{
     config::{
-        self, Action, Button, Fields, Icon, Kind, Metric, Pages, Product, Setting, View, Widget,
+        self, Action, Button, Fields, Fit, Icon, Kind, Metric, Pages, Product, Setting, View,
+        Widget,
     },
     platform::apps::App,
     widgets::items::ADDABLE,
@@ -26,6 +27,8 @@ enum Shape {
     Names,
     Minutes,
     Label,
+    Fit,
+    Minute,
 }
 
 /// `kind` のタイルに書ける項目。
@@ -40,6 +43,12 @@ fn shapes(kind: Kind) -> &'static [(&'static str, Shape)] {
         Kind::Volume => &[],
         Kind::Timer => &[("minutes", Shape::Minutes)],
         Kind::Agents => &[("replies", Shape::Switch)],
+        // 画像は、利用者が設定画面で選ぶ。
+        Kind::Picture => &[
+            ("fit", Shape::Fit),
+            ("every", Shape::Minute),
+            ("shuffle", Shape::Switch),
+        ],
     }
 }
 
@@ -53,6 +62,13 @@ pub fn shown(widget: &Widget, pages: &Pages) -> Map<String, Value> {
         Widget::Volume => json!({}),
         Widget::Timer(minutes) => json!({ "minutes": minutes }),
         Widget::Agents { replies } => json!({ "replies": replies }),
+        // 場所と名前からは、好みや暮らしがわかるので見せない。
+        Widget::Picture(picture) => json!({
+            "fit": picture.fit.name(),
+            "every": picture.every,
+            "shuffle": picture.shuffle,
+            "has_picture": picture.path.is_some(),
+        }),
         Widget::View(View::Clock { date, seconds }) => json!({ "date": date, "seconds": seconds }),
         Widget::View(View::Calendar { holidays, events }) => {
             json!({ "holidays": holidays, "events": events })
@@ -194,6 +210,15 @@ fn setting(key: &str, shape: Shape, value: &Value) -> Result<Setting, String> {
             let is_line = |text: &&str| text.is_empty() || config::is_plain_line(text, LABEL);
             value.as_str().filter(is_line).map(Setting::text)
         }
+        Shape::Fit => {
+            let fits = [Fit::Cover, Fit::Contain, Fit::Repeat].map(Fit::name);
+            let name = value.as_str().filter(|name| fits.contains(name));
+            name.map(Setting::text)
+        }
+        Shape::Minute => value
+            .as_u64()
+            .and_then(|minutes| u32::try_from(minutes).ok())
+            .map(Setting::Number),
         Shape::Names => items().and_then(|names| {
             let names = names.iter().map(|name| Some(name.as_str()?.to_owned()));
             Some(Setting::List(names.collect::<Option<_>>()?))
@@ -210,6 +235,8 @@ fn setting(key: &str, shape: Shape, value: &Value) -> Result<Setting, String> {
         Shape::Label => wrong(&format!("{LABEL} 文字までの1行")),
         Shape::Names => wrong("出すものの名前を、1つ以上の配列で"),
         Shape::Minutes => wrong("分数を、1つ以上の配列で"),
+        Shape::Fit => wrong("cover、contain、repeat のどれか"),
+        Shape::Minute => wrong("1 から 1440 の分数"),
     })
 }
 
@@ -279,6 +306,7 @@ mod tests {
             (Kind::System, json!({ "show": ["cpu", "gpu"] })),
             (Kind::Timer, json!({ "minutes": [5, 25] })),
             (Kind::Volume, json!({})),
+            (Kind::Picture, json!({ "fit": "contain", "every": 60 })),
         ];
         for (kind, options) in cases {
             assert!(read(kind, true, options.clone()).is_ok(), "{options}");
@@ -290,6 +318,8 @@ mod tests {
             (Kind::System, json!({ "show": "cpu" })),
             (Kind::Timer, json!({ "minutes": [-5] })),
             (Kind::Volume, json!({ "label": "A" })),
+            (Kind::Picture, json!({ "path": "C:\\a.png" })),
+            (Kind::Picture, json!({ "fit": "fill" })),
             (Kind::Button, json!({ "label": "1\n2" })),
         ];
         for (kind, options) in wrong {

@@ -549,6 +549,17 @@ impl Settings {
         self.ask_place(field, false, set, window, cx);
     }
 
+    /// `ask_file` と同じように、フォルダーを選ばせる。
+    pub fn ask_folder(
+        &mut self,
+        field: Field,
+        set: fn(&mut Self, String, &mut Window, &mut Context<Self>),
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.ask_place(field, true, set, window, cx);
+    }
+
     fn ask_place(
         &mut self,
         field: Field,
@@ -854,7 +865,7 @@ impl Settings {
                 settings.ask_file(Field::Target, Self::set_target_file, window, cx);
             })))
             .child(folder.on_click(cx.listener(|settings, _, window, cx| {
-                settings.ask_place(Field::Target, true, Self::set_target_folder, window, cx);
+                settings.ask_folder(Field::Target, Self::set_target_folder, window, cx);
             })));
         let target_refusal = target.refusal(cx);
         // 一緒に書いて断られたときは、同じ理由を2つ出さない。

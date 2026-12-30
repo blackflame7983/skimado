@@ -37,6 +37,7 @@ use crate::{
     ui::{
         icons::{HasIcons, Icons},
         material,
+        pictures::Pictures,
         tile::glyph,
     },
     widgets::{
@@ -49,6 +50,10 @@ use crate::{
 const BORDER: Pixels = px(1.);
 /// 選んだタイルの枠と、タイルの間。
 const OUTSET: Pixels = px(3.);
+/// ページのタブの間。
+const TAB_GAP: Pixels = px(6.);
+/// 引いているタブを離す所の線の太さ。
+const MARK: Pixels = px(3.);
 /// 縦長の見本と、その右に並べる板の間。
 const ASIDE: Pixels = px(16.);
 /// 横長の見本の高さの上限。ウィンドウの高さに対する割合。
@@ -106,6 +111,8 @@ pub struct Boards {
     /// この PC に固定されたドライブ。
     pub drives: Vec<char>,
     icons: Icons,
+    /// 見本のタイルに敷く画像。
+    pub pictures: Pictures,
     /// 引いたタイルを離すと消える所。最後に描いたときのもの。
     trash: Rc<Cell<Bounds<Pixels>>>,
     pub tabs: ScrollHandle,
@@ -129,6 +136,7 @@ impl Boards {
             tints: Tints::new(window, cx),
             drives: system::fixed_drives(),
             icons: Icons::default(),
+            pictures: Pictures::mirror(),
             trash: Rc::default(),
             tabs: ScrollHandle::new(),
             focus: cx.focus_handle(),
@@ -138,6 +146,8 @@ impl Boards {
     /// 設定が変わった。引いていたものは、もうないかもしれない。
     pub fn follow(&mut self, old: &Config, new: &Config) {
         self.drag = None;
+        // 位置を変えるたびに、前の絵が残らないようにする。
+        self.pictures.forget_unused();
         for (chosen, board) in [
             (&mut self.dock, Board::Dock),
             (&mut self.dashboard, Board::Dashboard),
@@ -219,6 +229,12 @@ impl Step {
         *side = side.checked_add_signed(by)?;
         page.put(tile, place)
     }
+}
+
+/// `from` 番目のタブを `x` で離したときの番号。`centers` は、今のタブの真ん中。
+fn landing_tab(centers: impl Iterator<Item = Pixels>, from: usize, x: Pixels) -> usize {
+    let others = centers.enumerate().filter(|&(index, _)| index != from);
+    others.filter(|&(_, center)| center < x).count()
 }
 
 /// `pages` にまだない、新しいページの名前。
@@ -348,16 +364,25 @@ impl Settings {
         }
     }
 
-    /// 選んだタイルを、欄に書いた文字には触れずに書き換える。
-    pub fn write_tile(&mut self, edit: TileEdit, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(shown) = self.shown() else { return };
-        let Some(tile) = shown.tile else { return };
+    /// 選んだタイルを、欄に書いた文字には触れずに書き換える。書けなければ、理由を出して `false`。
+    pub fn write_tile(
+        &mut self,
+        edit: TileEdit,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let Some(shown) = self.shown() else {
+            return true;
+        };
+        let Some(tile) = shown.tile else {
+            return true;
+        };
         let change = Change::Page(PageChange {
             board: shown.board,
             page: shown.index,
             edit: PageEdit::Tile(tile, edit),
         });
-        self.change(Field::Board, change, window, cx);
+        self.change(Field::Board, change, window, cx)
     }
 
     /// 見ているページのタイルを選ぶ。`None` なら、ページを選ぶ。
@@ -392,6 +417,22 @@ impl Settings {
     pub fn look_at(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
         if self.shown().is_some_and(|shown| shown.index != index) {
             self.turn_to(index, window, cx);
+        }
+    }
+
+    /// `page` 番目のページの、`tile` 番目のタイルを選ぶ。`board` を見ていなければ、何もしない。
+    pub fn look_at_tile(
+        &mut self,
+        board: Board,
+        page: usize,
+        tile: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.board() == Some(board) {
+            let tile = Some(tile);
+            *self.boards.chosen(board) = Chosen { page, tile };
+            self.follow_choice(window, cx);
         }
     }
 
@@ -589,7 +630,12 @@ impl Settings {
     pub fn hold(&mut self, drag: Drag, window: &mut Window, cx: &mut Context<Self>) {
         let is_ready = match drag.held {
             Held::Tile(tile) => self.choose(Some(tile), window, cx),
-            Held::Corner(_) | Held::Row { .. } => true,
+            // 押したときに開く。離すまで待つと、遅く感じる。
+            Held::Tab(page) => {
+                self.turn_to(page, window, cx);
+                self.shown().is_some_and(|shown| shown.index == page)
+            }
+            Held::Corner(_) | Held::Row { .. } | Held::Picture => true,
         };
         // 欄の文字を書けずに断ったときも、欄を離れる。もう一度押せば、選べる。
         self.boards.focus.focus(window, cx);
@@ -631,6 +677,14 @@ impl Settings {
             return self.remove(window, cx);
         }
         let edit = match drag.held {
+            Held::Tab(from) => {
+                let to = self.tab_landing(&shown, from, drag);
+                if to != from {
+                    self.move_page(from, to, window, cx);
+                }
+                return;
+            }
+            Held::Picture => self.realigned(drag.travel(), window),
             Held::Row { item, row } => self.sorted(&shown, item, row, drag.travel()),
             Held::Tile(tile) | Held::Corner(tile) => {
                 let place = self.mini(&shown, window).target(drag.held, drag.travel());
@@ -640,6 +694,21 @@ impl Settings {
         if let Some(edit) = edit {
             self.edit_tile(edit, window, cx);
         }
+    }
+
+    /// 見えているタブの場所。ウィンドウの左上から数える。
+    fn tab_bounds(&self, index: usize) -> Bounds<Pixels> {
+        let tabs = &self.boards.tabs;
+        tabs.bounds_for_item(index).unwrap_or_default() + tabs.offset()
+    }
+
+    /// 引いている `from` 番目のタブを、今離したときの番号。
+    fn tab_landing(&self, shown: &Shown, from: usize, drag: Drag) -> usize {
+        if drag.travel() == Point::default() {
+            return from;
+        }
+        let centers = (0..=shown.pages.last()).map(|index| self.tab_bounds(index).center().x);
+        landing_tab(centers, from, drag.position().x)
     }
 
     /// タイルを引いて動かしているか。押しただけなら、まだ動かしていない。
@@ -885,8 +954,14 @@ impl Settings {
             .children(self.problem(Field::Board).map(parts::problem))
     }
 
-    /// ページの切り替えと、足すボタン。
+    /// ページの切り替えと、足すボタン。タブを引くと、離す所に線を出す。
     fn tabs(&self, shown: &Shown, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        let lifted = self.boards.drag.and_then(|drag| match drag.held {
+            Held::Tab(from) if drag.travel() != Point::default() => {
+                Some((from, drag.travel().x, self.tab_landing(shown, from, drag)))
+            }
+            _ => None,
+        });
         let tabs: Vec<_> = shown
             .pages
             .iter()
@@ -910,14 +985,68 @@ impl Settings {
                             .group_hover(id.clone(), |face| face.bg(style::CARD))
                     })
                     .child(page.id.clone());
+                // 離したあとの場所は、線で示す。
+                let is_lifted = lifted.is_some_and(|(from, ..)| from == index);
+                let face = face.when(is_lifted, |face| face.opacity(style::DISABLED));
                 pressable(id, page.id.clone(), face, window, cx)
                     .role(Role::Tab)
                     .aria_selected(is_shown)
+                    // マウスと、引ける指は、上の層が受け取る。
                     .on_click(cx.listener(move |settings, _, window, cx| {
                         settings.turn_to(index, window, cx)
                     }))
             })
             .collect();
+        let strip = self.boards.tabs.bounds();
+        let copy = lifted.map(|(from, travel, _)| {
+            let tab = self.tab_bounds(from) - strip.origin;
+            placed(tab + Point::new(travel, px(0.)))
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(
+                    div()
+                        .px(px(12.))
+                        .h(px(34.))
+                        .flex()
+                        .items_center()
+                        .rounded(style::RADIUS)
+                        .bg(style::FIELD)
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .opacity(0.85)
+                        .child(shown.pages.get(shown.pages.id(from)).id.clone()),
+                )
+        });
+        let mark = lifted.filter(|(from, _, to)| from != to);
+        let mark = mark.map(|(from, _, to)| {
+            let tab = self.tab_bounds(to);
+            let left = match from < to {
+                true => tab.right() + TAB_GAP / 2.,
+                false => tab.left() - TAB_GAP / 2.,
+            };
+            // 端では、線の全体が見えるようにする。
+            let left = (left - strip.left() - MARK / 2.)
+                .clamp(px(0.), (strip.size.width - MARK).max(px(0.)));
+            div()
+                .absolute()
+                .left(left)
+                .top(px(4.))
+                .bottom(px(4.))
+                .w(MARK)
+                .rounded_full()
+                .bg(style::ACCENT)
+        });
+        let find = |settings: &Self, position, _: &Window, is_finger| {
+            let tabs = &settings.boards.tabs;
+            // 入りきらないタブは、指で送る。
+            if is_finger && tabs.max_offset().x > px(0.) {
+                return None;
+            }
+            let position = position + tabs.bounds().origin;
+            let last = settings.shown()?.pages.last();
+            let index = (0..=last).find(|&tab| settings.tab_bounds(tab).contains(&position));
+            index.map(Held::Tab)
+        };
         let tabs = div()
             .relative()
             .min_w_0()
@@ -925,13 +1054,16 @@ impl Settings {
                 div()
                     .id("tabs")
                     .flex()
-                    .gap(px(6.))
+                    .gap(TAB_GAP)
                     .track_scroll(&self.boards.tabs)
                     .overflow_x_scroll()
                     .lock_scroll_axis()
                     .children(tabs),
             )
-            .child(ScrollableMask::vertical_wheel(&self.boards.tabs));
+            .child(ScrollableMask::vertical_wheel(&self.boards.tabs))
+            .children(copy.map(deferred))
+            .children(mark.map(|mark| deferred(mark).with_priority(1)))
+            .child(drag::layer(find, cx));
         let add_page = parts::face("add-page", "＋ ページ");
         let add_page = pressable("add-page", "ページを足す", add_page, window, cx)
             .on_click(cx.listener(|settings, _, window, cx| settings.add_page(window, cx)));
@@ -995,6 +1127,9 @@ impl Settings {
         self.boards
             .icons
             .fit(mini.size(), theme.tile_gap, window.scale_factor());
+        // 模様の細かさも、見本の縮尺に合わせる。
+        let scale = window.scale_factor() * mini.scale;
+        self.boards.pictures.fit(mini.size(), theme.tile_gap, scale);
 
         // 引いているタイルと、置く場所。
         let lifted = self.boards.drag.and_then(|drag| {
@@ -1031,7 +1166,7 @@ impl Settings {
         };
         // ほかのアプリから引いてきたファイルを、離すと置く場所。
         let aimed: Vec<_> = match self.aimed(shown, mini, cx) {
-            Some(Aim::Button(tile)) => vec![page.tiles[tile].place],
+            Some(Aim::Tile(tile)) => vec![page.tiles[tile].place],
             Some(Aim::Places(places)) => places,
             None => Vec::new(),
         };
@@ -1116,7 +1251,7 @@ impl Settings {
                 (None, mark, None)
             }
         };
-        let find = |settings: &Self, position, window: &Window| {
+        let find = |settings: &Self, position, window: &Window, _| {
             let shown = settings.shown()?;
             settings.mini(&shown, window).at(position, shown.tile)
         };
@@ -1144,6 +1279,7 @@ impl Settings {
         let theme = theme.with(&self.shown_colors(shown, index, cx));
         let about = about(tile.widget.kind());
         let scale = window.scale_factor();
+        let mut whole = None;
         let (picture, name, side) = match &tile.widget {
             Widget::Button(button) => {
                 let face = Face::fit(bounds.size, true);
@@ -1152,10 +1288,14 @@ impl Settings {
                 (picture, button.label.clone(), face)
             }
             Widget::Media { .. }
+            | Widget::Picture(_)
             | Widget::Volume
             | Widget::Timer(_)
             | Widget::Agents { .. }
             | Widget::View(_) => {
+                if let Widget::Picture(picture) = &tile.widget {
+                    whole = self.picture_face(picture, bounds.size, radius, scale, cx);
+                }
                 let face = Face::fit(bounds.size, true);
                 let picture = div()
                     .text_color(theme.accent)
@@ -1190,18 +1330,21 @@ impl Settings {
             .on_click(cx.listener(move |settings, _, window, cx| {
                 settings.choose(Some(index), window, cx);
             }))
-            .children(picture)
-            .children((side.lines > 0 && !name.is_empty()).then(|| {
-                div()
-                    .w_full()
-                    .px(px(2.))
-                    .text_center()
-                    .map(|text| match side.lines {
-                        1 => text.truncate(),
-                        lines => text.line_clamp(lines).text_ellipsis(),
-                    })
-                    .child(name)
-            }))
+            .children(picture.filter(|_| whole.is_none()))
+            .children(
+                (side.lines > 0 && !name.is_empty() && whole.is_none()).then(|| {
+                    div()
+                        .w_full()
+                        .px(px(2.))
+                        .text_center()
+                        .map(|text| match side.lines {
+                            1 => text.truncate(),
+                            lines => text.line_clamp(lines).text_ellipsis(),
+                        })
+                        .child(name)
+                }),
+            )
+            .children(whole)
     }
 }
 
@@ -1226,6 +1369,22 @@ mod tests {
             }
         }
         config::parse(&text, Path::new("")).unwrap().pages
+    }
+
+    #[test]
+    fn tab_lands_where_its_neighbors_are_passed() {
+        let landing = |from, x| landing_tab([20., 60., 120.].map(px).into_iter(), from, px(x));
+        for (from, x, to) in [
+            (0, 30., 0),
+            (0, 61., 1),
+            (0, 500., 2),
+            (2, 100., 2),
+            (2, 59., 1),
+            (2, -50., 0),
+            (1, 60., 1),
+        ] {
+            assert_eq!(landing(from, x), to, "{from} を {x} へ");
+        }
     }
 
     #[test]

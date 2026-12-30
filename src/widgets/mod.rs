@@ -55,6 +55,7 @@ pub fn add_needs(view: &View, needs: &mut Needs) {
 /// 利用者の支度がまだで、出すもののないタイルなら、押すと開く設定のページ。
 pub fn needs_setup(widget: &Widget, values: &Values) -> Option<Source> {
     let is_empty = match widget {
+        Widget::Picture(picture) => picture.path.is_none(),
         Widget::Agents { .. } => values.agents.is_empty() && values.agents_feed == Feed::Off,
         Widget::View(View::Events { .. }) => values.schedule.state() == State::Missing,
         Widget::View(View::Usage(products)) => usage::is_off(products, values),

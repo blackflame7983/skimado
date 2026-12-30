@@ -60,14 +60,17 @@ pub struct Picker {
     lightness: Knob,
     /// 色の番号の欄。相手は、色を選んでいるもの。
     code: Entry<String>,
-    choose: fn(&mut Settings, Rgb, &mut Window, &mut Context<Settings>),
+    choose: Choose,
 }
 
+/// 選んだ色を、設定に書く。書けなければ、理由を出した所を返す。
+type Choose = fn(&mut Settings, Rgb, &mut Window, &mut Context<Settings>) -> Result<(), Field>;
+
 impl Picker {
-    /// `choose` は、つまみを離したときに、選んだ色で呼ぶ。
+    /// `choose` は、つまみを離したときと、色の番号を書いたときに、選んだ色で呼ぶ。
     pub fn new(
         own: fn(&mut Settings) -> &mut Self,
-        choose: fn(&mut Settings, Rgb, &mut Window, &mut Context<Settings>),
+        choose: Choose,
         window: &mut Window,
         cx: &mut Context<Settings>,
     ) -> Self {
@@ -75,7 +78,8 @@ impl Picker {
             let release =
                 move |settings: &mut Settings, window: &mut Window, cx: &mut Context<Settings>| {
                     let color = own(settings).color(cx);
-                    choose(settings, color, window, cx);
+                    // 書けなかった理由は、もう行に出ている。
+                    let _ = choose(settings, color, window, cx);
                 };
             Knob::new(0..=max, release, window, cx)
         };
@@ -250,7 +254,7 @@ impl Settings {
         }
     }
 
-    /// 書いた色の番号を、設定に書く。色の番号でなければ、理由を出して `false`。
+    /// 書いた色の番号を、設定に書く。色の番号でないか、書けなければ、理由を出して `false`。
     pub fn commit_colors(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let pickers: [fn(&mut Self) -> &mut Picker; 2] = [
             |settings| &mut settings.picker,
@@ -268,9 +272,14 @@ impl Settings {
                 cx.notify();
                 return false;
             };
-            (picker.choose)(self, color, window, cx);
-            own(self).code.accept(window, cx);
-            true
+            let written = (picker.choose)(self, color, window, cx);
+            let reason = written.err().and_then(|field| self.take_problem(field));
+            let code = &mut own(self).code;
+            match written {
+                Ok(()) => code.accept(window, cx),
+                Err(_) => code.refuse(reason, window, cx),
+            }
+            written.is_ok()
         })
     }
 

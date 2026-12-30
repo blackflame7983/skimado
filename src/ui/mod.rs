@@ -8,6 +8,7 @@ pub mod icons;
 pub mod material;
 mod motion;
 mod notice;
+pub mod pictures;
 pub mod plate;
 mod press;
 mod resize;
@@ -260,12 +261,11 @@ impl DockView {
         self.cancel_touch(window, cx);
         let last = self.decks.take();
         let mut deck = |pages: &Arc<Pages>, last: Option<Entity<Deck>>| {
-            let last =
-                last.map(|last| last.update(cx, |last, _| (last.page(), last.icons.hand_over())));
-            let (page, icons) = last.unwrap_or_default();
+            let last = last.map(|last| last.update(cx, |last, _| (last.page(), last.hand_over())));
+            let (page, images) = last.unwrap_or_default();
             let (player, events) = (self.player.clone(), self.events.clone());
             let deck =
-                cx.new(|_| Deck::new(pages.clone(), page, player, self.theme, events, icons));
+                cx.new(|_| Deck::new(pages.clone(), page, player, self.theme, events, images));
             cx.subscribe(&deck, |view, _, control, cx| view.control(control, cx))
                 .detach();
             deck
@@ -536,6 +536,16 @@ impl DockView {
     /// 今見えているウィジェットの値だけを読むようにする。
     fn follow_live(&self, cx: &mut Context<Self>) {
         let mut needs = Needs::default();
+        if let Some(decks) = &self.decks {
+            let is_awake = self.is_visible;
+            let shows_panel = is_awake && self.shows_panel();
+            decks
+                .dock
+                .update(cx, |dock, _| dock.pictures.is_awake = is_awake);
+            if let Some(dashboard) = &decks.dashboard {
+                dashboard.update(cx, |deck, _| deck.pictures.is_awake = shows_panel);
+            }
+        }
         if let Some(decks) = self.decks.as_ref().filter(|_| self.is_visible) {
             decks.dock.read(cx).add_needs(&mut needs);
             let dashboard = decks.dashboard.as_ref().filter(|_| self.shows_panel());

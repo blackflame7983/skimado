@@ -268,7 +268,7 @@ fn secrets_are_never_shown() {
     assert!(shown.contains("page:main"));
     assert_eq!(
         client.layout()["not_set_up"],
-        json!(["events", "agents", "usage"])
+        json!(["events", "agents", "usage", "picture"])
     );
 }
 
