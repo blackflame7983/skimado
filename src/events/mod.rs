@@ -22,7 +22,7 @@ pub(crate) struct Masked<'a>(pub(crate) &'a str);
 
 impl fmt::Debug for Masked<'_> {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(formatter, "{}文字", self.0.chars().count())
+        write!(formatter, "{} chars", self.0.chars().count())
     }
 }
 

@@ -2,10 +2,12 @@
 //!
 //! ドックは読まない。選んだときに、設定画面が `[look]` に書き写す。
 
+use crate::text;
+
 use std::{
     fmt::Write as _,
     fs, io,
-    path::{Path, PathBuf},
+    path::{Display, Path, PathBuf},
 };
 
 use toml_edit::Value;
@@ -71,7 +73,7 @@ impl ThemeFolder {
             fs::create_dir_all(&self.0)?;
             replace(&path, &text(name, look))
         };
-        put().map_err(|error| failure(&path, "書けません", &error))?;
+        put().map_err(|error| failure(&path, text::theme_file::write_failed, &error))?;
         Ok(path)
     }
 
@@ -81,7 +83,7 @@ impl ThemeFolder {
         let (themes, _) = self.list();
         let is_taken = |held: &SavedTheme| held.name == name && held.path != theme.path;
         if themes.iter().any(is_taken) {
-            return Err(ConfigError::new("同じ名前のテーマがあります"));
+            return Err(ConfigError::new(text::theme_file::name_taken()));
         }
         let wanted = self.0.join(format!("{}.toml", file_stem(name)));
         // 大文字と小文字だけを変えたときは、同じファイルになる。
@@ -91,7 +93,7 @@ impl ThemeFolder {
             false => self.free_path(name),
         };
         replace(&path, &text(name, &theme.look))
-            .map_err(|error| failure(&path, "書けません", &error))?;
+            .map_err(|error| failure(&path, text::theme_file::write_failed, &error))?;
         if path != theme.path {
             theme.remove()?;
             let (old, new) = (theme.key(), key(&path));
@@ -118,7 +120,7 @@ impl ThemeFolder {
         match fs::read_to_string(&path) {
             Ok(text) => Ok(text.lines().map(str::to_owned).collect()),
             Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(Vec::new()),
-            Err(error) => Err(failure(&path, "読めません", &error)),
+            Err(error) => Err(failure(&path, text::theme_file::read_failed, &error)),
         }
     }
 
@@ -150,7 +152,7 @@ impl ThemeFolder {
         let text: String = favorites.iter().map(|key| format!("{key}\n")).collect();
         fs::create_dir_all(&self.0)
             .and_then(|()| replace(&path, &text))
-            .map_err(|error| failure(&path, "書けません", &error))?;
+            .map_err(|error| failure(&path, text::theme_file::write_failed, &error))?;
         Ok(favorites)
     }
 
@@ -242,14 +244,14 @@ impl SavedTheme {
     /// ほかの人に渡すファイルを、`path` に書く。
     pub fn export(&self, path: &Path) -> Result<(), ConfigError> {
         replace(path, &text(&self.name, &self.look))
-            .map_err(|error| failure(path, "書けません", &error))
+            .map_err(|error| failure(path, text::theme_file::write_failed, &error))
     }
 
     fn remove(&self) -> Result<(), ConfigError> {
         match fs::remove_file(&self.path) {
             // ほかのアプリが、先に消していた。
             Err(error) if error.kind() != io::ErrorKind::NotFound => {
-                Err(failure(&self.path, "削除できません", &error))
+                Err(failure(&self.path, text::theme_file::delete_failed, &error))
             }
             _ => Ok(()),
         }
@@ -264,19 +266,17 @@ impl SavedTheme {
 fn open(path: &Path) -> Result<SavedTheme, ConfigError> {
     let size = fs::metadata(path).map(|data| data.len());
     let text = size.and_then(|size| match size > MOST {
-        true => Err(io::Error::other("大きすぎます")),
+        true => Err(io::Error::other(text::theme_file::too_large())),
         // 画面を止めないように、やり直さない。
         false => fs::read_to_string(path),
     });
-    let text = text.map_err(|error| failure(path, "読めません", &error))?;
+    let text = text.map_err(|error| failure(path, text::theme_file::read_failed, &error))?;
     let (name, look) = parse(&text).map_err(|error| {
         let file = path.file_name().unwrap_or_default().to_string_lossy();
-        let line = error.line.map(|line| format!("{line} 行目: "));
-        ConfigError::new(format!(
-            "{file} を、テーマとして読めません（{}{}）",
-            line.unwrap_or_default(),
-            error.message()
-        ))
+        ConfigError::new(match error.line {
+            Some(line) => text::theme_file::unreadable_line(file, line, error.message()),
+            None => text::theme_file::unreadable(file, error.message()),
+        })
     })?;
     Ok(SavedTheme {
         name,
@@ -290,7 +290,7 @@ fn parse(text: &str) -> Result<(String, Look), ConfigError> {
     let source = Source::new(text, Path::new(""));
     let raw: schema::Theme = toml::from_str(text).map_err(|error| {
         // もらったファイルを選んだ人に、書き方の用語は伝わらない。
-        let message = "テーマのファイルではないか、書き間違いがあります";
+        let message = text::theme_file::broken();
         source.error(error.span(), message)
     })?;
     let name = checked(&raw.name)?.to_owned();
@@ -312,7 +312,8 @@ fn parse(text: &str) -> Result<(String, Look), ConfigError> {
 
 fn text(name: &str, look: &Look) -> String {
     let mut text = format!(
-        "# Skimado のテーマ\nname = {}\ncolors = \"{}\"\n",
+        "# {}\nname = {}\ncolors = \"{}\"\n",
+        text::theme_file::heading(),
         Value::from(name),
         look.colors.key()
     );
@@ -340,9 +341,7 @@ fn checked(name: &str) -> Result<&str, ConfigError> {
     let name = name.trim();
     match is_plain_line(name, NAME) {
         true => Ok(name),
-        false => Err(ConfigError::new(format!(
-            "テーマの名前は、1 文字から {NAME} 文字までにしてください"
-        ))),
+        false => Err(ConfigError::new(text::theme_file::name_length(NAME))),
     }
 }
 
@@ -372,8 +371,12 @@ fn file_stem(name: &str) -> String {
     }
 }
 
-fn failure(path: &Path, what: &str, error: &io::Error) -> ConfigError {
-    ConfigError::new(format!("{} を{what}: {error}", path.display()))
+fn failure<'a>(
+    path: &'a Path,
+    explain: fn(Display<'a>, &'a io::Error) -> String,
+    error: &'a io::Error,
+) -> ConfigError {
+    ConfigError::new(explain(path.display(), error))
 }
 
 #[cfg(test)]

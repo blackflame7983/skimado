@@ -12,6 +12,7 @@ use super::{
 use crate::{
     config::{self, Change},
     platform::package,
+    text,
 };
 
 /// つなげる AI。
@@ -55,10 +56,9 @@ fn command(client: Client, path: &Path) -> Option<String> {
 
 impl Settings {
     pub fn assistant_row(&self, window: &mut Window, cx: &mut Context<Self>) -> Div {
-        const NAME: &str = "AI からの変更";
         let is_on = self.config.assistant;
         let toggle = switch(
-            NAME,
+            text::assistant::title(),
             is_on,
             |settings, is_on, window, cx| {
                 let change = Change::Assistant(is_on);
@@ -74,31 +74,14 @@ impl Settings {
         let clients = clients.into_iter().flatten();
         let feature = Feature {
             field: Field::Assistant,
-            name: NAME,
-            note: "Claude Code や Codex に「作業用に並べて」「夜の海の色にして」のように頼めます。\
-                   変わると、ドックに「元に戻す」が出ます。",
+            name: text::assistant::title(),
+            note: text::assistant::intro(),
             toggle: toggle.into_any_element(),
             facts: vec![
-                (
-                    "必要なこと",
-                    "オンにすると出るコマンドで、使う AI を1回だけつなぎます。つないだあとは、AI の\
-                     新しい会話から使えます",
-                ),
-                (
-                    "見せるもの",
-                    "ページの名前、タイルの並びと設定、ボタンの名前と開くものの種類、色とテーマ、保存した\
-                     テーマの名前、入っているアプリの名前。予定、カレンダーの名前と URL、ボタンが開く\
-                     場所、送るキーは見せません",
-                ),
-                (
-                    "外へ送るもの",
-                    "Skimado からはありません。AI に見せたものは、その AI の会社に届きます",
-                ),
-                (
-                    "戻し方",
-                    "ドックに 15 秒出る「元に戻す」か、この画面の左下の「元に戻す」。左下からは、\
-                     24 時間以内のものを、1回分ずつ戻せます",
-                ),
+                (text::assistant::need(), text::assistant::need_note()),
+                (text::assistant::shown(), text::assistant::shown_note()),
+                (text::assistant::sent(), text::assistant::sent_note()),
+                (text::assistant::undo(), text::assistant::undo_note()),
             ],
             more: clients
                 .map(|client| self.connect(client, window, cx))
@@ -112,12 +95,12 @@ impl Settings {
     fn connect(&self, client: Client, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let is_copied = self.copied == Some(client);
         let (label, note) = match is_copied {
-            true => ("コピーしました", "ターミナルに貼り付けて、実行してください"),
-            false => ("コマンドをコピー", "ターミナルで実行します"),
+            true => (text::assistant::copied(), text::assistant::copied_note()),
+            false => (text::assistant::copy(), text::assistant::copy_note()),
         };
         let id = SharedString::from(format!("copy-{}", client.name()));
         let face = parts::face(id.clone(), label);
-        let title = format!("{} につなぐ", client.name());
+        let title = text::assistant::connect(client.name());
         let name = format!("{title} {label}");
         let copy = pressable(id, name, face.min_w(px(140.)).justify_center(), window, cx).on_click(
             cx.listener(move |settings, _, _, cx| {

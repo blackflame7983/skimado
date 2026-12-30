@@ -1,5 +1,7 @@
 //! Windows の起動時に Skimado を始めるかどうか。状態は Windows だけが持つ。
 
+use crate::text;
+
 mod run_key;
 mod startup_task;
 
@@ -23,11 +25,8 @@ pub enum Refused {
 impl fmt::Display for Refused {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::ByUser => f.write_str(
-                "Windows の設定で、オフにされています。「アプリ」の「スタートアップ」から、オンに\
-                 してください",
-            ),
-            Self::ByPolicy => f.write_str("この PC を管理している組織が決めています"),
+            Self::ByUser => f.write_str(text::platform::autostart_off_in_windows()),
+            Self::ByPolicy => f.write_str(text::platform::autostart_managed()),
             Self::Failed(error) => error.fmt(f),
         }
     }

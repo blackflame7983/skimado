@@ -1,6 +1,6 @@
 //! 日本の祝日。通信せずに、法律の決まりから計算する。
 
-use crate::date::Date;
+use crate::{date::Date, text};
 
 const MONDAY: u8 = 1;
 
@@ -15,12 +15,12 @@ pub fn name(date: Date) -> Option<&'static str> {
     let mut last = date.previous();
     while own_name(last).is_some() {
         if last.weekday() == 0 {
-            return Some("振替休日");
+            return Some(text::holidays::substitute());
         }
         last = last.previous();
     }
     let is_between = own_name(date.previous()).is_some() && own_name(date.next()).is_some();
-    is_between.then_some("国民の休日")
+    is_between.then_some(text::holidays::between())
 }
 
 /// `date` そのものが祝日なら、その名前。
@@ -28,22 +28,22 @@ fn own_name(date: Date) -> Option<&'static str> {
     let Date { year, month, day } = date;
     let is_monday = |week: u8| date.weekday() == MONDAY && day.div_ceil(7) == week;
     let name = match (month, day) {
-        (1, 1) => "元日",
-        (1, _) if is_monday(2) => "成人の日",
-        (2, 11) => "建国記念の日",
-        (2, 23) => "天皇誕生日",
-        (3, _) if day == equinox(year, 20.8431) => "春分の日",
-        (4, 29) => "昭和の日",
-        (5, 3) => "憲法記念日",
-        (5, 4) => "みどりの日",
-        (5, 5) => "こどもの日",
-        (7, _) if is_monday(3) => "海の日",
-        (8, 11) => "山の日",
-        (9, _) if is_monday(3) => "敬老の日",
-        (9, _) if day == equinox(year, 23.2488) => "秋分の日",
-        (10, _) if is_monday(2) => "スポーツの日",
-        (11, 3) => "文化の日",
-        (11, 23) => "勤労感謝の日",
+        (1, 1) => text::holidays::new_year(),
+        (1, _) if is_monday(2) => text::holidays::coming_of_age(),
+        (2, 11) => text::holidays::foundation(),
+        (2, 23) => text::holidays::emperor(),
+        (3, _) if day == equinox(year, 20.8431) => text::holidays::vernal_equinox(),
+        (4, 29) => text::holidays::showa(),
+        (5, 3) => text::holidays::constitution(),
+        (5, 4) => text::holidays::greenery(),
+        (5, 5) => text::holidays::children(),
+        (7, _) if is_monday(3) => text::holidays::marine(),
+        (8, 11) => text::holidays::mountain(),
+        (9, _) if is_monday(3) => text::holidays::aged(),
+        (9, _) if day == equinox(year, 23.2488) => text::holidays::autumnal_equinox(),
+        (10, _) if is_monday(2) => text::holidays::sports(),
+        (11, 3) => text::holidays::culture(),
+        (11, 23) => text::holidays::labor(),
         _ => return None,
     };
     Some(name)

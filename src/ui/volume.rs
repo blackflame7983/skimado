@@ -16,12 +16,11 @@ use super::{
 };
 use crate::{
     platform::volume::{Line, Sound, Volume},
+    text,
     theme::{Theme, over},
     widgets::{
         part::{self, Align, Part, placed},
-        volume::{
-            Bar, Entry, Layout, MUTED, NO_APPS, NO_OUTPUT, entries, name_size, number_size, percent,
-        },
+        volume::{Bar, Entry, Layout, entries, name_size, number_size, percent},
     },
 };
 
@@ -43,9 +42,11 @@ impl Deck {
         let entries = entries(sound);
         let Some(master) = entries.first() else {
             let inner = part::inner(bounds.size, theme);
-            return self
-                .frame(id, bounds, theme)
-                .child(message(inner, NO_OUTPUT, theme));
+            return self.frame(id, bounds, theme).child(message(
+                inner,
+                text::volume::no_output(),
+                theme,
+            ));
         };
         match Layout::fit(bounds.size, entries.len(), theme) {
             Layout::Whole => {
@@ -64,7 +65,13 @@ impl Deck {
                 let size = (number.size.width * share).min(number.size.height * 0.8);
                 let color = if is_muted { theme.muted } else { theme.text };
                 let number = Part::text(number, Align::Center, text, size, color);
-                let label = Part::text(label, Align::Center, "全体の音量", px(16.), theme.muted);
+                let label = Part::text(
+                    label,
+                    Align::Center,
+                    text::volume::no_master(),
+                    px(16.),
+                    theme.muted,
+                );
                 let bar = self.bar(id, 0, (&bar, master), scale, theme, cx);
                 self.frame(id, bounds, theme)
                     .child(number.weight(theme.strong).draw())
@@ -78,7 +85,7 @@ impl Deck {
                     .enumerate()
                     .map(|(index, row)| self.bar(id, index, row, scale, theme, cx))
                     .collect();
-                let notice = notice.map(|bounds| message(bounds, NO_APPS, theme));
+                let notice = notice.map(|bounds| message(bounds, text::volume::no_apps(), theme));
                 self.frame(id, bounds, theme)
                     .children(bars)
                     .children(notice)
@@ -243,7 +250,7 @@ fn symbol(volume: Volume) -> char {
 
 fn value(volume: Volume) -> String {
     match volume.is_muted {
-        true => MUTED.into(),
+        true => text::volume::muted().into(),
         false => percent(volume.level).to_string(),
     }
 }

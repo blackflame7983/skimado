@@ -1,5 +1,7 @@
 //! 設定ファイルを1か所だけ書き換える。利用者の書いたコメントと並びは、そのまま残す。
 
+use crate::text;
+
 use std::mem;
 
 use toml_edit::{Array, InlineTable, Item, Table, TableLike, Value};
@@ -175,7 +177,7 @@ fn table<'a>(root: &'a mut Table, name: &str) -> Result<&'a mut dyn TableLike, C
     }
     root.get_mut(name)
         .and_then(Item::as_table_like_mut)
-        .ok_or_else(|| ConfigError::new(format!("{name} を、表に書き直してください")))
+        .ok_or_else(|| ConfigError::new(text::config::not_table(name)))
 }
 
 /// ドックが、左右の辺に付いているか。

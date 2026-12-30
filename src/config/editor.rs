@@ -1,10 +1,11 @@
 //! 設定画面から、設定ファイルを書き換える。
 
+use crate::text;
 use std::{
     fs::{self, File},
     io::{self, Write as _},
     mem,
-    path::{Path, PathBuf},
+    path::{Display, Path, PathBuf},
 };
 
 use super::{
@@ -133,7 +134,7 @@ impl Editor {
         log::info!("最後に使えた設定に戻します: {error}");
         let config = parse(&text, folder(&self.path))?;
         self.keep_broken()
-            .map_err(|error| self.failure("戻せません。今のファイルの写しを残せず", &error))?;
+            .map_err(|error| self.failure(text::config::keep_failed, &error))?;
         self.write(text)?;
         Ok(config)
     }
@@ -176,7 +177,7 @@ impl Editor {
             Some(text) => trace::extend(&mut self.history, before.as_deref(), &self.path, text),
             None => self.history.clear(),
         }
-        let text = text.map_err(|error| self.failure("読めません", &error))?;
+        let text = text.map_err(|error| self.failure(text::config::read_failed, &error))?;
         let config = parse(&text, folder(&self.path))?;
         self.good = Some(text.clone());
         Ok((config, text))
@@ -184,17 +185,19 @@ impl Editor {
 
     /// `text` は、読めるとわかっているもの。
     fn write(&mut self, text: String) -> Result<(), ConfigError> {
-        replace(&self.path, &text).map_err(|error| self.failure("書き換えられません", &error))?;
+        replace(&self.path, &text)
+            .map_err(|error| self.failure(text::config::rewrite_failed, &error))?;
         self.good = Some(text.clone());
         self.text = Some(text);
         Ok(())
     }
 
-    fn failure(&self, what: &str, error: &io::Error) -> ConfigError {
-        ConfigError::new(format!(
-            "設定ファイル {} を{what}: {error}",
-            self.path.display()
-        ))
+    fn failure<'a>(
+        &'a self,
+        explain: fn(Display<'a>, &'a io::Error) -> String,
+        error: &'a io::Error,
+    ) -> ConfigError {
+        ConfigError::new(explain(self.path.display(), error))
     }
 }
 

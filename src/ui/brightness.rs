@@ -13,6 +13,7 @@ use super::{
 };
 use crate::{
     platform::brightness::Screen,
+    text,
     theme::{Theme, over},
     widgets::{
         part::{self, Align, MIN_TEXT, Part, placed},
@@ -21,14 +22,9 @@ use crate::{
 };
 
 const SUN: char = '\u{E706}';
-/// 輝度を変えられるモニターがないときの文と、それが入らない幅で書く文。
-const NONE: [&str; 2] = ["輝度を変えられる", "モニターがありません"];
-const NONE_SHORT: [&str; 2] = ["輝度", FIXED];
-/// 頼んでも変わらなかったときに、数字の代わりに書く文。
-const FIXED: &str = "変更不可";
 /// HDR で映していることの印。なぞっても変わらないときに、理由がわかるように、いつも出す。
 const HDR: &str = "HDR";
-/// `FIXED` と名前の間。
+/// `text::brightness::fixed()` と名前の間。
 const SPACE: Pixels = px(8.);
 
 impl Deck {
@@ -47,9 +43,9 @@ impl Deck {
         let Some(first) = screens.first() else {
             let inner = part::inner(bounds.size, theme);
             let fits = |line: &str| theme.face.width(line, NOTE) <= inner.size.width;
-            let lines = match NONE.into_iter().all(fits) {
-                true => NONE,
-                false => NONE_SHORT,
+            let lines = match text::brightness::none().into_iter().all(fits) {
+                true => text::brightness::none(),
+                false => text::brightness::none_short(),
             };
             return frame.child(message(inner, lines, theme));
         };
@@ -153,7 +149,7 @@ fn marked(screen: &Screen, text: &str) -> String {
 
 fn value(screen: &Screen) -> String {
     match screen.is_fixed {
-        true => FIXED.into(),
+        true => text::brightness::fixed().into(),
         false => percent(screen.level).to_string(),
     }
 }

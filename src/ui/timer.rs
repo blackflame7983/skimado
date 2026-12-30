@@ -16,6 +16,7 @@ use super::{
 use crate::{
     face::Face,
     platform::clock,
+    text,
     theme::Theme,
     widgets::{
         part::{self, Align, Part, placed},
@@ -24,8 +25,6 @@ use crate::{
 };
 
 const STOPWATCH: char = '\u{E916}';
-const DONE: &str = "時間です";
-
 impl Deck {
     /// タイマーのタイル。始める前は、`minutes` のボタンを並べる。
     pub(super) fn timer(
@@ -124,8 +123,11 @@ fn remaining(layout: &Layout, timer: &Timer, theme: &Theme) -> Vec<Div> {
     if let Some(line) = layout.note {
         let end = timer::end_of(left, today());
         let choices = match is_paused {
-            true => ["止めています".to_owned(), "停止中".to_owned()],
-            false => [format!("{end} に終わります"), format!("〜{end}")],
+            true => [
+                text::timer::paused().to_owned(),
+                text::timer::paused_short().to_owned(),
+            ],
+            false => [text::timer::ends_at(&end), text::timer::until(&end)],
         };
         parts.extend(fitting(
             theme.face,
@@ -142,10 +144,17 @@ fn remaining(layout: &Layout, timer: &Timer, theme: &Theme) -> Vec<Div> {
 fn finished(layout: &Layout, timer: &Timer, theme: &Theme) -> Vec<Div> {
     let color = theme.on_accent;
     let main = layout.main.map(|line| {
-        Part::text(line.bounds, Align::Center, DONE, line.size, color).weight(theme.strong)
+        Part::text(
+            line.bounds,
+            Align::Center,
+            text::timer::done(),
+            line.size,
+            color,
+        )
+        .weight(theme.strong)
     });
     let note = layout.note.zip(timer.done()).and_then(|(line, length)| {
-        let choices = [format!("{length}たちました"), length];
+        let choices = [text::timer::passed(&length), length];
         fitting(theme.face, line.bounds, &choices, line.size, color)
     });
     main.into_iter().chain(note).map(Part::draw).collect()
@@ -189,10 +198,10 @@ fn face(
             let parts = length(minutes, bounds.size, theme);
             return button.children(parts.map(Part::draw));
         }
-        Command::Pause => ('\u{F8AE}', "一時停止"),
-        Command::Resume => ('\u{F5B0}', "再開"),
-        Command::More => ('\u{E710}', "1 分"),
-        Command::Stop => ('\u{E711}', "やめる"),
+        Command::Pause => ('\u{F8AE}', text::timer::pause()),
+        Command::Resume => ('\u{F5B0}', text::timer::resume()),
+        Command::More => ('\u{E710}', text::timer::one_more()),
+        Command::Stop => ('\u{E711}', text::timer::stop()),
     };
     let text = (side * 0.17).clamp(px(13.), px(18.));
     button
@@ -224,7 +233,10 @@ fn length(minutes: u32, button: Size<Pixels>, theme: &Theme) -> [Part; 2] {
         .min(button.height * 0.42)
         .min(px(72.));
     let (unit, gap) = ((font * UNIT).max(part::MIN_TEXT), font * GAP);
-    let widths = [theme.face.width(&text, font), theme.face.width("分", unit)];
+    let widths = [
+        theme.face.width(&text, font),
+        theme.face.width(text::timer::minute_unit(), unit),
+    ];
     let left = (button.width - widths[0] - gap - widths[1]) / 2.;
     let column =
         |left: Pixels, width: Pixels| Bounds::new(point(left, px(0.)), size(width, button.height));
@@ -242,7 +254,13 @@ fn length(minutes: u32, button: Size<Pixels>, theme: &Theme) -> [Part; 2] {
             theme.text,
         )
         .weight(theme.strong),
-        Part::text(below, Align::Center, "分", unit, theme.muted),
+        Part::text(
+            below,
+            Align::Center,
+            text::timer::minute_unit(),
+            unit,
+            theme.muted,
+        ),
     ]
 }
 
@@ -277,12 +295,15 @@ fn words(plate: Size<Pixels>, length: &str, theme: &Theme) -> Vec<Part> {
         |top: Pixels, height: Pixels| Bounds::new(point(inner.left(), top), size(width, height));
     let color = theme.on_accent;
     let choices = [
-        format!("{length}たちました。押すと止まります"),
-        "押すと止まります".to_owned(),
+        text::timer::passed_press(length),
+        text::timer::press_to_stop().to_owned(),
     ];
     let note = has_note.then(|| fitting(theme.face, row(top + line, below), &choices, NOTE, color));
     // 文字の広いフォントでは、いちばん細い札に「時間です」が入らない。
-    let titles = [DONE.to_owned(), "時間".to_owned()];
+    let titles = [
+        text::timer::done().to_owned(),
+        text::timer::time().to_owned(),
+    ];
     let title = fitting(theme.face, row(top, line), &titles, main, color);
     let title = title.map(|title| title.weight(theme.strong));
     title.into_iter().chain(note.flatten()).collect()

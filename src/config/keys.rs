@@ -1,5 +1,7 @@
 //! ボタンで送るか、ホットキーにする、キーの組み合わせ。
 
+use crate::text;
+
 use std::{fmt, str::FromStr};
 
 /// 修飾キーと、最後に押すキー。`Ctrl+Shift+M` のように書く。
@@ -132,11 +134,8 @@ impl FromStr for KeyChord {
             None => (None, text.trim()),
         };
         let key = Key::from_name(name).ok_or_else(|| {
-            let named = NAMED.map(|(name, _)| name).join("、");
-            format!(
-                "「{text}」の最後の「{name}」は、使えるキーではありません。\
-                 使えるのは A〜Z、0〜9、F1〜F24、{named} です"
-            )
+            let named = text::listed(&NAMED.map(|(name, _)| name));
+            text::config::key_unknown(text, name, &named)
         })?;
         let mut chord = Self {
             ctrl: false,
@@ -153,10 +152,7 @@ impl FromStr for KeyChord {
                 "alt" => &mut chord.alt,
                 "win" => &mut chord.win,
                 _ => {
-                    return Err(format!(
-                        "「{text}」の「{name}」は、修飾キーではありません。\
-                         使えるのは Ctrl、Shift、Alt、Win です"
-                    ));
+                    return Err(text::config::modifier_unknown(text, name));
                 }
             };
             *modifier = true;

@@ -1,5 +1,7 @@
 //! TOML を読み、検証済みの `Config` に変える。
 
+use crate::text;
+
 use std::{ops::Range, path::Path, sync::Arc};
 
 use toml::Spanned;
@@ -11,10 +13,6 @@ use super::{
     usage,
 };
 
-/// ダッシュボードを開く指定があるのに、ページがないときの文。
-const NO_DASHBOARD: &str =
-    "ダッシュボードのページがありません。[[dashboard.pages]] を1つ以上書いてください";
-
 /// 相対パスは `dir` から数える。
 pub fn parse(text: &str, dir: &Path) -> Result<Config, ConfigError> {
     let source = Source { text, dir };
@@ -24,9 +22,7 @@ pub fn parse(text: &str, dir: &Path) -> Result<Config, ConfigError> {
     let has_dashboard = !raw.dashboard.pages.is_empty();
     let grid = |raw| dock.page_grid(source, raw);
     let Some(pages) = pages(source, raw.pages, has_dashboard, grid)? else {
-        return Err(ConfigError::new(
-            "設定ファイルにページがありません。[[pages]] を1つ以上書いてください",
-        ));
+        return Err(ConfigError::new(text::config::pages_missing()));
     };
     let dashboard = dashboard(source, raw.dashboard, raw.hotkeys.dashboard)?;
 
@@ -87,7 +83,7 @@ fn read(source: Source) -> Result<schema::Config, ConfigError> {
         .map_err(|error| source.error(error.span(), explain(error.message())))?;
     match raw.version.get_ref() {
         1 => Ok(raw),
-        _ => Err(source.error(raw.version.span(), "version は 1 にしてください")),
+        _ => Err(source.error(raw.version.span(), text::config::version())),
     }
 }
 
@@ -105,7 +101,9 @@ fn dashboard(
     let grid = |raw: Option<_>| raw.map_or(Ok(default), |raw| grid(source, &raw));
     let Some(pages) = pages(source, raw.pages, true, grid)? else {
         return match hotkey {
-            Some(hotkey) => Err(source.error(hotkey.span(), NO_DASHBOARD)),
+            Some(hotkey) => {
+                Err(source.error(hotkey.span(), text::config::dashboard_pages_missing()))
+            }
             None => Ok(None),
         };
     };
@@ -128,16 +126,12 @@ fn hotkey_chord(source: Source, raw: &Spanned<String>) -> Result<KeyChord, Confi
     let error = |message: String| source.error(raw.span(), message);
     let chord: KeyChord = raw.get_ref().parse().map_err(error)?;
     match chord.key {
-        Key::Function(key) if key.number() == 12 && !chord.has_modifier() => Err(error(format!(
-            "「{chord}」は、Windows がデバッガーのために使うので、ショートカットキーにできません。\
-             別のキーにしてください"
-        ))),
+        Key::Function(key) if key.number() == 12 && !chord.has_modifier() => {
+            Err(error(text::config::chord_debugger(chord)))
+        }
         Key::Function(_) => Ok(chord),
         _ if chord.has_modifier() => Ok(chord),
-        _ => Err(error(format!(
-            "「{chord}」をショートカットキーにすると、ふだんの入力ができなくなります。\
-             Ctrl、Alt、Win のどれかを付けるか、F1〜F24 にしてください"
-        ))),
+        _ => Err(error(text::config::chord_plain(chord))),
     }
 }
 
@@ -155,11 +149,7 @@ fn pages(
         if let Some(first) = ids[..index].iter().find(|first| *first == id) {
             return Err(source.error(
                 id.span(),
-                format!(
-                    "ページの id「{}」は、{} 行目ですでに使っています",
-                    id.get_ref(),
-                    source.line(first.span())
-                ),
+                text::config::page_id_twice(id.get_ref(), source.line(first.span())),
             ));
         }
     }
@@ -274,20 +264,11 @@ impl Dock {
         let min = grid.depth(edge, self.gap);
         if thickness < min {
             let layers = grid.layers(edge);
-            let (unit, key) = if edge.is_vertical() {
-                ("列", "columns")
-            } else {
-                ("行", "rows")
+            let problem = match edge.is_vertical() {
+                true => text::config::thin_columns(thickness, layers, Grid::MIN_CELL, min),
+                false => text::config::thin_rows(thickness, layers, Grid::MIN_CELL, min),
             };
-            return Err(source.error(
-                at,
-                format!(
-                    "thickness = {thickness} では、{layers} {unit}に {} px ずつ取れません。\
-                     thickness を {min} 以上にするか、grid の {key} か [look] の gap を\
-                     減らしてください",
-                    Grid::MIN_CELL
-                ),
-            ));
+            return Err(source.error(at, problem));
         }
         Ok(grid)
     }
@@ -301,13 +282,7 @@ fn grid(source: Source, raw: &Spanned<schema::Grid>) -> Result<Grid, ConfigError
     };
     let &schema::Grid { columns, rows } = raw.get_ref();
     let (Some(columns), Some(rows)) = (side(columns), side(rows)) else {
-        return Err(source.error(
-            raw.span(),
-            format!(
-                "grid の columns と rows は、1 から {} までにしてください",
-                Grid::MAX
-            ),
-        ));
+        return Err(source.error(raw.span(), text::config::grid_size(Grid::MAX)));
     };
     Ok(Grid { columns, rows })
 }
@@ -329,10 +304,7 @@ fn tiles(
             .iter()
             .find(|(_, _, other)| tile.place.overlaps(other.place));
         if let Some((line, other, _)) = hidden {
-            return Err(source.error(
-                pos,
-                format!("「{name}」が、{line} 行目の「{other}」と重なります"),
-            ));
+            return Err(source.error(pos, text::config::tiles_overlap(&name, line, other)));
         }
         placed.push((source.line(pos), name, tile));
     }
@@ -406,15 +378,12 @@ fn widget(
     let show_key = ("show", show.as_ref().map(Spanned::span), show_owner);
     let unused = |&(_, ref at, owner): &(_, Option<_>, _)| at.is_some() && owner != kind_name;
     if let Some((key, at, owner)) = keys.into_iter().chain([show_key]).find(unused) {
-        return Err(source.error(
-            at,
-            format!("{key} は {owner} のタイルだけに書けます。{kind_name} からは削除してください"),
-        ));
+        return Err(source.error(at, text::config::key_for_other_tile(key, owner, kind_name)));
     }
     let is_on = |value: Option<Spanned<bool>>, default| value.map_or(default, Spanned::into_inner);
     let widget = match kind.get_ref() {
         Kind::Button => {
-            let missing = || source.error(kind.span(), "button のタイルには label が必要です");
+            let missing = || source.error(kind.span(), text::config::label_missing());
             let action = action
                 .map(|raw| self::action(source, raw, targets))
                 .transpose()?;
@@ -483,16 +452,10 @@ fn tile(
         _ => None,
     };
     let Some((column, row)) = pair(&pos) else {
-        return Err(source.error(
-            pos.span(),
-            "pos は [列, 行] の2つで、どちらも 1 から数えます",
-        ));
+        return Err(source.error(pos.span(), text::config::pos()));
     };
     let Some((width, height)) = span.as_ref().map_or(Some((1, 1)), pair) else {
-        return Err(source.error(
-            span.map(|span| span.span()),
-            "span は [幅, 高さ] の2つで、どちらも 1 以上にしてください",
-        ));
+        return Err(source.error(span.map(|span| span.span()), text::config::span()));
     };
     let (Some((column, width)), Some((row, height))) = (
         fit(column, width, grid.columns),
@@ -500,10 +463,14 @@ fn tile(
     ) else {
         return Err(source.error(
             pos.span(),
-            format!(
-                "「{name}」が、{} 列 {} 行の grid からはみ出します\
-                 （pos = [{column}, {row}]、span = [{width}, {height}]）",
-                grid.columns, grid.rows
+            text::config::tile_outside_grid(
+                name,
+                grid.columns,
+                grid.rows,
+                column,
+                row,
+                width,
+                height,
             ),
         ));
     };
@@ -539,14 +506,14 @@ fn action(
     let at = raw.span();
     Ok(match raw.into_inner() {
         schema::Action::Launch { path, .. } if path.trim().is_empty() => {
-            return Err(source.error(at, "launch の path が空です"));
+            return Err(source.error(at, text::config::launch_empty()));
         }
         schema::Action::Launch { path, args } => Action::Launch { path, args },
         schema::Action::Keys { keys } => {
             let keys = match keys {
                 schema::Keys::One(key) => vec![key],
                 schema::Keys::Several(keys) if keys.is_empty() => {
-                    return Err(source.error(at, "keys が空です"));
+                    return Err(source.error(at, text::config::keys_empty()));
                 }
                 schema::Keys::Several(keys) => keys,
             };
@@ -557,12 +524,14 @@ fn action(
         schema::Action::Page { to } => {
             match targets.pages.iter().position(|id| *id.get_ref() == to) {
                 Some(index) => Action::Page(PageId(index)),
-                None => return Err(source.error(at, format!("id が「{to}」のページはありません"))),
+                None => return Err(source.error(at, text::config::page_unknown(&to))),
             }
         }
         schema::Action::NextPage {} => Action::NextPage,
         schema::Action::Dashboard {} if targets.has_dashboard => Action::Dashboard,
-        schema::Action::Dashboard {} => return Err(source.error(at, NO_DASHBOARD)),
+        schema::Action::Dashboard {} => {
+            return Err(source.error(at, text::config::dashboard_pages_missing()));
+        }
         schema::Action::Settings {} => Action::Settings,
     })
 }
@@ -577,17 +546,11 @@ fn icon(
         Some(icon) => {
             let at = icon.span();
             match icon.into_inner() {
-                schema::Icon::Glyph(code) => Icon::Glyph(glyph(&code).ok_or_else(|| {
-                    source.error(
-                        at,
-                        format!(
-                            "glyph は Segoe Fluent Icons の番号を、\"E714\" のような4桁の\
-                             16進数で書いてください（今は \"{code}\"）"
-                        ),
-                    )
-                })?),
+                schema::Icon::Glyph(code) => Icon::Glyph(
+                    glyph(&code).ok_or_else(|| source.error(at, text::config::glyph(&code)))?,
+                ),
                 schema::Icon::File(path) if path.trim().is_empty() => {
-                    return Err(source.error(at, "icon の file が空です"));
+                    return Err(source.error(at, text::config::icon_file_empty()));
                 }
                 schema::Icon::File(path) => Icon::File(source.dir.join(path)),
             }

@@ -8,6 +8,7 @@ use gpui::{Pixels, Size, px, size};
 use crate::{
     config::{Board, Config},
     surface::{self, Topology},
+    text,
 };
 
 pub use self::{pack::Sheet, sight::sight};
@@ -16,7 +17,7 @@ pub use self::{pack::Sheet, sight::sight};
 pub fn new_names<'a>(used: impl Iterator<Item = &'a str>, count: usize) -> Vec<String> {
     let used: Vec<_> = used.collect();
     (used.len() + 1..)
-        .map(|number| format!("ページ{number}"))
+        .map(text::page::numbered)
         .filter(|name| !used.contains(&name.as_str()))
         .take(count)
         .collect()

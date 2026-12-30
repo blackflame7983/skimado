@@ -8,6 +8,7 @@ use super::part::{self, LOW, MIN_BUTTON, MIN_TEXT};
 use crate::{
     face::Face,
     platform::volume::{App, Line, Sound, Volume},
+    text,
     theme::Theme,
 };
 
@@ -31,21 +32,11 @@ const NOTICE: Pixels = px(44.);
 const SPACE: Pixels = px(8.);
 const END: Pixels = px(18.);
 
-/// 消音しているときに、数字の代わりに書く文。
-pub const MUTED: &str = "消音";
-/// 全体の音量の名前。
-pub const MASTER: &str = "全体";
-/// 音量の代わりに出す文。狭ければ、文節の間で折り返す。
-pub const NO_OUTPUT: [&str; 2] = ["音の出力先が", "ありません"];
-pub const NO_APPS: [&str; 2] = ["音を出しているアプリは", "ありません"];
-
-pub const NO_MICROPHONE: [&str; 2] = ["マイクが", "ありません"];
-
 /// マイクが入っているかを書く文。`room` に入らなければ、短くする。
 pub fn microphone_label(is_muted: bool, font: Pixels, room: Pixels, face: Face) -> &'static str {
     let (long, short) = match is_muted {
-        true => ("マイク オフ", "オフ"),
-        false => ("マイク オン", "オン"),
+        true => (text::volume::microphone_off(), text::volume::off()),
+        false => (text::volume::microphone_on(), text::volume::on()),
     };
     if face.width(long, font) <= room {
         long
@@ -71,7 +62,7 @@ pub fn entries(sound: &Sound) -> Vec<Entry> {
     };
     let master = Entry {
         line: Line::Master,
-        name: MASTER.into(),
+        name: text::volume::master().into(),
         icon: None,
         volume: master,
     };
@@ -308,7 +299,7 @@ pub fn number_size(scale: Pixels) -> Pixels {
 /// 「100」と「消音」の、どちらも入る幅。
 fn value_width(face: Face, scale: Pixels) -> Pixels {
     let number = face.width("100", number_size(scale));
-    number.max(face.width(MUTED, name_size(scale)))
+    number.max(face.width(text::volume::muted(), name_size(scale)))
 }
 
 /// 0 から 100 の、画面に出す数字。

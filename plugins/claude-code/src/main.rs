@@ -19,7 +19,7 @@ use std::{
 };
 
 use notify::{RecommendedWatcher, RecursiveMode, Watcher as _};
-use skimado_plugin::{Latest, Message, command};
+use skimado_plugin::{Latest, Message, Problem, command};
 
 use crate::agents::Agents;
 
@@ -31,7 +31,7 @@ const REST: Duration = Duration::from_secs(2);
 fn main() -> ExitCode {
     let Some(claude) = find() else {
         // 失敗するのは、ドックがもう読んでいないときだけ。
-        let _ = Message::Problem("Claude Code が見つかりません".into()).send();
+        let _ = Message::Problem(Problem::Missing).send();
         return ExitCode::FAILURE;
     };
     if env::args().nth(1).as_deref() == Some("check") {
@@ -39,8 +39,7 @@ fn main() -> ExitCode {
         if found.is_ok() {
             return ExitCode::SUCCESS;
         }
-        let problem = "Claude Code の状態を読めません。新しい版にすると、使えることがあります";
-        let _ = Message::Problem(problem.into()).send();
+        let _ = Message::Problem(Problem::Unreadable).send();
         return ExitCode::FAILURE;
     }
     thread::spawn(|| {

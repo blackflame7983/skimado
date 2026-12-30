@@ -12,7 +12,7 @@ use gpui_kit::component::ThemeStyled as _;
 use super::{
     board::{Shown, Step},
     drag::{self, Held},
-    look::{ACCENTS, HARD_TO_READ, Picker, TEXTS, TILES, to_rgb},
+    look::{ACCENTS, Picker, TEXTS, TILES, to_rgb},
     parts::{
         self, PANEL_ROW, inner, opened, panel, pressable, row, segments, small, stepper, switch,
     },
@@ -21,6 +21,7 @@ use super::{
 };
 use crate::{
     config::{Rgb, Setting, TileColors, TileEdit, Widget},
+    text,
     theme::Theme,
     widgets::{
         items::{self, Choice, Item, ItemValue, about},
@@ -35,9 +36,9 @@ const GRIP: Pixels = px(36.);
 struct Tint {
     /// 設定ファイルに書く名前。
     key: &'static str,
-    label: &'static str,
+    label: text::Label,
     /// すぐに選べる色。
-    dots: &'static [(&'static str, Rgb)],
+    dots: &'static [(text::Label, Rgb)],
     /// 今の値。
     of: fn(&TileColors) -> Option<Rgb>,
     set: fn(&mut TileColors, Rgb),
@@ -48,7 +49,7 @@ struct Tint {
 const TINTS: [Tint; 3] = [
     Tint {
         key: "accent",
-        label: "強調の色",
+        label: text::tile::accent_color,
         dots: &ACCENTS,
         of: |colors| colors.accent,
         set: |colors, color| colors.accent = Some(color),
@@ -56,7 +57,7 @@ const TINTS: [Tint; 3] = [
     },
     Tint {
         key: "background",
-        label: "タイルの色",
+        label: text::tile::tile_color,
         dots: &TILES,
         of: |colors| colors.background,
         set: |colors, color| colors.background = Some(color),
@@ -64,7 +65,7 @@ const TINTS: [Tint; 3] = [
     },
     Tint {
         key: "text",
-        label: "文字の色",
+        label: text::tile::text_color,
         dots: &TEXTS,
         of: |colors| colors.text,
         set: |colors, color| colors.text = Some(color),
@@ -164,16 +165,27 @@ impl Settings {
                 let kind = widget.kind();
                 let guide = source::missing(kind, &self.config).and_then(|source| {
                     let note = match source {
-                        Source::Calendars => "カレンダーを追加すると、予定が出ます",
-                        Source::Plugins => "渡す製品をオンにすると出ます",
+                        Source::Calendars => text::tile::no_calendar(),
+                        Source::Plugins => text::tile::no_product(),
                         // 画像は、そのタイルの板で選ぶ。
                         Source::Pictures => return None,
                     };
-                    Some(self.guide("まだ何も出ません", note, Page::of(source), window, cx))
+                    Some(self.guide(
+                        text::tile::nothing_yet(),
+                        note,
+                        Page::of(source),
+                        window,
+                        cx,
+                    ))
                 });
                 let note = matches!(widget, Widget::Brightness).then(|| {
-                    let note = "DDC/CI 対応の外付けのみ。HDR の間は変わらないものもあります";
-                    row("対応モニター", Some(note.into()), None, div())
+                    let note = text::tile::brightness_note();
+                    row(
+                        text::tile::brightness_monitors(),
+                        Some(note.into()),
+                        None,
+                        div(),
+                    )
                 });
                 let items = items::items(widget, &self.boards.drives);
                 let items = items.iter().enumerate();
@@ -231,7 +243,7 @@ impl Settings {
             ItemValue::List(choices) => {
                 let label = small(item.label).px(style::INSET).py(px(4.));
                 let has_grips = shown_rows(choices) > 1;
-                let hint = has_grips.then(|| parts::spoken("つまみをドラッグで並べ替え"));
+                let hint = has_grips.then(|| parts::spoken(text::tile::drag_to_order()));
                 div()
                     .child(label.children(hint))
                     .child(self.list(index, key, choices, window, cx))
@@ -284,7 +296,7 @@ impl Settings {
             });
             let line = row(
                 choice.label.clone(),
-                is_last.then(|| "最後の1つはオフにできません".into()),
+                is_last.then(|| text::tile::last_item().into()),
                 None,
                 control,
             );
@@ -342,7 +354,7 @@ impl Settings {
             .id(SharedString::from(id))
             .track_focus(&handle.tab_stop(true))
             .role(Role::Button)
-            .aria_label(format!("{} の順番。↑ と ↓ で変えます", choice.label))
+            .aria_label(text::tile::order(&choice.label))
             .on_key_down(
                 cx.listener(move |settings, event: &KeyDownEvent, window, cx| {
                     let pressed = &event.keystroke;
@@ -425,16 +437,26 @@ impl Settings {
             row(label, note, None, control)
         };
         let sides = [
-            side("幅", place.width, Step::Width, "右に空きがありません"),
-            side("高さ", place.height, Step::Height, "下に空きがありません"),
+            side(
+                text::tile::width(),
+                place.width,
+                Step::Width,
+                text::tile::no_room_right(),
+            ),
+            side(
+                text::tile::height(),
+                place.height,
+                Step::Height,
+                text::tile::no_room_below(),
+            ),
         ];
         // 色のつまみを開いても、大きさの行は動かさない。
         div()
             .flex()
             .flex_col()
             .gap(px(12.))
-            .child(panel("サイズ", sides))
-            .children(has_tints.then(|| panel("このタイルの色", rows)))
+            .child(panel(text::tile::size(), sides))
+            .children(has_tints.then(|| panel(text::tile::colors(), rows)))
     }
 
     /// 色の名前と、今の値。押すと、下に色の一覧を出す。
@@ -449,8 +471,8 @@ impl Settings {
         let id = tint.key;
         let color = (tint.of)(colors);
         let text = match color {
-            None => "全体と同じ",
-            Some(_) => "このタイルだけ",
+            None => text::tile::colors_usual(),
+            Some(_) => text::tile::colors_own(),
         };
         let face = parts::face(id, text)
             .gap(px(8.))
@@ -463,7 +485,7 @@ impl Settings {
                     .bg(rgb(color.0))
             }));
 
-        let button = pressable(id, format!("{} {text}", tint.label), face, window, cx);
+        let button = pressable(id, format!("{} {text}", (tint.label)()), face, window, cx);
         let button = parts::unfold(
             button,
             self.boards.tints.open == Some(index),
@@ -482,8 +504,8 @@ impl Settings {
         let has_own = colors.background.is_some() || colors.text.is_some();
         let theme = Theme::new(&self.config.look).with(colors);
         let is_hard = tint.key == "text" && has_own && theme.is_hard_to_read();
-        let reason = is_hard.then(|| HARD_TO_READ.into());
-        row(tint.label, None, reason, button)
+        let reason = is_hard.then(|| text::look::hard_to_read().into());
+        row((tint.label)(), None, reason, button)
     }
 
     /// 「全体と同じ」と、色の丸と、「ほかの色」。
@@ -502,19 +524,19 @@ impl Settings {
                            cx: &mut Context<Self>| {
             settings.edit_tile(TileEdit::set(key, color.map(Setting::Color)), window, cx);
         };
-        let same = parts::face("same", "全体と同じ")
+        let same = parts::face("same", text::tile::colors_usual())
             .h(px(26.))
             .px(px(8.))
             .when(value.is_none(), |face| parts::chosen("same", face));
         let same = parts::option(
-            pressable("same", "全体と同じ", same, window, cx),
+            pressable("same", text::tile::colors_usual(), same, window, cx),
             value.is_none(),
         )
         .on_click(cx.listener(move |settings, _, window, cx| choose(settings, None, window, cx)));
         let dots = tint
             .dots
             .iter()
-            .map(|&(label, color)| (label, color, Some(color)));
+            .map(|&(label, color)| (label(), color, Some(color)));
         let picker = &self.boards.tints.picker;
         let dots = picker.dots(dots, value, choose, window, cx);
         div()

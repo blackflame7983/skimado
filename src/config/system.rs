@@ -1,5 +1,7 @@
 //! `system` の設定。
 
+use crate::text;
+
 use std::env;
 
 use toml::Spanned;
@@ -37,7 +39,7 @@ impl Metric {
 /// `show` を省いたときに出すもの。
 const DEFAULT: [Metric; 4] = [Metric::Cpu, Metric::Gpu, Metric::Memory, Metric::Vram];
 
-const NAMES: &str = "cpu、gpu、memory、vram、network、disk";
+const NAMES: [&str; 6] = ["cpu", "gpu", "memory", "vram", "network", "disk"];
 
 /// `show` を読む。空でなく、重複もない。
 pub fn metrics(
@@ -48,23 +50,16 @@ pub fn metrics(
         return Ok(DEFAULT.to_vec());
     };
     if show.get_ref().is_empty() {
-        return Err(source.error(
-            show.span(),
-            format!("show が空です。{NAMES} から1つ以上書いてください"),
-        ));
+        return Err(source.error(show.span(), text::config::show_empty(text::listed(&NAMES))));
     }
     let mut metrics = Vec::new();
     for name in show.into_inner() {
         let error = |message: String| source.error(name.span(), message);
         let name = name.get_ref();
-        let metric = metric(name).ok_or_else(|| {
-            error(format!(
-                "show に「{name}」は書けません。{NAMES} から選んでください。\
-                 ほかのドライブは disk:D のように書きます"
-            ))
-        })?;
+        let metric = metric(name)
+            .ok_or_else(|| error(text::config::show_unknown_drive(name, text::listed(&NAMES))))?;
         if metrics.contains(&metric) {
-            return Err(error(format!("show の「{name}」が重複しています")));
+            return Err(error(text::config::show_twice(name)));
         }
         metrics.push(metric);
     }

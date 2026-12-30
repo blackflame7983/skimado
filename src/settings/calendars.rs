@@ -23,6 +23,7 @@ use crate::{
         clock::{self, LocalTime},
         protect, tray,
     },
+    text,
     widgets::{
         schedule::{self, Checked},
         source,
@@ -30,18 +31,14 @@ use crate::{
 };
 
 /// 選べる色。並び順で決まる色と同じ6つ。
-const COLORS: [(&str, u32); 6] = [
-    ("青", 0x5b9dff),
-    ("緑", 0x2dd4bf),
-    ("桃", 0xf472b6),
-    ("橙", 0xf5a524),
-    ("紫", 0xa78bfa),
-    ("黄緑", 0x4ade80),
+const COLORS: [(text::Label, u32); 6] = [
+    (text::calendars::blue, 0x5b9dff),
+    (text::calendars::green, 0x2dd4bf),
+    (text::calendars::pink, 0xf472b6),
+    (text::calendars::orange, 0xf5a524),
+    (text::calendars::purple, 0xa78bfa),
+    (text::calendars::lime, 0x4ade80),
 ];
-
-/// クリップボードに URL がないときの文。
-const NO_URL: &str =
-    "クリップボードに URL がありません。Google カレンダーで URL をコピーしてから押してください";
 
 /// 伏せた URL の見せ方。長さは、本物の長さと関わりがない。
 const MASKED: &str = "••••••••••••••••";
@@ -98,18 +95,18 @@ impl Status {
     /// 1行目と、その下の小さな文。
     fn lines(&self) -> (SharedString, Option<SharedString>) {
         match self {
-            Self::Checking => ("確かめています".into(), None),
+            Self::Checking => (text::calendars::checking().into(), None),
             Self::Read {
                 at: (hour, minute),
                 upcoming,
             } => (
-                format!("{hour}:{minute:02} に読めました").into(),
+                text::calendars::read_at(hour, format_args!("{:02}", minute)).into(),
                 Some(match upcoming {
-                    0 => "この先 1 か月の予定はありません".into(),
-                    count => format!("この先 1 か月の予定 {count} 件").into(),
+                    0 => text::calendars::none().into(),
+                    count => text::calendars::count(count).into(),
                 }),
             ),
-            Self::Failed(reason) => ("読めませんでした".into(), Some(reason.clone())),
+            Self::Failed(reason) => (text::calendars::read_failed().into(), Some(reason.clone())),
         }
     }
 }
@@ -120,20 +117,20 @@ impl Status {
 pub fn pasted(text: Option<&str>) -> Result<String, &'static str> {
     let text = text.map(str::trim).unwrap_or_default();
     if text.is_empty() || text.contains(char::is_whitespace) {
-        return Err(NO_URL);
+        return Err(text::calendars::clipboard_empty());
     }
     let Some((scheme, rest)) = text.split_once("://") else {
-        return Err(NO_URL);
+        return Err(text::calendars::clipboard_empty());
     };
     if rest.is_empty() {
-        return Err(NO_URL);
+        return Err(text::calendars::clipboard_empty());
     }
     match scheme.to_ascii_lowercase().as_str() {
         "https" => Ok(text.to_owned()),
         "webcal" => Ok(format!("https://{rest}")),
         "http" if is_loopback(host_of(text).unwrap_or_default()) => Ok(text.to_owned()),
-        "http" => Err("https で始まる URL を貼ってください"),
-        _ => Err(NO_URL),
+        "http" => Err(text::calendars::https_only()),
+        _ => Err(text::calendars::clipboard_empty()),
     }
 }
 
@@ -174,7 +171,7 @@ pub fn next_color(calendars: &[Calendar]) -> Rgb {
 fn name_or_number(name: Option<String>, count: usize) -> String {
     name.map(|name| name.trim().to_owned())
         .filter(|name| !name.is_empty())
-        .unwrap_or_else(|| format!("カレンダー {}", count + 1))
+        .unwrap_or_else(|| text::calendars::untitled(&count + 1))
 }
 
 /// クリップボードの文字。試験用の版では、ここだけを差し替える。
@@ -198,7 +195,7 @@ fn is_known(url: &str, known: &[ProtectedUrl]) -> bool {
 /// 背景のスレッドで、重なりを調べ、読んで確かめ、暗号化する。
 fn accept(url: String, known: Vec<ProtectedUrl>, time: LocalTime) -> Result<Accepted, String> {
     if is_known(&url, &known) {
-        return Err("このカレンダーは、もう追加されています".into());
+        return Err(text::calendars::already_added().into());
     }
     let checked = schedule::check(&url, time)?;
     let sealed = protect::protect(&url).map_err(|error| error.reason().to_owned())?;
@@ -211,7 +208,7 @@ fn accept(url: String, known: Vec<ProtectedUrl>, time: LocalTime) -> Result<Acce
 impl Settings {
     pub fn calendars_page(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let calendars = self.config.calendars.clone();
-        let mut page = div().child(title("予定"));
+        let mut page = div().child(title(text::calendars::title()));
         if calendars.is_empty() {
             page = page.child(how_to());
         }
@@ -225,8 +222,8 @@ impl Settings {
         }
         if !calendars.is_empty() && !source::is_placed(&[Kind::Events], &self.config) {
             let guide = self.guide(
-                "予定を並べるタイルが、まだありません",
-                "「＋ タイル」から「予定」を追加すると、ドックに出ます",
+                text::calendars::tile_missing(),
+                text::calendars::tile_missing_note(),
                 Page::Board(Board::Dock),
                 window,
                 cx,
@@ -235,9 +232,9 @@ impl Settings {
         }
         let is_pasting = self.calendars.pasting.is_some();
         let label = match (is_pasting, calendars.is_empty()) {
-            (true, _) => "確かめています",
-            (false, true) => "URL を貼り付けて追加",
-            (false, false) => "＋ カレンダーを追加",
+            (true, _) => text::calendars::checking(),
+            (false, true) => text::calendars::paste(),
+            (false, false) => text::calendars::add(),
         };
         let add = parts::face("calendar-add", label)
             .when(!is_pasting, |face| parts::chosen("calendar-add", face));
@@ -255,13 +252,7 @@ impl Settings {
                 .children(self.problem(Field::Calendars).map(parts::problem)),
         )
         .when(!calendars.is_empty(), |page| {
-            page.child(
-                small(
-                    "URL は、Google カレンダーの［設定］で、カレンダーを選んだ［カレンダーの統合］に\
-                     あります。URL を知っている人は予定を読めるので、人に見せないでください。",
-                )
-                .mt(px(12.)),
-            )
+            page.child(small(text::calendars::url_note()).mt(px(12.)))
         })
     }
 
@@ -279,12 +270,12 @@ impl Settings {
 
         let title = match &calendar.name {
             Some(name) => name.clone(),
-            None => format!("カレンダー {}", index + 1),
+            None => text::calendars::untitled(&index + 1),
         };
         let entry = self.calendars.names.get(index);
         let refusal = entry.and_then(|entry| entry.refusal(cx));
         let name = match entry {
-            Some(entry) => entry.draw("カレンダーの名前", window, cx).w(px(240.)),
+            Some(entry) => entry.draw(text::calendars::name(), window, cx).w(px(240.)),
             None => div(),
         };
         let masked = div()
@@ -296,10 +287,13 @@ impl Settings {
             .bg(style::FIELD)
             .text_color(style::MUTED)
             .child(MASKED);
-        let again = parts::face(format!("calendar-again-{index}"), "貼り直す");
+        let again = parts::face(
+            format!("calendar-again-{index}"),
+            text::calendars::paste_again(),
+        );
         let again = pressable(
             format!("calendar-again-{index}"),
-            format!("{title} 貼り直す"),
+            text::calendars::paste_again_title(&title),
             again,
             window,
             cx,
@@ -312,7 +306,7 @@ impl Settings {
             .flex()
             .items_center()
             .children(COLORS.iter().map(|&(label, value)| {
-                let value = Rgb(value);
+                let (label, value) = (label(), Rgb(value));
                 dot(
                     format!("calendar-color-{index}-{label}"),
                     format!("{title} {label}"),
@@ -328,13 +322,16 @@ impl Settings {
             }));
         let (state, note) = match status {
             Some(status) => status.lines(),
-            None => ("まだ読んでいません".into(), None),
+            None => (text::calendars::not_read_yet().into(), None),
         };
         let is_checking = status_is_checking(self.calendars.statuses.get(&key));
-        let read = parts::face(format!("calendar-read-{index}"), "今すぐ読む");
+        let read = parts::face(
+            format!("calendar-read-{index}"),
+            text::calendars::read_now(),
+        );
         let read = pressable(
             format!("calendar-read-{index}"),
-            format!("{title} 今すぐ読む"),
+            text::calendars::read_now_title(&title),
             read,
             window,
             cx,
@@ -342,10 +339,13 @@ impl Settings {
         .aria_description(state.clone())
         .disabled(is_checking)
         .on_click(cx.listener(move |settings, _, _, cx| settings.read_now(index, cx)));
-        let remove = parts::danger(format!("calendar-remove-{index}"), "削除");
+        let remove = parts::danger(
+            format!("calendar-remove-{index}"),
+            text::calendars::delete(),
+        );
         let remove = pressable(
             format!("calendar-remove-{index}"),
-            format!("{title} 削除"),
+            text::calendars::delete_title(&title),
             remove,
             window,
             cx,
@@ -356,12 +356,11 @@ impl Settings {
                 settings.change(Field::Calendar(index), change, window, cx);
             }
         }));
-        let host = self.calendars_host(calendar);
         card([
-            row("名前", None, refusal, name),
+            row(text::calendars::name_short(), None, refusal, name),
             row(
-                format!("{host}非公開 URL"),
-                Some("暗号化して、この PC にだけ保存しています".into()),
+                self.url_title(calendar),
+                Some(text::calendars::url_note_stored().into()),
                 None,
                 div()
                     .flex()
@@ -370,18 +369,17 @@ impl Settings {
                     .child(masked)
                     .child(again),
             ),
-            row("色", None, None, dots),
+            row(text::calendars::color(), None, None, dots),
             row(state, note, None, read),
             row("", None, self.problem(Field::Calendar(index)), remove),
         ])
     }
 
-    /// 「calendar.google.com の」のように、ホストの名前と「の」。戻せなければ空。
-    fn calendars_host(&self, calendar: &Calendar) -> String {
-        protect::unprotect(calendar.url.base64())
-            .ok()
-            .and_then(|secret| host_of(secret.expose()).map(|host| format!("{host} の")))
-            .unwrap_or_default()
+    /// どのサイトの URL か。戻せなければ、サイトの名前を省く。
+    fn url_title(&self, calendar: &Calendar) -> String {
+        let secret = protect::unprotect(calendar.url.base64()).ok();
+        let host = secret.and_then(|secret| host_of(secret.expose()).map(text::calendars::url_of));
+        host.unwrap_or_else(|| text::calendars::url().into())
     }
 
     /// クリップボードの URL を、`replace` の番号のカレンダーの URL にする。`None` なら足す。
@@ -438,7 +436,7 @@ impl Settings {
                         None => {
                             return settings.report(
                                 field,
-                                "貼り直す前に、カレンダーが削除されました",
+                                text::calendars::deleted_meanwhile(),
                                 cx,
                             );
                         }
@@ -516,7 +514,7 @@ impl Settings {
         let calendars = self.config.calendars.clone();
         self.calendars.names.truncate(calendars.len());
         while self.calendars.names.len() < calendars.len() {
-            let entry = Entry::new("名前なし", window, cx);
+            let entry = Entry::new(text::calendars::unnamed(), window, cx);
             self.calendars.names.push(entry);
         }
         for (entry, calendar) in self.calendars.names.iter_mut().zip(calendars.iter()) {
@@ -585,19 +583,11 @@ fn how_to() -> Div {
         .gap(px(8.))
         .px(style::INSET)
         .py(style::INSET)
-        .child(parts::spoken(
-            "Google カレンダーの予定を、ドックに出せます。カレンダーごとに、非公開の URL を追加します。",
-        ))
-        .child(step("1", "PC で Google カレンダーを開き、右上の歯車から［設定］を開く"))
-        .child(step("2", "左の［マイカレンダーの設定］で、カレンダーを選ぶ"))
-        .child(step(
-            "3",
-            "同じ画面の［カレンダーの統合］で［iCal 形式の非公開 URL］をコピーして、下のボタンを押す",
-        ))
-        .child(small(
-            "この URL を知っている人は、予定を読めます。人に見せないでください。漏れたときは、\
-             同じ場所の［リセット］で無効にできます。",
-        ))])
+        .child(parts::spoken(text::calendars::intro()))
+        .child(step("1", text::calendars::step_settings()))
+        .child(step("2", text::calendars::step_calendar()))
+        .child(step("3", text::calendars::step_copy()))
+        .child(small(text::calendars::secret_note()))])
     .mb(px(12.))
 }
 
@@ -645,7 +635,11 @@ mod tests {
             Some("a b://c"),
             Some("ftp://x/y"),
         ] {
-            assert_eq!(pasted(text), Err(NO_URL), "{text:?}");
+            assert_eq!(
+                pasted(text),
+                Err(text::calendars::clipboard_empty()),
+                "{text:?}"
+            );
         }
         assert_eq!(
             pasted(Some("http://calendar.google.com/basic.ics")),

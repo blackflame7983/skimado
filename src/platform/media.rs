@@ -3,6 +3,8 @@
 //! 再生アプリが Windows に渡している情報（SMTC）を読む。応答しないアプリが1つあるだけで、Windows は
 //! 一部の呼び出しを 10 秒待たせてから失敗にする。画面を止めないように、専用のスレッドで待つ。
 
+use crate::text;
+
 use std::{
     cell::Cell,
     convert::Infallible,
@@ -160,7 +162,7 @@ pub struct Remote(Session);
 impl Remote {
     /// アプリが応答しないと 10 秒ほど戻らないので、バックグラウンドのスレッドから呼ぶ。
     pub fn send(&self, command: MediaCommand) -> Result<()> {
-        let refused = || Error::new(E_FAIL, "アプリが操作を受け付けていません");
+        let refused = || Error::new(E_FAIL, text::platform::media_refused());
         // 使えない操作も、閉じたセッションへの操作も、Windows は成功したと答える。
         if !command.is_enabled(&self.0.GetPlaybackInfo()?.Controls()?)? {
             return Err(refused());
@@ -180,7 +182,7 @@ impl Remote {
         let position = start + TimeSpan::from(position).Duration;
         match self.0.TryChangePlaybackPositionAsync(position)?.join()? {
             true => Ok(()),
-            false => Err(Error::new(E_FAIL, "アプリが操作を受け付けていません")),
+            false => Err(Error::new(E_FAIL, text::platform::media_refused())),
         }
     }
 }

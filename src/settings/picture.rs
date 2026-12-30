@@ -18,6 +18,7 @@ use super::{
 };
 use crate::{
     config::{CENTER, Fit, Kind, Picture, Setting, TileEdit, Widget, is_picture},
+    text,
     theme::Theme,
     ui::{
         icons::snap,
@@ -25,8 +26,6 @@ use crate::{
     },
     widgets::items::{self, about},
 };
-
-const NOT_A_PICTURE: &str = "画像のファイルではありません。JPEG、PNG、SVG などを選んでください";
 
 /// 位置を決める欄の、大きさの上限。
 const PAD: Size<Pixels> = size(px(320.), px(160.));
@@ -43,13 +42,20 @@ impl Settings {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Div {
-        let mut pick = |id: &'static str, label: &'static str| {
-            let name = format!("画像 {label}を選ぶ");
-            pressable(id, name, parts::face(id, label), window, cx)
+        let mut pick = |id: &'static str, label: &'static str, title: &'static str| {
+            pressable(id, title, parts::face(id, label), window, cx)
         };
         let (file, folder) = (
-            pick("pick-picture", "ファイル"),
-            pick("pick-pictures", "フォルダー"),
+            pick(
+                "pick-picture",
+                text::picture_settings::file(),
+                text::picture_settings::file_title(),
+            ),
+            pick(
+                "pick-pictures",
+                text::picture_settings::folder(),
+                text::picture_settings::folder_title(),
+            ),
         );
         let picks = div()
             .flex()
@@ -62,14 +68,12 @@ impl Settings {
                 settings.ask_folder(Field::Picture, Self::set_picture, window, cx);
             })));
         let note = match picture.path.as_deref() {
-            Some(path) if picture.is_folder() => {
-                format!("{}（タイルを押すと次の画像）", name_of(path))
-            }
+            Some(path) if picture.is_folder() => text::picture_settings::folder_note(name_of(path)),
             Some(path) => name_of(path),
-            None => "ドックにいつも表示します".into(),
+            None => text::picture_settings::always_shown().into(),
         };
         let choose = row(
-            "表示する画像",
+            text::picture_settings::shown(),
             Some(note.into()),
             self.problem(Field::Picture),
             picks,
@@ -117,18 +121,24 @@ impl Settings {
         );
         let can_move = rest.width != px(0.) || rest.height != px(0.);
         let note = match (can_move, picture.is_folder()) {
-            (false, _) => "画像とタイルの形が同じなので、調整は不要です",
-            (true, false) => "画像をドラッグして調整",
-            (true, true) => "画像をドラッグして調整。フォルダーの全画像に共通",
+            (false, _) => text::picture_settings::nothing_to_adjust(),
+            (true, false) => text::picture_settings::drag_to_adjust(),
+            (true, true) => text::picture_settings::drag_to_adjust_all(),
         };
         let is_centered = picture.align == CENTER;
-        let face = parts::face("center-picture", "中央に戻す")
+        let face = parts::face("center-picture", text::picture_settings::center())
             .when(is_centered, |face| face.opacity(style::DISABLED));
-        let center = pressable("center-picture", "画像の位置を中央に戻す", face, window, cx)
-            .disabled(is_centered)
-            .on_click(cx.listener(|settings, _, window, cx| {
-                settings.edit_tile(TileEdit::set("align", None), window, cx);
-            }));
+        let center = pressable(
+            "center-picture",
+            text::picture_settings::center_title(),
+            face,
+            window,
+            cx,
+        )
+        .disabled(is_centered)
+        .on_click(cx.listener(|settings, _, window, cx| {
+            settings.edit_tile(TileEdit::set("align", None), window, cx);
+        }));
 
         let align = pulled(rest, align, travel);
         let bounds = pictures::spread(&image, picture.fit, align, area);
@@ -138,7 +148,7 @@ impl Settings {
         let pad: Stateful<Div> = div()
             .id("picture-pad")
             .role(Role::Image)
-            .aria_label("画像の位置。矢印で動きます")
+            .aria_label(text::picture_settings::position_title())
             .relative()
             .flex_none()
             .w(area.width)
@@ -168,7 +178,12 @@ impl Settings {
             .border_color(style::LINE)
             .when(is_marked, |frame| frame.focus_ring_style(window, cx))
             .child(pad);
-        let row = row("位置", Some(note.into()), None, center);
+        let row = row(
+            text::picture_settings::position(),
+            Some(note.into()),
+            None,
+            center,
+        );
         let pad = div().flex().justify_center().px(style::INSET).child(pad);
         Some(parts::opened(row, [pad]))
     }
@@ -199,7 +214,7 @@ impl Settings {
     pub fn set_picture_file(&mut self, path: String, window: &mut Window, cx: &mut Context<Self>) {
         match is_picture(Path::new(&path)) {
             true => self.set_picture(path, window, cx),
-            false => self.report(Field::Picture, NOT_A_PICTURE, cx),
+            false => self.report(Field::Picture, text::picture_settings::not_picture(), cx),
         }
     }
 

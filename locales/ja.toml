@@ -1,0 +1,963 @@
+# 画面に出す文。`text::（表の名前）::（項目の名前）` で使う。
+#
+# - {name} の所には、値が入る。どの言語でも、同じ名前を使う。順番は変えてよい。
+# - [] で囲んだ文は、長い順。入りきらないタイルでは、後ろのものを使う。
+# - 言葉は、DESIGN.md の用語の表にそろえる。
+
+[list]
+# 言葉を並べるときの区切り。
+separator = "、"
+# 1行に並べたものの間。
+between = " ・ "
+
+[action]
+launch-failed = "起動できません"
+control-failed = "操作できません"
+keys-failed = "キーを送れません"
+
+[config]
+calendar-plain-url = "url は設定画面から入れてください（暗号化して保存します）"
+calendars-not-table = "calendars を、[[calendars]] の表に書き直してください"
+not-table = "{name} を、表に書き直してください"
+place-lost = "書き換える所が見つかりません。設定ファイルが、ほかのアプリで変わったようです"
+key-unknown = "「{text}」の最後の「{name}」は、使えるキーではありません。使えるのは A〜Z、0〜9、F1〜F24、{named} です"
+modifier-unknown = "「{text}」の「{name}」は、修飾キーではありません。使えるのは Ctrl、Shift、Alt、Win です"
+number-outside = "{name} は、{min} から {max} までにしてください"
+font-length = "font は、フォントの名前を 1 文字から 64 文字までで書いてください"
+color-format = '{name} は、"#5B9DFF" のように、# と6桁の16進数で書いてください（今は "{written}"）'
+line-start = "設定ファイルの {line} 行目: "
+config-folder-unknown = "設定ファイルを置くフォルダーがわかりません"
+path-unusable = "--config のパスを使えません: {error}"
+arguments = "使える引数は、--settings と --config <設定ファイルのパス> だけです"
+create-failed = "設定ファイル {path} を作れません: {error}"
+dashboard-pages-missing = "ダッシュボードのページがありません。[[dashboard.pages]] を1つ以上書いてください"
+pages-missing = "設定ファイルにページがありません。[[pages]] を1つ以上書いてください"
+version = "version は 1 にしてください"
+chord-debugger = "「{chord}」は、Windows がデバッガーのために使うので、ショートカットキーにできません。別のキーにしてください"
+chord-plain = "「{chord}」をショートカットキーにすると、ふだんの入力ができなくなります。Ctrl、Alt、Win のどれかを付けるか、F1〜F24 にしてください"
+page-id-twice = "ページの id「{id}」は、{line} 行目ですでに使っています"
+grid-size = "grid の columns と rows は、1 から {max} までにしてください"
+tiles-overlap = "「{name}」が、{line} 行目の「{other}」と重なります"
+key-for-other-tile = "{key} は {owner} のタイルだけに書けます。{kind_name} からは削除してください"
+label-missing = "button のタイルには label が必要です"
+pos = "pos は [列, 行] の2つで、どちらも 1 から数えます"
+span = "span は [幅, 高さ] の2つで、どちらも 1 以上にしてください"
+tile-outside-grid = "「{name}」が、{columns} 列 {rows} 行の grid からはみ出します（pos = [{column}, {row}]、span = [{width}, {height}]）"
+launch-empty = "launch の path が空です"
+keys-empty = "keys が空です"
+page-unknown = "id が「{to}」のページはありません"
+glyph = 'glyph は Segoe Fluent Icons の番号を、"E714" のような4桁の16進数で書いてください（今は "{code}"）'
+icon-file-empty = "icon の file が空です"
+picture-path-empty = "path が空です。画像かフォルダーの場所を書くか、行ごと削除してください"
+picture-every = "every は 0.5 から 1440 の分数で書いてください"
+picture-align = "align は [左右, 上下] の順に、0 から 100 で書いてください"
+keys-format = 'keys は "Ctrl+M" か、["Ctrl+K", "Ctrl+S"] のように書いてください'
+show-empty = "show が空です。{names} から1つ以上書いてください"
+show-unknown-drive = "show に「{name}」は書けません。{names} から選んでください。ほかのドライブは disk:D のように書きます"
+show-twice = "show の「{name}」が重複しています"
+minutes-empty = "minutes が空です。[3, 5, 10] のように、分数を1つ以上書いてください"
+minutes-outside = "minutes は {min} から {max} の分数で書いてください"
+minutes-twice = "minutes の {minute} が重複しています"
+write-failed = "設定ファイルに書けません: {error}"
+changed-since-read = "読んだあとに、設定が変わっています"
+undo-failed = "設定を元に戻せません: {error}"
+undo-too-late = "そのあとに設定が変わったので、AI の変更だけを元に戻すことはできません"
+show-unknown = "show に「{name}」は書けません。{names} から選んでください"
+read-failed = "設定ファイル {path} を読めません: {error}"
+keep-failed = "設定ファイル {path} を戻せません。今のファイルの写しを残せず: {error}"
+rewrite-failed = "設定ファイル {path} を書き換えられません: {error}"
+thin-columns = "thickness = {thickness} では、{layers} 列に {least} px ずつ取れません。thickness を {min} 以上にするか、grid の columns か [look] の gap を減らしてください"
+thin-rows = "thickness = {thickness} では、{layers} 行に {least} px ずつ取れません。thickness を {min} 以上にするか、grid の rows か [look] の gap を減らしてください"
+
+[explain]
+value-unreadable = '「=」の右を読めません。文字は半角の " で囲み、数字は半角で書いてください'
+boolean-case = "true か false と、小文字で書いてください"
+equals-missing = "項目の名前のあとに、「=」がありません"
+equals-extra = "「=」が多すぎます"
+leading-zero = "数字の前の 0 を削除してください"
+double-quote-open = '文字を閉じる " がありません'
+single-quote-open = "文字を閉じる ' がありません"
+double-bracket-open = "「[[」を閉じる「]]」がありません"
+bracket-open = "「[」を閉じる「]」がありません"
+brace-open = "「{」を閉じる「}」がありません"
+comma-missing = "「,」で区切ってください"
+comma-extra = "「,」が多すぎます"
+line-extra = "行の終わりに、余分なものがあります。1行に書ける項目は1つです"
+key-letters = "項目の名前に、使えない文字があります。全角の文字や空白が混ざっていないか、確かめてください"
+key-empty = "項目の名前がありません"
+backslash = "「\\」の書き方が違います。パスは、\" の代わりに ' で囲むか、「\\\\」と2つ重ねてください"
+value-unknown = "「{written}」は使えません。使えるのは、{known} です"
+key-unknown = "「{written}」という項目はありません。ここに書けるのは、{known} です"
+text-wanted = 'ここには、" で囲んだ文字を書いてください'
+kind-number = "0 以上の整数"
+kind-boolean = "true か false "
+kind-text = '" で囲んだ文字'
+kind-list = "[ ] で囲んだ並び"
+kind-table = "{ } で囲んだ項目"
+value-wrong = "{value} は使えません。ここには、{wanted}を書いてください"
+wanted = "ここには、{wanted}を書いてください"
+key-twice = "同じ項目が、2回書いてあります。どちらかを削除してください"
+one-key = "{ } の中には、項目を1つだけ書いてください"
+key-missing = "「{name}」がありません。追加してください"
+
+[colors]
+gray = "グレー"
+black = "ブラック"
+navy = "ネイビー"
+forest = "森"
+sunset = "夕焼け"
+coffee = "珈琲"
+white = "ホワイト"
+mist = "霧"
+paper = "紙"
+wisteria = "藤"
+sakura = "桜"
+clay = "やわらか（明）"
+slate = "やわらか（暗）"
+dawn = "ガラス（朝）"
+night = "ガラス（夜）"
+
+[theme-file]
+name-taken = "同じ名前のテーマがあります"
+too-large = "大きすぎます"
+broken = "テーマのファイルではないか、書き間違いがあります"
+name-length = "テーマの名前は、1 文字から {most} 文字までにしてください"
+heading = "Skimado のテーマ"
+write-failed = "{path} を書けません: {error}"
+read-failed = "{path} を読めません: {error}"
+delete-failed = "{path} を削除できません: {error}"
+unreadable = "{file} を、テーマとして読めません（{reason}）"
+unreadable-line = "{file} を、テーマとして読めません（{line} 行目: {reason}）"
+
+[app]
+already-running = "Skimado はすでに動いています"
+single-instance-unknown = "二重起動を確認できませんでした: {error}"
+settings-title = "Skimado の設定"
+fix-to-show = "直して保存すると、タイルが出ます"
+
+[picture]
+not-found = "画像が見つかりません"
+none = "画像なし"
+folder-empty = "フォルダーに画像がありません"
+not-downloaded = "画像が、この PC にまだありません"
+unreadable-picture = "画像を読めません"
+unreadable = "読めません"
+unset = ["押して、設定で画像を選びます", "設定で画像を選びます", "未設定"]
+
+[platform]
+appbar = "AppBar を登録できませんでした"
+autostart-off-in-windows = "Windows の設定で、オフにされています。「アプリ」の「スタートアップ」から、オンにしてください"
+autostart-managed = "この PC を管理している組織が決めています"
+no-gpu = "GPU がありません"
+hotkey-taken = "ほかのアプリか Windows が使っています"
+hotkey-failed = "ショートカットキー「{chord}」を使えません: {reason}。[hotkeys] の dashboard を別の組み合わせに変えて、保存してください"
+picture-pixels = "画像の画素を読めませんでした"
+media-refused = "アプリが操作を受け付けていません"
+not-window = "Win32 のウィンドウではありません"
+
+[calendar-server]
+unreachable = "カレンダーのサーバーにつながりません"
+timeout = "カレンダーのサーバーが時間内に答えませんでした"
+not-found = "カレンダーが見つかりません。Google カレンダーで URL をコピーし直してください"
+forbidden = "カレンダーを読む許可がありません。Google カレンダーで URL をコピーし直してください"
+refused = "カレンダーのサーバーが断りました（{code}）"
+too-large = "カレンダーが大きすぎて読めません"
+not-calendar = "URL か、返ってきた中身が、カレンダーの形ではありません"
+url-broken = "設定ファイルの URL が壊れています。貼り直してください"
+url-other-pc = "保存された URL を、この PC では読めません。貼り直してください"
+
+[tray]
+settings = "設定"
+quit = "終了"
+thread-stopped = "トレイのスレッドが止まりました"
+explorer-silent = "Explorer が応じませんでした"
+icon-unreadable = "Skimado のアイコンを読めません"
+
+[plugin]
+stopped = "途中で終わりました: {status}"
+terminal = "ターミナル"
+unverified = "追加機能を確かめられませんでした"
+file-missing = "追加機能のファイルが見つかりません"
+launch-failed = "追加機能を起動できません: {error}"
+music-stopped = "追加機能が途中で終わりました: {status}"
+claude-missing = "Claude Code が見つかりません"
+codex-missing = "Codex のコマンドが見つかりません"
+orca-missing = "Orca が見つかりません"
+t3-missing = "T3 Code のコマンドが見つかりません"
+claude-unreadable = "Claude Code の状態を読めません。新しい版にすると、使えることがあります"
+codex-unreadable = "Codex から読めません。新しい版にすると、使えることがあります"
+orca-unreadable = "Orca から読めません。Orca が動いているかを確かめてください"
+t3-unreadable = "T3 Code から読めません。新しい版にすると、使えることがあります"
+t3-stopped = "T3 Code が動いていません。動かすと、出るようになります"
+amazon-denied = "通知を読めません。Windows の［設定］の［プライバシーとセキュリティ］にある［通知］で、アプリが通知にアクセスすることを許可してください"
+
+[surface]
+monitor = "モニター"
+no-match = "条件に合うモニターがありません"
+many-match = "条件に合うモニターが複数あります: {names}"
+
+[brightness]
+fixed = "変更不可"
+none-short = ["輝度", "変更不可"]
+none = ["輝度を変えられる", "モニターがありません"]
+
+[notice]
+undo = "元に戻す"
+undo-short = "戻す"
+undo-count = "続けて変えた {count} 回分を戻せます"
+undo-count-short = "{count} 回分"
+thickness = "厚さ {thickness}"
+# 狭い札では、後ろのものを使う。
+changed-both = ["AI が並びと見た目を変えました", "AI が変えました", "AI 変更"]
+changed-look = ["AI が見た目を変えました", "AI が変えました", "AI 変更"]
+changed-order = ["AI が並びを変えました", "AI が変えました", "AI 変更"]
+
+[timer]
+done = "時間です"
+paused = "止めています"
+paused-short = "停止中"
+ends-at = "{end} に終わります"
+passed = "{length}たちました"
+pause = "一時停止"
+resume = "再開"
+one-more = "1 分"
+stop = "やめる"
+minute-unit = "分"
+passed-press = "{length}たちました。押すと止まります"
+press-to-stop = "押すと止まります"
+time = "時間"
+until = "～{end}"
+
+[volume]
+no-master = "全体の音量"
+muted = "消音"
+master = "全体"
+microphone-off = "マイク オフ"
+off = "オフ"
+microphone-on = "マイク オン"
+on = "オン"
+# この3つは、狭いタイルでは区切りで折り返す。
+no-output = ["音の出力先が", "ありません"]
+no-apps = ["音を出しているアプリは", "ありません"]
+no-microphone = ["マイクが", "ありません"]
+
+[agents]
+place-said = "{place}　{said}"
+waiting = "返答待ち"
+minutes-ago-widest = "59 分前"
+working = "作業中"
+done = "完了"
+just-now = "たった今"
+ago = "{length}前"
+minutes = "{minutes} 分"
+hours = "{hours} 時間"
+days = "{days} 日"
+off = ["押して、設定の「追加機能」で製品をオンにする", "押して設定する", "オフです"]
+loading = ["読み込んでいます", "…"]
+nothing = ["動いているエージェントはありません", "なし"]
+failed = ["エージェントの状態を読めません", "読めません"]
+
+[date]
+morning = "午前"
+afternoon = "午後"
+minutes = "{minutes} 分"
+hours = "{hours} 時間"
+hours-minutes = "{hours} 時間 {minutes} 分"
+seconds = "{seconds} 秒"
+weekdays = ["日", "月", "火", "水", "木", "金", "土"]
+long-weekdays = ["日曜日", "月曜日", "火曜日", "水曜日", "木曜日", "金曜日", "土曜日"]
+months = ["1月", "2月", "3月", "4月", "5月", "6月", "7月", "8月", "9月", "10月", "11月", "12月"]
+full = "{month}{day}日（{weekday}）"
+full-half = "{date}{half}"
+year-month = "{year}年{month}"
+month-weekday = "{month} {weekday}"
+
+[events]
+loading = "読み込んでいます"
+failed = "予定を読み込めません"
+none = "この先 1 か月の予定はありません"
+updated = "{time} に更新"
+all-day = "終日"
+now = "いま"
+next = "次の予定"
+left = "あと {span}"
+today = "今日"
+heading = "{near}　{date}"
+tomorrow = "明日"
+missing = ["押して、設定の「予定」でカレンダーを追加する", "押して設定する"]
+
+[kind]
+button = "ボタン"
+media = "再生中の曲"
+clock = "時計"
+calendar = "カレンダー"
+events = "予定"
+system = "PC のリソース"
+volume = "音量"
+microphone = "マイク"
+brightness = "モニター輝度"
+timer = "タイマー"
+agents = "AI エージェント"
+usage = "AI の使用量"
+picture = "画像"
+
+[options]
+shown-times = "表示する時間"
+cover = "ジャケット"
+last-reply = "最後の返答"
+fill = "埋める"
+whole = "全体"
+repeat = "並べる"
+fit = "表示方法"
+switching = "画像切替"
+shuffle = "シャッフル"
+date = "日付"
+seconds = "秒"
+holidays = "祝日"
+event-marks = "予定の印"
+place = "場所"
+items = "表示項目"
+products = "表示する製品"
+
+[system]
+memory = "メモリ"
+network = "通信"
+drive = "ドライブ {drive}"
+
+[usage]
+hours = "{hours} 時間"
+week = "週"
+month = "月"
+days = "{days} 日"
+reset-at = "{hour}:{minute} にリセット"
+reset-weekday = "{day}曜にリセット"
+reset-date = "{month}/{day} にリセット"
+off = ["押して、設定の「追加機能」で製品をオンにする", "押して設定する", "オフです"]
+none = ["選んだ製品の使用量は、ありません", "なし"]
+failed = ["使用量を読めません", "読めません"]
+tight = ["タイルを広げると出ます", "狭いです"]
+
+[about]
+product = "製品ページ"
+product-note = "使い方、更新の内容、支援の方法"
+open = "開く"
+source = "ソースコード"
+source-note = "GitHub で公開しています。不具合の報告も、ここで受け付けます"
+license = "ライセンス"
+license-note = "MIT License。だれでも無料で使えて、直したものを配ることもできます"
+parts = "使っている部品"
+parts-note = "Skimado に入っている、ほかの人が作ったソフトウェアと、そのライセンス"
+parts-open = "一覧を開く"
+file-missing = "{name} が、skimado.exe と同じフォルダーにありません"
+title = "このアプリについて"
+open-failed = "開けません"
+version = "バージョン {version}"
+motto = "手を止めずに、横目でわかる。"
+
+[assistant]
+title = "AI からの変更"
+intro = "Claude Code や Codex に「作業用に並べて」「夜の海の色にして」のように頼めます。変わると、ドックに「元に戻す」が出ます。"
+need = "必要なこと"
+need-note = "オンにすると出るコマンドで、使う AI を1回だけつなぎます。つないだあとは、AI の新しい会話から使えます"
+shown = "見せるもの"
+shown-note = "ページの名前、タイルの並びと設定、ボタンの名前と開くものの種類、色とテーマ、保存したテーマの名前、入っているアプリの名前。予定、カレンダーの名前と URL、ボタンが開く場所、送るキーは見せません"
+sent = "外へ送るもの"
+sent-note = "Skimado からはありません。AI に見せたものは、その AI の会社に届きます"
+undo = "戻し方"
+undo-note = "ドックに 15 秒出る「元に戻す」か、この画面の左下の「元に戻す」。左下からは、24 時間以内のものを、1回分ずつ戻せます"
+copied = "コピーしました"
+copied-note = "ターミナルに貼り付けて、実行してください"
+copy = "コマンドをコピー"
+copy-note = "ターミナルで実行します"
+connect = "{name} につなぐ"
+
+[board]
+page-in-use = "「{name}」のページを開くボタンは、「{other}」へ移動できません。先に「動作」を変えてください"
+no-room = "「{page}」に、幅 {width}、高さ {height} の空きがありません。小さくするか、空けてください"
+no-empty-cell = "空いているマスがありません。列か行を追加するか、タイルを小さくしてください"
+dock = "ドック"
+dashboard = "ダッシュボード"
+drop-on-tab = "ページのタブで離すと、そのページへ移動"
+tile-hint = "ドラッグで移動、右下の角でサイズ変更"
+add-hint = "空いている所をドラッグすると、タイルを追加できます。ファイルやフォルダーのドロップでも追加できます"
+swap-title = "タイルの中身を変更"
+swap = "中身を変更"
+copy = "コピー"
+copy-title = "タイルをコピー"
+delete = "削除"
+delete-title = "タイルを削除"
+page-settings = "ページ設定"
+move-to = "{page}へ移動"
+move-to-other = "{board}の「{name}」へ移動"
+move-away = "別ページへ移動"
+no-other-page = "ほかのページがありません。先に「＋ ページ」で追加してください"
+move-title = "タイルを別ページへ移動"
+drop-to-delete = "ここで離すと削除"
+add-page = "ページを追加"
+dashboard-intro = "ダッシュボードは、ドックを残したまま、モニターの残り全部に出る画面です。まだページがありません。"
+page-name = "ページの名前"
+add-page-button = "＋ ページ"
+add-tile-button = "＋ タイル"
+add-tile = "タイルを追加"
+arrange = "自動整列"
+arrange-title = "タイルを自動整列"
+no-room-for-files = "{count} 個を置けるだけの、空いているマスがありません。数を減らすか、タイルを削除してください"
+
+[button]
+label-unusable = "この名前は、設定に書けません"
+nothing = "何もしない"
+launch = "開く"
+send-keys = "キーを送る"
+next-page = "次のページ"
+open-page = "ページを開く"
+toggle-dashboard = "ダッシュボード開閉"
+open-settings = "Skimado の設定"
+play-pause = "再生と一時停止"
+next-track = "次の曲"
+previous-track = "前の曲"
+volume-up = "音量を上げる"
+volume-down = "音量を下げる"
+mute = "消音"
+place-hint = "場所か、https:// で始まる URL"
+label-next = "次へ"
+label-dashboard = "ダッシュボード"
+place-missing = "開くものを入れてください"
+no-dashboard-page = "ダッシュボードのページがありません。先に「ダッシュボード」で追加してください"
+not-icon = "このファイルは、画像として読めません。PNG、JPEG、ICO などを選んでください"
+file-dialog-failed = "選ぶ画面を出せません: {error}"
+name = "ボタンの名前"
+name-short = "名前"
+action = "動作"
+page = "開くページ"
+choose-icon = "アイコンを選ぶ"
+choose = "選ぶ"
+icon = "アイコン"
+icon-choice = "アイコン {label}"
+app-icon = "アプリのアイコン"
+no-icon = "なし"
+icon-list = "アイコンの一覧"
+picture-file = "画像ファイル"
+arguments-cleared = "開くものを選び直したので、前の引数は削除しました"
+arguments-hint = "ふつうは空"
+target-choice = "開くもの {label}"
+app = "アプリ"
+file = "ファイル"
+folder = "フォルダー"
+place = "開くものの場所"
+arguments = "引数"
+target = "開くもの"
+keys-hint = "押した順に入ります。最後に「完了」を押します"
+keys-count = "{count} 個を順に押します"
+finish = "完了"
+finish-title = "キーの記録を完了"
+record = "記録"
+held-key = "同時に押すキー {name}"
+keys-choice = "送るキー {label}"
+keys = "送るキー"
+held-keys = "同時に押すキー"
+held-keys-hint = "最後のキーに付けます"
+unsaved = "選ぶまで保存されません"
+
+[calendars]
+blue = "青"
+green = "緑"
+pink = "桃"
+orange = "橙"
+purple = "紫"
+lime = "黄緑"
+clipboard-empty = "クリップボードに URL がありません。Google カレンダーで URL をコピーしてから押してください"
+checking = "確かめています"
+read-at = "{hour}:{minute} に読めました"
+none = "この先 1 か月の予定はありません"
+count = "この先 1 か月の予定 {count} 件"
+read-failed = "読めませんでした"
+https-only = "https で始まる URL を貼ってください"
+untitled = "カレンダー {number}"
+already-added = "このカレンダーは、もう追加されています"
+title = "予定"
+tile-missing = "予定を並べるタイルが、まだありません"
+tile-missing-note = "「＋ タイル」から「予定」を追加すると、ドックに出ます"
+paste = "URL を貼り付けて追加"
+add = "＋ カレンダーを追加"
+url-note = "URL は、Google カレンダーの［設定］で、カレンダーを選んだ［カレンダーの統合］にあります。URL を知っている人は予定を読めるので、人に見せないでください。"
+name = "カレンダーの名前"
+paste-again = "貼り直す"
+paste-again-title = "{title} 貼り直す"
+not-read-yet = "まだ読んでいません"
+read-now = "今すぐ読む"
+read-now-title = "{title} 今すぐ読む"
+delete = "削除"
+delete-title = "{title} 削除"
+name-short = "名前"
+url-note-stored = "暗号化して、この PC にだけ保存しています"
+color = "色"
+deleted-meanwhile = "貼り直す前に、カレンダーが削除されました"
+unnamed = "名前なし"
+intro = "Google カレンダーの予定を、ドックに出せます。カレンダーごとに、非公開の URL を追加します。"
+step-settings = "PC で Google カレンダーを開き、右上の歯車から［設定］を開く"
+step-calendar = "左の［マイカレンダーの設定］で、カレンダーを選ぶ"
+step-copy = "同じ画面の［カレンダーの統合］で［iCal 形式の非公開 URL］をコピーして、下のボタンを押す"
+secret-note = "この URL を知っている人は、予定を読めます。人に見せないでください。漏れたときは、同じ場所の［リセット］で無効にできます。"
+url = "非公開 URL"
+url-of = "{host} の非公開 URL"
+
+[chooser]
+find-icon = "アイコンを探す（E714 のような番号でも）"
+find-app = "アプリを探す"
+find-any = "表示する内容かアプリを探す"
+apps-unreadable = "アプリの一覧を読めません: {error}"
+words-button = "フォルダー ファイル web サイト url キー"
+words-media = "音楽 プレーヤー ジャケット"
+words-volume = "スピーカー 消音"
+words-microphone = "消音 通話"
+words-brightness = "明るさ 画面"
+words-clock = "時刻 日付"
+words-timer = "時間 アラーム"
+words-calendar = "日付 祝日"
+words-events = "スケジュール カレンダー"
+words-system = "cpu gpu メモリ ディスク ネットワーク"
+words-usage = "claude codex 残り"
+words-picture = "写真 スライドショー gif"
+icon-by-number = "一覧にないアイコン"
+number = "番号"
+app-button = "アプリを開くボタン"
+content = "表示する内容"
+loading = "読み込んでいます"
+not-found = "見つかりません"
+choose-content = "表示する内容を選ぶ"
+find-icon-title = "アイコンを探す"
+close = "閉じる"
+
+[fonts]
+usual = "{usual}（標準）"
+sample = "あア亜 123"
+missing = "この PC に入っていないので、代わりのフォントで出しています"
+title = "フォント"
+sample-short = "あア亜"
+other = "Skimado にないフォント"
+
+[general]
+swipe-pages = "左右スワイプでページ切替"
+swipe-dashboard = "上下スワイプでダッシュボード開閉"
+swipe-pages-vertical = "上下スワイプでページ切替"
+swipe-dashboard-horizontal = "左右スワイプでダッシュボード開閉"
+monitor-auto = "自動（タッチ対応を優先）"
+monitor-main = "メインモニター"
+monitor-missing = "{name}（つながっていません）"
+monitor-none = "合うモニターがないので、ドックを隠しています。出したいモニターを選んでください"
+monitor-many = "合うモニターが2台以上あるので、ドックを隠しています。1台を選んでください"
+open-file = "ファイルを開く"
+title = "全般"
+autostart = "Windows と同時に起動"
+monitor = "表示モニター"
+controls = "操作"
+controls-note = "指でも、マウスのドラッグでも"
+wheel = "ホイールでページ切替"
+wheel-note = "カーソルがドックかダッシュボードの上にあるとき"
+config-file = "設定ファイル"
+config-file-note = "この画面の内容を、テキストで編集"
+open-config-file = "設定ファイルを開く"
+help-of = "{label}の説明"
+
+[look]
+black = "黒"
+gray = "灰"
+navy = "紺"
+purple = "紫"
+white = "白"
+green = "緑"
+red = "赤"
+blue = "青"
+orange = "橙"
+pink = "桃"
+other-color = "ほかの色"
+hue = "色相"
+saturation = "鮮やかさ"
+lightness = "明るさ"
+color-number = "色の番号"
+dock-color = "ドックの色"
+tile-color = "タイルの色"
+text-color = "文字の色"
+accent-color = "強調の色"
+color-format = "#5B9DFF のように、# と6桁の16進数で入れてください"
+title = "見た目"
+applied-at-once = "変更は、ドックにすぐ反映されます"
+flat = "フラット"
+soft = "やわらか"
+glass = "ガラス"
+glass-note = "後ろの壁紙が透けます。色を決めたタイルは、透けません"
+material = "質感"
+icon-plate = "アイコンの背景"
+icon-plate-note = "アプリのアイコンの形とサイズをそろえます"
+radius = "角の丸み"
+gap = "タイルの間隔"
+bars = "リソースのバー"
+customize = "カスタマイズ"
+save-theme = "テーマの保存"
+animation = "アニメーション"
+automatic = "自動"
+theme-color = "テーマの色"
+glass-tint = "ガラスでは、タイルの色合いになります"
+hard-to-read = "文字が読みにくい色です"
+play = "再生"
+
+[page]
+numbered = "ページ{number}"
+name-taken = "同じ名前のページがあります"
+name-missing = "名前を入れてください"
+too-fine = "指で押しにくい細かさになります。先に「ドック全体」の「厚さ」を増やしてください"
+no-empty-column = "空いている列がありません。先にタイルを小さくするか、削除してください"
+no-empty-row = "空いている行がありません。先にタイルを小さくするか、削除してください"
+already-arranged = "すでに整列済みです"
+arranged-moved = "整列しました。入りきらない {moved} 枚は「{name}」へ移動しました"
+arranged = "整列しました"
+page-in-use = "「{page}」の「{button}」が、このページを開きます。先に、その行き先を変えてください"
+left = "左へ"
+right = "右へ"
+delete = "削除"
+delete-title = "ページを削除"
+name = "ページの名前"
+title = "ページ"
+name-short = "名前"
+name-note = "タブのダブルクリックでも可"
+order = "順番"
+delete-page = "ページの削除"
+last-page = "最後の1ページは削除できません"
+delete-note = "中のタイルも削除されます"
+left-title = "ページを左へ"
+right-title = "ページを右へ"
+columns = "{count} 列"
+add-column = "列を追加"
+delete-column = "列を削除"
+rows = "{count} 行"
+add-row = "行を追加"
+delete-row = "行を削除"
+
+[picture-settings]
+not-picture = "画像のファイルではありません。JPEG、PNG、SVG などを選んでください"
+file = "ファイル"
+folder = "フォルダー"
+folder-note = "{note}（タイルを押すと次の画像）"
+always-shown = "ドックにいつも表示します"
+shown = "表示する画像"
+nothing-to-adjust = "画像とタイルの形が同じなので、調整は不要です"
+drag-to-adjust = "画像をドラッグして調整"
+drag-to-adjust-all = "画像をドラッグして調整。フォルダーの全画像に共通"
+center = "中央に戻す"
+center-title = "画像の位置を中央に戻す"
+position-title = "画像の位置。矢印で動きます"
+position = "位置"
+file-title = "画像 ファイルを選ぶ"
+folder-title = "画像 フォルダーを選ぶ"
+
+[plugins]
+amazon-shows = "「再生中の曲」に、Amazon Music が Windows に渡さない曲名、歌手、ジャケットを補います。"
+amazon-needs = "Amazon Music の通知を、オンにしておきます。Amazon Music の画面を使っている間は、補えないことがあります"
+amazon-reads = "Windows の通知と、Amazon Music が通知のために置く画像。通知を読む許可は、ほかのアプリの分も含みますが、使いません"
+amazon-sends = "ありません"
+claude-shows = "動いている会話を「AI エージェント」に出します。使用量は出ません。"
+claude-needs = "「AI エージェント」のタイルを置きます。この PC で動いているものが、どこから始めたものでも出ます"
+claude-reads = "公式のコマンド claude agents の答え。題名、フォルダー、状態だけで、会話は読みません。ほかに、会話のファイルの更新時刻と、動いているプログラムの名前を見ます"
+claude-sends = "ありません"
+codex-shows = "動いている会話を「AI エージェント」に、使用量を「AI の使用量」に出します。"
+codex-needs = "Codex のコマンドを入れて、サインインしておき、タイルを置きます。アプリ、ターミナル、VS Code の会話が出ます。許可を待っているときも「作業中」と出ます"
+codex-reads = "公式のコマンド codex app-server の答え。題名（なければ最初の頼み）、フォルダー、状態、会話を始めたアプリの名前、使用量だけで、続きの会話は読みません"
+codex-sends = "ありません。使用量は、Codex のコマンドが OpenAI に問い合わせます"
+orca-shows = "Orca の中の会話を「AI エージェント」に、Claude や Codex などの使用量を「AI の使用量」に出します。"
+orca-needs = "Orca を動かしておき、タイルを置きます"
+orca-reads = "公式のコマンド orca の答え。題名、作業場所の名前、状態、最後の返答、使用量。返答は全部を受け取り、入る分だけを出します"
+orca-sends = "ありません。使用量は、Orca が各社から取ってきたものです"
+t3-shows = "T3 Code の会話を「AI エージェント」に、Claude などの使用量を「AI の使用量」に出します。"
+t3-needs = "T3 Code を動かしておき、タイルを置きます。片付けた会話は出ません"
+t3-reads = "この PC の T3 Code の答え。題名、プロジェクトの名前、状態、使用量。読み取りだけの鍵を「Skimado」の名前で作り、使い終わると削除します"
+t3-sends = "ありません"
+title = "追加機能"
+intro = "必要なものだけをオンにします。オフのものは起動しません。"
+needs = "必要なこと"
+reads = "読むもの"
+sends = "外へ送るもの"
+close = "閉じる"
+details = "詳しく"
+tile-missing = "{name} を出すタイルが、まだありません"
+# {names} には、tile を tile-or でつないだものが入る。
+tile-missing-note = "「＋ タイル」から{names}を追加すると、ドックに出ます"
+tile = "「{name}」"
+tile-or = "か"
+
+[themes]
+name-hint = "テーマの名前"
+overwrite-hint = "同じ名前のテーマがあります。置き換えるなら「上書き」を押してください"
+show-less = "閉じる"
+show-all = "すべて見る（{count}）"
+theme = "テーマ {text}"
+title = "テーマ"
+overwrite = "上書き"
+save = "保存"
+name = "テーマの名前"
+import = "ファイルから読み込む"
+import-title = "テーマをファイルから読み込む"
+save-current = "今の見た目を保存"
+save-current-note = "色、質感、フォントなどを、テーマとして保存します"
+add = "テーマを追加"
+export = "ファイルに書き出す"
+export-title = "テーマをファイルに書き出す"
+delete-confirm = "本当に削除"
+delete = "削除"
+delete-note = "削除したテーマは、元に戻せません。今の見た目は変わりません"
+rename-note = "名前は、書き換えると変わります"
+used-name = "使っているテーマの名前"
+used = "使っているテーマ"
+file-dialog-failed = "書き出す場所を選ぶ画面を出せません: {error}"
+favorite = "{name} お気に入り"
+overwrite-title = "テーマを上書き"
+save-title = "テーマを保存"
+delete-title = "テーマを削除"
+delete-confirm-title = "テーマを本当に削除"
+
+[tile]
+accent-color = "強調の色"
+tile-color = "タイルの色"
+text-color = "文字の色"
+no-calendar = "カレンダーを追加すると、予定が出ます"
+no-product = "渡す製品をオンにすると出ます"
+nothing-yet = "まだ何も出ません"
+brightness-note = "DDC/CI 対応の外付けのみ。HDR の間は変わらないものもあります"
+brightness-monitors = "対応モニター"
+drag-to-order = "つまみをドラッグで並べ替え"
+last-item = "最後の1つはオフにできません"
+order = "{name} の順番。↑ と ↓ で変えます"
+width = "幅"
+no-room-right = "右に空きがありません"
+height = "高さ"
+no-room-below = "下に空きがありません"
+size = "サイズ"
+colors = "このタイルの色"
+colors-usual = "全体と同じ"
+colors-own = "このタイルだけ"
+
+[view]
+general = "全般"
+look = "見た目"
+dock = "ドック"
+dashboard = "ダッシュボード"
+events = "予定"
+plugins = "追加機能"
+about = "このアプリについて"
+autostart-failed = "自動起動を切り替えられません: {error}"
+press-keys = "キーを押してください"
+dashboard-keys = "ダッシュボードを開閉するキー {label}"
+sent-keys = "送るキー {label}"
+keys-failed = "キーを受け取れません: {error}"
+key-unusable = "このキーは使えません。A〜Z、0〜9、F1〜F24 などにしてください"
+open-failed = "設定ファイルを開けません"
+go-to = "「{place}」へ"
+undo = "元に戻す"
+redo = "やり直す"
+open-config = "設定ファイルを開く"
+restore = "最後に使えた設定に戻す"
+fix-or-restore = "直して保存すると、この画面は自動で元に戻ります。直さずに戻すときは、今のファイルの写しを、同じフォルダーに config.broken.toml などの名前で残します"
+fix = "直して保存すると、この画面は自動で元に戻ります"
+
+[whole]
+bottom = "下"
+top = "上"
+left = "左"
+right = "右"
+dock = "ドック全体"
+position = "位置"
+dock-position = "ドックの位置"
+thickness = "厚さ"
+dock-thickness = "ドックの厚さ"
+slide = "スライド"
+bounce = "バウンド"
+no-animation = "なし"
+set-keys = "キーを設定"
+clear-keys-title = "ダッシュボードを開閉するキーを解除"
+clear-keys = "解除"
+dashboard-animation = "ダッシュボードのアニメーション"
+dashboard = "ダッシュボード全体"
+animation = "開閉のアニメーション"
+keys = "開閉のショートカットキー"
+keys-note = "どのアプリの使用中でも使えます"
+
+[media]
+# 狭いタイルでは、区切りで折り返す。
+unreadable = ["曲の情報を", "読めません"]
+nothing = ["再生中の曲は", "ありません"]
+
+[symbols]
+# 名前と、探すときの別の言葉。別の言葉は空白で区切り、画面には出さない。
+sounds = "音と再生"
+places = "映像と配信"
+work = "連絡と人"
+people = "ファイルと編集"
+devices = "アプリと PC"
+marks = "ウィンドウと矢印"
+other = "場所と暮らし"
+ue768 = ["再生", "スタート play"]
+ue769 = ["一時停止", "ポーズ pause"]
+ue71a = ["停止", "ストップ stop"]
+ue892 = ["前へ", "前の曲 戻る previous"]
+ue893 = ["次へ", "次の曲 スキップ next"]
+ueb9e = ["巻き戻し", "早戻し rewind"]
+ueb9d = ["早送り", "fast forward"]
+ue8b1 = ["シャッフル", "ランダム shuffle"]
+ue8ee = ["繰り返し", "リピート ループ repeat"]
+ue767 = ["音量", "音 スピーカー ボリューム volume"]
+ue74f = ["消音", "ミュート 音量 スピーカー オフ mute"]
+ue720 = ["マイク", "声 録音 mic"]
+uf781 = ["マイクを消音", "ミュート オフ mute mic"]
+ue7f6 = ["ヘッドホン", "イヤホン 音 headphones"]
+ue95b = ["ヘッドセット", "マイク 通話 headset"]
+ue7f5 = ["スピーカー", "音 speaker"]
+ue8d6 = ["音楽", "曲 音符 music"]
+ue93c = ["アルバム", "曲 レコード album"]
+ue9e9 = ["ミキサー", "イコライザー 調整 つまみ mixer equalizer"]
+ue7c8 = ["録画", "録音 record"]
+ue714 = ["ビデオカメラ", "動画 録画 video"]
+ue722 = ["カメラ", "写真 撮影 camera"]
+ue8aa = ["ビデオ通話", "動画 会議 video call"]
+ue8b2 = ["映画", "動画 フィルム movie"]
+ue786 = ["動画", "再生 スライドショー video"]
+ue7f4 = ["テレビ", "モニター 画面 ディスプレイ tv monitor"]
+uec05 = ["配信", "電波 アンテナ 放送 live"]
+ue7b3 = ["見る", "目 視聴 表示 view eye"]
+ue931 = ["範囲を撮影", "切り取り スクリーンショット 画面 screenshot"]
+ueb9f = ["画像", "写真 絵 picture"]
+ue8b9 = ["写真", "画像 アルバム photo"]
+ue81e = ["レイヤー", "重ねる シーン layer"]
+ue717 = ["電話", "通話 かける phone"]
+ue778 = ["通話を切る", "電話 終了 hang up"]
+ue8bd = ["メッセージ", "チャット 会話 message chat"]
+ue90a = ["吹き出し", "コメント 会話 チャット comment"]
+ue715 = ["メール", "手紙 封筒 mail"]
+ue77b = ["人", "連絡先 ユーザー アカウント person"]
+ue716 = ["2人", "連絡先 友だち people"]
+ue902 = ["グループ", "人 会議 チーム group"]
+uea8f = ["通知", "ベル 鈴 知らせ bell"]
+ue789 = ["お知らせ", "メガホン 拡声器 宣伝 megaphone"]
+ue72d = ["共有", "送る シェア share"]
+ued54 = ["笑顔", "顔 絵文字 スタンプ smile"]
+uf4aa = ["ステッカー", "スタンプ シール sticker"]
+ue8e1 = ["いいね", "高評価 親指 like"]
+ue8e0 = ["よくない", "低評価 親指 dislike"]
+ueb51 = ["ハート", "好き お気に入り heart"]
+ueb52 = ["塗ったハート", "好き お気に入り heart"]
+ue734 = ["星", "お気に入り star"]
+ue735 = ["塗った星", "お気に入り star"]
+ue8b7 = ["フォルダー", "書類 folder"]
+ue8a5 = ["書類", "ファイル ページ 文書 document"]
+ue70f = ["編集", "鉛筆 書く ペン edit"]
+ue70b = ["メモ", "付箋 ノート note"]
+ue82d = ["本", "辞書 ノート book"]
+ue8fd = ["箇条書き", "一覧 リスト list"]
+ueadf = ["チェックリスト", "やること タスク todo checklist"]
+ue9f9 = ["レポート", "グラフ 表 report"]
+ue74e = ["保存", "フロッピー save"]
+ue74d = ["削除", "ごみ箱 捨てる delete trash"]
+ue8c8 = ["コピー", "写す copy"]
+ue77f = ["貼り付け", "ペースト クリップボード paste"]
+ue8c6 = ["切り取り", "はさみ カット cut"]
+ue7a7 = ["元に戻す", "取り消し undo"]
+ue7a6 = ["やり直す", "進める redo"]
+ue721 = ["検索", "探す 虫めがね search"]
+ue749 = ["印刷", "プリンター print"]
+ue8fe = ["スキャン", "読み取り scan"]
+ue71b = ["リンク", "つなぐ 鎖 link"]
+ue896 = ["ダウンロード", "保存 下 download"]
+ue898 = ["アップロード", "送る 上 upload"]
+ue718 = ["ピン留め", "固定 画びょう pin"]
+ue8ec = ["タグ", "札 値段 ラベル tag"]
+ue790 = ["パレット", "色 絵 デザイン color"]
+ue771 = ["ブラシ", "筆 絵 ペイント brush"]
+ue8c1 = ["翻訳", "言語 英語 日本語 translate"]
+ue71d = ["すべてのアプリ", "一覧 メニュー apps"]
+ue8ef = ["電卓", "計算 calculator"]
+ue787 = ["カレンダー", "予定 日付 calendar"]
+ue823 = ["時計", "時刻 時間 clock"]
+ue916 = ["ストップウォッチ", "タイマー 時間 timer"]
+ue81c = ["履歴", "最近 時間 history"]
+ue756 = ["ターミナル", "コマンド 黒い画面 terminal"]
+ue943 = ["コード", "プログラム 開発 code"]
+uec7a = ["開発の道具", "工具 ドライバー tools"]
+ue90f = ["レンチ", "修理 工具 wrench repair"]
+ue713 = ["設定", "歯車 settings"]
+ue7fc = ["ゲーム", "コントローラー game"]
+uea86 = ["パズル", "拡張機能 プラグイン puzzle plugin"]
+ue9d9 = ["診断", "波形 負荷 パフォーマンス performance"]
+ue950 = ["CPU", "チップ メモリ chip"]
+ueda2 = ["ディスク", "ドライブ 保存 disk"]
+ue88e = ["USB メモリ", "ドライブ usb"]
+ue7f8 = ["ノート PC", "パソコン laptop"]
+ue977 = ["PC", "パソコン デスクトップ computer"]
+ue765 = ["キーボード", "入力 打つ keyboard"]
+ue962 = ["マウス", "入力 mouse"]
+ue701 = ["Wi-Fi", "無線 ネットワーク wifi"]
+ue702 = ["Bluetooth", "無線 ブルートゥース"]
+ue72e = ["ロック", "鍵 南京錠 lock"]
+ue785 = ["ロックを解除", "鍵 南京錠 unlock"]
+ue8d7 = ["鍵", "パスワード キー key"]
+uea18 = ["盾", "守る セキュリティ shield security"]
+ue83f = ["電池", "バッテリー 充電 battery"]
+ue7e8 = ["電源", "シャットダウン オフ power"]
+uf3b1 = ["出口", "サインアウト ログアウト ドア exit"]
+ue72c = ["更新", "再読み込み 再起動 リロード refresh"]
+ue740 = ["全画面", "最大 広げる full screen"]
+ue8a7 = ["新しいウィンドウ", "開く 別の画面 open"]
+ue7c4 = ["タスクビュー", "ウィンドウ 切り替え task view"]
+ue8a9 = ["並べて表示", "タイル 一覧 格子 grid"]
+ue700 = ["メニュー", "三本線 一覧 menu"]
+ue711 = ["閉じる", "ばつ 消す やめる close"]
+ue710 = ["追加", "プラス 足す add"]
+ue73e = ["チェック", "完了 はい check"]
+ue72b = ["左", "矢印 戻る left back"]
+ue72a = ["右", "矢印 進む right"]
+ue74a = ["上", "矢印 up"]
+ue74b = ["下", "矢印 down"]
+ue8ab = ["入れ替え", "交換 切り替え 矢印 swap"]
+ue8cb = ["並べ替え", "上下 順番 矢印 sort"]
+ue7ad = ["回転", "回す rotate"]
+ue80f = ["ホーム", "家 最初 home"]
+ue774 = ["ウェブ", "地球 ブラウザー インターネット web browser"]
+ue753 = ["クラウド", "雲 天気 cloud"]
+ue706 = ["太陽", "昼 明るさ 天気 晴れ sun brightness"]
+ue708 = ["月", "夜 おやすみ 暗い moon night"]
+ue9ca = ["温度", "天気 暑さ 温度計 temperature"]
+ue82f = ["電球", "照明 明かり ひらめき light"]
+ue945 = ["稲妻", "電気 雷 速い lightning"]
+ue707 = ["地図", "場所 位置 map"]
+ue804 = ["車", "移動 運転 car"]
+ue7c0 = ["電車", "移動 駅 train"]
+ue709 = ["飛行機", "旅行 移動 airplane"]
+ue7bf = ["買い物", "カート ショッピング cart"]
+ue719 = ["ショップ", "買い物 袋 店 shop"]
+ue8c7 = ["カード", "支払い お金 クレジット card"]
+uec32 = ["コーヒー", "休憩 カップ カフェ coffee"]
+ue95e = ["健康", "心拍 ハート health"]
+ue7be = ["学習", "勉強 学校 帽子 study"]
+ue731 = ["ビル", "会社 仕事 建物 office"]
+ue7c1 = ["旗", "目印 flag"]
+uf272 = ["的", "目標 ねらい target"]
+uf4a5 = ["きらめき", "新しい 魔法 AI sparkle"]
+ue7ba = ["警告", "注意 三角 warning"]
+ue897 = ["質問", "ヘルプ はてな help"]
+
+[holidays]
+substitute = "振替休日"
+between = "国民の休日"
+new-year = "元日"
+coming-of-age = "成人の日"
+foundation = "建国記念の日"
+emperor = "天皇誕生日"
+vernal-equinox = "春分の日"
+showa = "昭和の日"
+constitution = "憲法記念日"
+greenery = "みどりの日"
+children = "こどもの日"
+marine = "海の日"
+mountain = "山の日"
+aged = "敬老の日"
+autumnal-equinox = "秋分の日"
+sports = "スポーツの日"
+culture = "文化の日"
+labor = "勤労感謝の日"

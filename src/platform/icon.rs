@@ -1,5 +1,7 @@
 //! 起動先や画像ファイルから、アイコンの画素を取り出す。
 
+use crate::text;
+
 use std::path::Path;
 
 use windows::{
@@ -94,7 +96,7 @@ fn is_image(source: &str) -> bool {
 
 /// `bitmap` の画素。
 pub(super) fn pixels(bitmap: &HBITMAP) -> Result<Icon> {
-    let failed = || Error::new(E_FAIL, "画像の画素を読めませんでした");
+    let failed = || Error::new(E_FAIL, text::platform::picture_pixels());
     let mut shape = BITMAP::default();
     // SAFETY: 渡す大きさは、書き込み先の shape の大きさと同じ。
     let written = unsafe {

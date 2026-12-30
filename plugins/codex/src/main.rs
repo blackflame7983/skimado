@@ -20,7 +20,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use skimado_plugin::{Latest, Message, command};
+use skimado_plugin::{Latest, Message, Problem, command};
 
 use crate::{
     server::{Link, Server},
@@ -37,7 +37,7 @@ fn main() -> ExitCode {
     let wants = |name: &str| wanted.iter().any(|wanted| wanted == name);
     let Some(codex) = command::find("codex", None::<PathBuf>) else {
         // 失敗するのは、ドックがもう読んでいないときだけ。
-        let _ = Message::Problem("Codex のコマンドが見つかりません".into()).send();
+        let _ = Message::Problem(Problem::Missing).send();
         return ExitCode::FAILURE;
     };
     let link = Link::default();
@@ -46,8 +46,7 @@ fn main() -> ExitCode {
         if ask(&mut None, &codex, &link, read).is_ok() {
             return ExitCode::SUCCESS;
         }
-        let problem = "Codex から読めません。新しい版にすると、使えることがあります";
-        let _ = Message::Problem(problem.into()).send();
+        let _ = Message::Problem(Problem::Unreadable).send();
         return ExitCode::FAILURE;
     }
     thread::spawn({

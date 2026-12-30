@@ -1,5 +1,7 @@
 //! `usage` の設定。
 
+use crate::text;
+
 use toml::Spanned;
 
 use super::{ConfigError, parse::Source};
@@ -36,7 +38,9 @@ impl Product {
     }
 }
 
-const NAMES: &str = "claude、codex、antigravity、grok、cursor";
+fn names() -> String {
+    text::listed(&Product::ALL.map(Product::name))
+}
 
 /// `show` を読む。空でなく、重複もない。
 pub fn products(
@@ -47,23 +51,18 @@ pub fn products(
         return Ok(Product::ALL.to_vec());
     };
     if show.get_ref().is_empty() {
-        return Err(source.error(
-            show.span(),
-            format!("show が空です。{NAMES} から1つ以上書いてください"),
-        ));
+        return Err(source.error(show.span(), text::config::show_empty(names())));
     }
     let mut products = Vec::new();
     for name in show.into_inner() {
         let error = |message: String| source.error(name.span(), message);
         let name = name.get_ref();
         let mut all = Product::ALL.into_iter();
-        let product = all.find(|product| product.name() == name).ok_or_else(|| {
-            error(format!(
-                "show に「{name}」は書けません。{NAMES} から選んでください"
-            ))
-        })?;
+        let product = all
+            .find(|product| product.name() == name)
+            .ok_or_else(|| error(text::config::show_unknown(name, names())))?;
         if products.contains(&product) {
-            return Err(error(format!("show の「{name}」が重複しています")));
+            return Err(error(text::config::show_twice(name)));
         }
         products.push(product);
     }

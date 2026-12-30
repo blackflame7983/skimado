@@ -1,5 +1,7 @@
 //! 設定の型と、設定ファイルの読み込み。GPUI と Win32 に依存しない。
 
+use crate::text;
+
 mod arrange;
 mod calendar;
 mod change;
@@ -498,7 +500,7 @@ impl ConfigError {
 impl fmt::Display for ConfigError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         if let Some(line) = self.line {
-            write!(f, "設定ファイルの {line} 行目: ")?;
+            write!(f, "{}", text::config::line_start(line))?;
         }
         f.write_str(&self.message)
     }
@@ -516,15 +518,13 @@ pub fn path(
     let args: Vec<_> = args.into_iter().collect();
     match &args[..] {
         [] => {
-            let dir = usual
-                .ok_or_else(|| ConfigError::new("設定ファイルを置くフォルダーがわかりません"))?;
+            let dir =
+                usual.ok_or_else(|| ConfigError::new(text::config::config_folder_unknown()))?;
             Ok(dir.join("config.toml"))
         }
         [flag, path] if flag == "--config" => path::absolute(path)
-            .map_err(|error| ConfigError::new(format!("--config のパスを使えません: {error}"))),
-        _ => Err(ConfigError::new(
-            "使える引数は、--settings と --config <設定ファイルのパス> だけです",
-        )),
+            .map_err(|error| ConfigError::new(text::config::path_unusable(&error))),
+        _ => Err(ConfigError::new(text::config::arguments())),
     }
 }
 
@@ -543,9 +543,9 @@ pub fn create_if_missing(path: &Path) -> Result<(), ConfigError> {
         Ok(()) => log::info!("設定ファイルの例を書き出しました: {}", path.display()),
         Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
         Err(error) => {
-            return Err(ConfigError::new(format!(
-                "設定ファイル {} を作れません: {error}",
-                path.display()
+            return Err(ConfigError::new(text::config::create_failed(
+                path.display(),
+                &error,
             )));
         }
     }

@@ -3,6 +3,8 @@
 //! メニューは、開いている間ずっと呼び出し元のスレッドを占有する。ドックの描画を止めないように、
 //! 専用のスレッドで動かす。
 
+use crate::text;
+
 use std::{
     cell::Cell,
     sync::mpsc::{self, Sender},
@@ -32,7 +34,7 @@ use windows::{
             },
         },
     },
-    core::{Error, Owned, PCWSTR, Result, w},
+    core::{Error, HSTRING, Owned, PCWSTR, Result, w},
 };
 
 const SUBCLASS_ID: usize = 1;
@@ -66,9 +68,9 @@ pub enum TrayCommand {
 const REFRESH: PCWSTR = w!("Skimado.RefreshCalendars");
 
 /// メニューの並び。項目の番号は、1 から数えた位置。
-const MENU: [(PCWSTR, TrayCommand); 2] = [
-    (w!("設定"), TrayCommand::Settings),
-    (w!("終了"), TrayCommand::Quit),
+const MENU: [(text::Label, TrayCommand); 2] = [
+    (text::tray::settings, TrayCommand::Settings),
+    (text::tray::quit, TrayCommand::Quit),
 ];
 
 /// 通知領域のアイコン。破棄すると消える。
@@ -89,7 +91,7 @@ impl Tray {
             .spawn(move || run(Box::new(on_command), &opened))?;
         let window = window
             .recv()
-            .map_err(|_| Error::new(E_FAIL, "トレイのスレッドが止まりました"))??;
+            .map_err(|_| Error::new(E_FAIL, text::tray::thread_stopped()))??;
         Ok(Self {
             window: HWND(window as _),
             thread: Some(thread),
@@ -292,7 +294,7 @@ fn add_icon(hwnd: HWND) -> Result<()> {
     if notify(NIM_ADD, &data) && notify(NIM_SETVERSION, &data) {
         Ok(())
     } else {
-        Err(Error::new(E_FAIL, "Explorer が応じませんでした"))
+        Err(Error::new(E_FAIL, text::tray::explorer_silent()))
     }
 }
 
@@ -325,7 +327,7 @@ fn picture() -> Result<Owned<HICON>> {
 /// 一辺が `size` の、Skimado のアイコン。
 pub(super) fn icon(size: i32) -> Result<Owned<HICON>> {
     let image = best_image(ICON_FILE, size as u32)
-        .ok_or_else(|| Error::new(E_FAIL, "Skimado のアイコンを読めません"))?;
+        .ok_or_else(|| Error::new(E_FAIL, text::tray::icon_unreadable()))?;
     // SAFETY: image は、.ico の中の絵1枚分。共有しないアイコンなので、持ち主は呼び出し側だけ。
     unsafe {
         CreateIconFromResourceEx(image, true, ICON_VERSION, size, size, LR_DEFAULTCOLOR)
@@ -384,8 +386,9 @@ fn menu() -> Result<Owned<HMENU>> {
     // SAFETY: 作ったメニューの持ち主は、呼び出し側だけ。
     let menu = unsafe { Owned::new(CreatePopupMenu()?) };
     for (index, (label, _)) in MENU.iter().enumerate() {
-        // SAFETY: label は NUL で終わる定数。
-        unsafe { AppendMenuW(*menu, MF_STRING, index + 1, *label) }?;
+        let label = HSTRING::from(label());
+        // SAFETY: label は NUL で終わり、写しが取られるまで生きている。
+        unsafe { AppendMenuW(*menu, MF_STRING, index + 1, &label) }?;
     }
     Ok(menu)
 }

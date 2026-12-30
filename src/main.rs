@@ -20,6 +20,7 @@ mod settings;
 mod surface;
 #[cfg(test)]
 mod test_dir;
+mod text;
 mod theme;
 mod ui;
 mod widgets;
@@ -67,11 +68,11 @@ fn main() -> ExitCode {
         // ドックはもう出ているので、起動した人に見えるものを出す。
         Ok(false) if by_user => return settings::run(config_path, None),
         Ok(false) => {
-            eprintln!("Skimado はすでに動いています");
+            eprintln!("{}", text::app::already_running());
             return ExitCode::SUCCESS;
         }
         Err(error) => {
-            eprintln!("二重起動を確認できませんでした: {error}");
+            eprintln!("{}", text::app::single_instance_unknown(&error));
             return ExitCode::FAILURE;
         }
     }

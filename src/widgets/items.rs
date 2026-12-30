@@ -5,7 +5,10 @@
 use std::time::Duration;
 
 use super::{system, timer, usage};
-use crate::config::{Fit, Kind, Metric, Product, Setting, View, Widget};
+use crate::{
+    config::{Fit, Kind, Metric, Product, Setting, View, Widget},
+    text,
+};
 
 /// 設定画面での、種類の見せ方。
 pub struct About {
@@ -35,19 +38,19 @@ pub const ADDABLE: [Kind; 13] = [
 
 pub fn about(kind: Kind) -> About {
     let (name, symbol, size) = match kind {
-        Kind::Button => ("ボタン", '\u{E815}', (1, 2)),
-        Kind::Media => ("再生中の曲", '\u{EC4F}', (4, 2)),
-        Kind::Clock => ("時計", '\u{E823}', (2, 2)),
-        Kind::Calendar => ("カレンダー", '\u{E787}', (4, 4)),
-        Kind::Events => ("予定", '\u{E9D5}', (4, 4)),
-        Kind::System => ("PC のリソース", '\u{E9D9}', (4, 3)),
-        Kind::Volume => ("音量", '\u{E767}', (4, 2)),
-        Kind::Microphone => ("マイク", '\u{E720}', (1, 2)),
-        Kind::Brightness => ("モニター輝度", '\u{E706}', (3, 2)),
-        Kind::Timer => ("タイマー", '\u{E916}', (2, 2)),
-        Kind::Agents => ("AI エージェント", '\u{E99A}', (5, 2)),
-        Kind::Usage => ("AI の使用量", '\u{E9D2}', (3, 2)),
-        Kind::Picture => ("画像", '\u{E91B}', (3, 2)),
+        Kind::Button => (text::kind::button(), '\u{E815}', (1, 2)),
+        Kind::Media => (text::kind::media(), '\u{EC4F}', (4, 2)),
+        Kind::Clock => (text::kind::clock(), '\u{E823}', (2, 2)),
+        Kind::Calendar => (text::kind::calendar(), '\u{E787}', (4, 4)),
+        Kind::Events => (text::kind::events(), '\u{E9D5}', (4, 4)),
+        Kind::System => (text::kind::system(), '\u{E9D9}', (4, 3)),
+        Kind::Volume => (text::kind::volume(), '\u{E767}', (4, 2)),
+        Kind::Microphone => (text::kind::microphone(), '\u{E720}', (1, 2)),
+        Kind::Brightness => (text::kind::brightness(), '\u{E706}', (3, 2)),
+        Kind::Timer => (text::kind::timer(), '\u{E916}', (2, 2)),
+        Kind::Agents => (text::kind::agents(), '\u{E99A}', (5, 2)),
+        Kind::Usage => (text::kind::usage(), '\u{E9D2}', (3, 2)),
+        Kind::Picture => (text::kind::picture(), '\u{E91B}', (3, 2)),
     };
     About { name, symbol, size }
 }
@@ -100,20 +103,24 @@ pub fn items(widget: &Widget, drives: &[char]) -> Vec<Item> {
         Widget::Button(_) | Widget::Volume | Widget::Microphone | Widget::Brightness => Vec::new(),
         Widget::Timer(ref minutes) => vec![Item {
             key: "minutes",
-            label: "表示する時間",
+            label: text::options::shown_times(),
             value: ItemValue::List(lengths(minutes)),
         }],
-        Widget::Media { artwork } => vec![switch("artwork", "ジャケット", artwork)],
+        Widget::Media { artwork } => vec![switch("artwork", text::options::cover(), artwork)],
         Widget::Agents { replies } => {
-            vec![switch("replies", "最後の返答", replies)]
+            vec![switch("replies", text::options::last_reply(), replies)]
         }
         Widget::Picture(ref picture) => {
             let fits = [Fit::Cover, Fit::Contain, Fit::Repeat];
-            let labels = ["埋める", "全体", "並べる"];
+            let labels = [
+                text::options::fill(),
+                text::options::whole(),
+                text::options::repeat(),
+            ];
             let names = fits.map(|fit| Setting::text(fit.name()));
             let mut items = vec![Item {
                 key: "fit",
-                label: "表示方法",
+                label: text::options::fit(),
                 value: ItemValue::One {
                     options: labels.into_iter().zip(names).collect(),
                     chosen: fits.iter().position(|fit| *fit == picture.fit),
@@ -122,35 +129,35 @@ pub fn items(widget: &Widget, drives: &[char]) -> Vec<Item> {
             if picture.is_folder() {
                 items.push(Item {
                     key: "every",
-                    label: "画像切替",
+                    label: text::options::switching(),
                     value: ItemValue::Steps {
                         shown: span(picture.every),
                         sides: around(picture.every).map(|side| side.map(Setting::Minutes)),
                     },
                 });
-                items.push(switch("shuffle", "シャッフル", picture.shuffle));
+                items.push(switch("shuffle", text::options::shuffle(), picture.shuffle));
             }
             items
         }
         Widget::View(View::Clock { date, seconds }) => vec![
-            switch("date", "日付", date),
-            switch("seconds", "秒", seconds),
+            switch("date", text::options::date(), date),
+            switch("seconds", text::options::seconds(), seconds),
         ],
         Widget::View(View::Calendar { holidays, events }) => vec![
-            switch("holidays", "祝日", holidays),
-            switch("events", "予定の印", events),
+            switch("holidays", text::options::holidays(), holidays),
+            switch("events", text::options::event_marks(), events),
         ],
         Widget::View(View::Events { location }) => {
-            vec![switch("location", "場所", location)]
+            vec![switch("location", text::options::place(), location)]
         }
         Widget::View(View::System(ref metrics)) => vec![Item {
             key: "show",
-            label: "表示項目",
+            label: text::options::items(),
             value: ItemValue::List(choices(metrics, drives)),
         }],
         Widget::View(View::Usage(ref products)) => vec![Item {
             key: "show",
-            label: "表示する製品",
+            label: text::options::products(),
             value: ItemValue::List(brands(products)),
         }],
     }
@@ -169,9 +176,9 @@ fn around(seconds: u32) -> [Option<u32>; 2] {
 /// 秒数を、割り切れる中でいちばん大きい単位で書く。
 fn span(seconds: u32) -> String {
     match seconds {
-        _ if seconds % 3600 == 0 => format!("{} 時間", seconds / 3600),
-        _ if seconds % 60 == 0 => format!("{} 分", seconds / 60),
-        _ => format!("{seconds} 秒"),
+        _ if seconds % 3600 == 0 => text::date::hours(&seconds / 3600),
+        _ if seconds % 60 == 0 => text::date::minutes(&seconds / 60),
+        _ => text::date::seconds(seconds),
     }
 }
 

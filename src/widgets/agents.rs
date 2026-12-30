@@ -10,6 +10,7 @@ use gpui::{Bounds, Pixels, Point, Rgba, Size, point, px, size};
 use super::part::{self, Align, LOW, MIN_TEXT, Part};
 use crate::{
     plugin::agents::{Agent, AgentState},
+    text,
     theme::{self, Theme},
 };
 
@@ -31,16 +32,6 @@ const RING: Pixels = px(1.5);
 
 /// 終わってからこれだけたったら、控えめに書く。
 const OLD: Duration = Duration::from_secs(60 * 60);
-
-/// まだ何も出せないときの文。狭いタイルでは、後ろのものを使う。
-pub const OFF: [&str; 3] = [
-    "押して、設定の「追加機能」で製品をオンにする",
-    "押して設定する",
-    "オフです",
-];
-pub const LOADING: [&str; 2] = ["読み込んでいます", "…"];
-pub const NONE: [&str; 2] = ["動いているエージェントはありません", "なし"];
-pub const FAILED: [&str; 2] = ["エージェントの状態を読めません", "読めません"];
 
 /// 中身の並べ方。
 #[derive(Debug, PartialEq)]
@@ -285,8 +276,8 @@ pub fn row_parts(
         // いちばん長いものに合わせて、行ごとに題名の幅が変わらないようにする。
         let width = theme
             .face
-            .width("返答待ち", title * 0.92)
-            .max(theme.face.width("59 分前", small));
+            .width(text::agents::waiting(), title * 0.92)
+            .max(theme.face.width(text::agents::minutes_ago_widest(), small));
         let (over, under) = halves(right - width, right);
         parts.push(Part::text(over, Align::Right, state, title * 0.92, color).weight(theme.strong));
         parts.extend(
@@ -304,13 +295,13 @@ pub fn row_parts(
     let (note, note_color) = match is_wide {
         // 場所と返答は、続けて書く。
         true if options.replies && !agent.said.is_empty() => {
-            (format!("{}　{}", agent.place, agent.said), muted)
+            (text::agents::place_said(&agent.place, &agent.said), muted)
         }
         true => (agent.place.clone(), muted),
         false => {
             let words = [Some(state.to_owned()), since];
             let words: Vec<_> = words.into_iter().flatten().collect();
-            (words.join(" ・ "), color)
+            (words.join(text::list::between()), color)
         }
     };
     let note = theme.face.clip(&note, small, width);
@@ -354,9 +345,9 @@ pub fn count_parts(agents: &[Agent], tile: Size<Pixels>, theme: &Theme) -> Vec<P
 
 fn state(state: AgentState) -> &'static str {
     match state {
-        AgentState::Waiting => "返答待ち",
-        AgentState::Working => "作業中",
-        AgentState::Done => "完了",
+        AgentState::Waiting => text::agents::waiting(),
+        AgentState::Working => text::agents::working(),
+        AgentState::Done => text::agents::done(),
     }
 }
 
@@ -370,8 +361,8 @@ fn is_old(agent: &Agent, now: SystemTime) -> bool {
 fn since(agent: &Agent, now: SystemTime) -> Option<String> {
     let past = now.duration_since(agent.since?).unwrap_or_default();
     Some(match length(past) {
-        None => "たった今".into(),
-        Some(length) if agent.state == AgentState::Done => format!("{length}前"),
+        None => text::agents::just_now().into(),
+        Some(length) if agent.state == AgentState::Done => text::agents::ago(&length),
         Some(length) => length,
     })
 }
@@ -381,9 +372,9 @@ fn length(past: Duration) -> Option<String> {
     let minutes = past.as_secs() / 60;
     match (minutes, minutes / 60) {
         (0, _) => None,
-        (_, 0) => Some(format!("{minutes} 分")),
-        (_, hours @ 1..24) => Some(format!("{hours} 時間")),
-        (_, hours) => Some(format!("{} 日", hours / 24)),
+        (_, 0) => Some(text::agents::minutes(minutes)),
+        (_, hours @ 1..24) => Some(text::agents::hours(hours)),
+        (_, hours) => Some(text::agents::days(&hours / 24)),
     }
 }
 

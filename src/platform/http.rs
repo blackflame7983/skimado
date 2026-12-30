@@ -2,6 +2,8 @@
 //!
 //! URL は、戻り値にもログにも出さない。WinHTTP は WinINet と違って、ディスクにキャッシュを残さない。
 
+use crate::text;
+
 use std::{
     ffi::c_void,
     ptr, slice,
@@ -64,19 +66,13 @@ impl FetchError {
     /// 利用者に見せる1行。URL を含まない。
     pub fn reason(self) -> String {
         match self {
-            Self::Unreachable => "カレンダーのサーバーにつながりません".to_owned(),
-            Self::Timeout => "カレンダーのサーバーが時間内に答えませんでした".to_owned(),
-            Self::Status(404) => {
-                "カレンダーが見つかりません。Google カレンダーで URL をコピーし直してください"
-                    .to_owned()
-            }
-            Self::Status(401 | 403) => {
-                "カレンダーを読む許可がありません。Google カレンダーで URL をコピーし直してください"
-                    .to_owned()
-            }
-            Self::Status(code) => format!("カレンダーのサーバーが断りました（{code}）"),
-            Self::TooLarge => "カレンダーが大きすぎて読めません".to_owned(),
-            Self::Malformed => "URL か、返ってきた中身が、カレンダーの形ではありません".to_owned(),
+            Self::Unreachable => text::calendar_server::unreachable().to_owned(),
+            Self::Timeout => text::calendar_server::timeout().to_owned(),
+            Self::Status(404) => text::calendar_server::not_found().to_owned(),
+            Self::Status(401 | 403) => text::calendar_server::forbidden().to_owned(),
+            Self::Status(code) => text::calendar_server::refused(code),
+            Self::TooLarge => text::calendar_server::too_large().to_owned(),
+            Self::Malformed => text::calendar_server::not_calendar().to_owned(),
         }
     }
 }

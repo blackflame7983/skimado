@@ -23,6 +23,7 @@ use crate::{
         Pages, Setting, TileEdit, Widget,
     },
     platform::{apps, icon, launch},
+    text,
     ui::icons::HasIcons as _,
     widgets::items::about,
 };
@@ -31,9 +32,6 @@ use crate::{
 const FIELD: Pixels = px(200.);
 /// 板に出す絵の大きさ。
 const PICTURE: Pixels = px(24.);
-
-/// Unicode で表せない名前。
-pub const UNWRITABLE: &str = "この名前は、設定に書けません";
 
 /// ボタンを押したときにすることの種類。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -48,14 +46,14 @@ enum Does {
 }
 
 impl Does {
-    const ALL: [(&str, Self); 7] = [
-        ("何もしない", Self::Nothing),
-        ("開く", Self::Launch),
-        ("キーを送る", Self::Keys),
-        ("次のページ", Self::NextPage),
-        ("ページを開く", Self::Page),
-        ("ダッシュボード開閉", Self::Dashboard),
-        ("Skimado の設定", Self::Settings),
+    const ALL: [(text::Label, Self); 7] = [
+        (text::button::nothing, Self::Nothing),
+        (text::button::launch, Self::Launch),
+        (text::button::send_keys, Self::Keys),
+        (text::button::next_page, Self::NextPage),
+        (text::button::open_page, Self::Page),
+        (text::button::toggle_dashboard, Self::Dashboard),
+        (text::button::open_settings, Self::Settings),
     ];
 
     fn of(action: Option<&Action>) -> Self {
@@ -72,13 +70,13 @@ impl Does {
 }
 
 /// キーボードにないことが多いキー。
-const MEDIA_KEYS: [(&str, Key); 6] = [
-    ("再生と一時停止", Key::PlayPause),
-    ("次の曲", Key::NextTrack),
-    ("前の曲", Key::PreviousTrack),
-    ("音量を上げる", Key::VolumeUp),
-    ("音量を下げる", Key::VolumeDown),
-    ("消音", Key::Mute),
+const MEDIA_KEYS: [(text::Label, Key); 6] = [
+    (text::button::play_pause, Key::PlayPause),
+    (text::button::next_track, Key::NextTrack),
+    (text::button::previous_track, Key::PreviousTrack),
+    (text::button::volume_up, Key::VolumeUp),
+    (text::button::volume_down, Key::VolumeDown),
+    (text::button::mute, Key::Mute),
 ];
 
 /// 付けたり外したりできる修飾キー。
@@ -106,7 +104,7 @@ pub fn plain(key: Key) -> KeyChord {
 fn chord_text(chord: KeyChord) -> String {
     let text = chord.to_string().replace('+', " + ");
     match MEDIA_KEYS.iter().find(|(_, key)| *key == chord.key) {
-        Some((label, key)) => text.replace(&plain(*key).to_string(), label),
+        Some((label, key)) => text.replace(&plain(*key).to_string(), label()),
         None => text,
     }
 }
@@ -147,7 +145,7 @@ pub struct ButtonPanel {
 impl ButtonPanel {
     pub fn new(window: &mut Window, cx: &mut Context<Settings>) -> Self {
         let kinds = Does::ALL.map(|(label, value)| Choice {
-            label: label.into(),
+            label: label().into(),
             value,
         });
         let does = cx.new(|cx| SelectState::new(kinds.to_vec(), None, window, cx));
@@ -168,7 +166,7 @@ impl ButtonPanel {
         ];
         Self {
             label: Entry::new("", window, cx),
-            target: Entry::new("場所か、https:// で始まる URL", window, cx),
+            target: Entry::new(text::button::place_hint(), window, cx),
             args: Entry::new("", window, cx),
             does,
             page,
@@ -262,9 +260,9 @@ fn dress(button: &Button, target: Option<&str>, name: &str, icon: &Icon) -> Fiel
 /// 選ぶだけで決まる動作の、名前と絵。
 fn dress_of(action: Option<&Action>) -> Option<(&'static str, Icon)> {
     match action? {
-        Action::NextPage => Some(("次へ", Icon::Glyph('\u{E72A}'))),
-        Action::Dashboard => Some(("ダッシュボード", Icon::Glyph('\u{F246}'))),
-        Action::Settings => Some(("Skimado の設定", Icon::Glyph('\u{E713}'))),
+        Action::NextPage => Some((text::button::label_next(), Icon::Glyph('\u{E72A}'))),
+        Action::Dashboard => Some((text::button::label_dashboard(), Icon::Glyph('\u{F246}'))),
+        Action::Settings => Some((text::button::open_settings(), Icon::Glyph('\u{E713}'))),
         Action::Launch { .. } | Action::Keys(_) | Action::Page(_) => None,
     }
 }
@@ -381,7 +379,7 @@ impl Settings {
             (None, None) => return true,
         };
         if path.is_empty() {
-            let reason = "開くものを入れてください".into();
+            let reason = text::button::place_missing().into();
             self.boards.button.target.refuse(Some(reason), window, cx);
             cx.notify();
             return false;
@@ -439,20 +437,16 @@ impl Settings {
             }
             Does::Page => {
                 let Some(page) = neighbor(&shown.pages, shown.index) else {
-                    return self.report(Field::Action, NO_OTHER_PAGE, cx);
+                    return self.report(Field::Action, text::board::no_other_page(), cx);
                 };
                 Some(Action::Page(shown.pages.id(page)))
             }
             Does::NextPage if shown.pages.last() == 0 => {
-                return self.report(Field::Action, NO_OTHER_PAGE, cx);
+                return self.report(Field::Action, text::board::no_other_page(), cx);
             }
             Does::NextPage => Some(Action::NextPage),
             Does::Dashboard if self.config.pages_of(Board::Dashboard).is_none() => {
-                return self.report(
-                    Field::Action,
-                    "ダッシュボードのページがありません。先に「ダッシュボード」で追加してください",
-                    cx,
-                );
+                return self.report(Field::Action, text::button::no_dashboard_page(), cx);
             }
             Does::Dashboard => Some(Action::Dashboard),
             Does::Settings => Some(Action::Settings),
@@ -529,11 +523,7 @@ impl Settings {
             let (path, is_readable) = read;
             match is_readable {
                 true => settings.set_icon(&Icon::File(path.into()), window, cx),
-                false => settings.report(
-                    Field::Icon,
-                    "このファイルは、画像として読めません。PNG、JPEG、ICO などを選んでください",
-                    cx,
-                ),
+                false => settings.report(Field::Icon, text::button::not_icon(), cx),
             }
         });
     }
@@ -583,14 +573,14 @@ impl Settings {
                 // 選ばずに閉じた。
                 Ok(Ok(None)) | Err(_) => None,
                 Ok(Err(error)) => {
-                    let problem = format!("選ぶ画面を出せません: {error:#}");
+                    let problem = text::button::file_dialog_failed(format_args!("{:#}", error));
                     return settings.report(field, problem, cx);
                 }
             };
             let Some(path) = path else { return };
             match path.into_os_string().into_string() {
                 Ok(path) => set(settings, path, window, cx),
-                Err(_) => settings.report(field, UNWRITABLE, cx),
+                Err(_) => settings.report(field, text::button::label_unusable(), cx),
             }
         });
     }
@@ -720,9 +710,13 @@ impl Settings {
         cx: &mut Context<Self>,
     ) -> Div {
         let does = self.boards.button.shown_does(button);
-        let label = self.boards.button.label.draw("ボタンの名前", window, cx);
+        let label = self
+            .boards
+            .button
+            .label
+            .draw(text::button::name(), window, cx);
         let mut rows = vec![row(
-            "名前",
+            text::button::name_short(),
             None,
             self.boards.button.label.refusal(cx),
             label.w(FIELD),
@@ -732,15 +726,21 @@ impl Settings {
             Some(_) => opened(inner(icon), [self.icon_choices(button, does, window, cx)]),
             None => icon,
         });
-        let select = parts::select(&self.boards.button.does, "動作", window, cx);
-        let action = row("動作", None, self.problem(Field::Action), select.w(FIELD));
+        let select = parts::select(&self.boards.button.does, text::button::action(), window, cx);
+        let action = row(
+            text::button::action(),
+            None,
+            self.problem(Field::Action),
+            select.w(FIELD),
+        );
         let rest = match does {
             Does::Nothing | Does::NextPage | Does::Dashboard | Does::Settings => Vec::new(),
             Does::Launch => self.launch_rows(button, window, cx),
             Does::Keys => self.key_rows(button, window, cx),
             Does::Page => {
-                let select = parts::select(&self.boards.button.page, "開くページ", window, cx);
-                vec![row("開くページ", None, None, select.w(FIELD))]
+                let select =
+                    parts::select(&self.boards.button.page, text::button::page(), window, cx);
+                vec![row(text::button::page(), None, None, select.w(FIELD))]
             }
         };
         rows.push(match rest.is_empty() {
@@ -758,8 +758,8 @@ impl Settings {
 
         let button = pressable(
             "icon",
-            "アイコンを選ぶ",
-            parts::face("icon", "選ぶ"),
+            text::button::choose_icon(),
+            parts::face("icon", text::button::choose()),
             window,
             cx,
         );
@@ -781,7 +781,12 @@ impl Settings {
             .gap(px(12.))
             .children(picture)
             .child(choose);
-        row("アイコン", None, self.problem(Field::Icon), control)
+        row(
+            text::button::icon(),
+            None,
+            self.problem(Field::Icon),
+            control,
+        )
     }
 
     fn icon_choices(
@@ -793,21 +798,25 @@ impl Settings {
     ) -> Div {
         let mut choice = |id: &'static str, label: &'static str, is_chosen| {
             let face = parts::face(id, label).when(is_chosen, |face| parts::chosen(id, face));
-            let button = pressable(id, format!("アイコン {label}"), face, window, cx);
+            let button = pressable(id, text::button::icon_choice(label), face, window, cx);
             parts::option(button, is_chosen)
         };
         let none = match does {
-            Does::Launch => "アプリのアイコン",
-            _ => "なし",
+            Does::Launch => text::button::app_icon(),
+            _ => text::button::no_icon(),
         };
         let icon = &button.icon;
         let none = choice("icon-none", none, icon.setting().is_none());
         let symbol = choice(
             "icon-symbol",
-            "アイコンの一覧",
+            text::button::icon_list(),
             matches!(icon, Icon::Glyph(_)),
         );
-        let file = choice("icon-file", "画像ファイル", matches!(icon, Icon::File(_)));
+        let file = choice(
+            "icon-file",
+            text::button::picture_file(),
+            matches!(icon, Icon::File(_)),
+        );
         chips()
             .child(none.on_click(cx.listener(|settings, _, window, cx| {
                 settings.set_icon(&Icon::None, window, cx);
@@ -841,18 +850,18 @@ impl Settings {
             }
             _ => None,
         };
-        let unsaved = name.is_none().then(|| UNSAVED.into());
+        let unsaved = name.is_none().then(|| text::button::unsaved().into());
         let args_note = match dropped_args {
-            Some(_) => "開くものを選び直したので、前の引数は削除しました",
-            None => "ふつうは空",
+            Some(_) => text::button::arguments_cleared(),
+            None => text::button::arguments_hint(),
         };
         let mut pick = |id: &'static str, label: &'static str| {
-            let name = format!("開くもの {label}");
+            let name = text::button::target_choice(label);
             pressable(id, name, parts::face(id, label), window, cx)
         };
-        let app = pick("pick-app", "アプリ");
-        let file = pick("pick-file", "ファイル");
-        let folder = pick("pick-folder", "フォルダー");
+        let app = pick("pick-app", text::button::app());
+        let file = pick("pick-file", text::button::file());
+        let folder = pick("pick-folder", text::button::folder());
         let picks = div()
             .flex()
             .flex_none()
@@ -869,11 +878,11 @@ impl Settings {
         let target_refusal = target.refusal(cx);
         // 一緒に書いて断られたときは、同じ理由を2つ出さない。
         let args_refusal = args.refusal(cx).filter(|_| target_refusal.is_none());
-        let target = target.draw("開くものの場所", window, cx).w_full();
-        let args = args.draw("引数", window, cx).w(FIELD);
+        let target = target.draw(text::button::place(), window, cx).w_full();
+        let args = args.draw(text::button::arguments(), window, cx).w(FIELD);
         vec![
             row(
-                "開くもの",
+                text::button::target(),
                 name.map(Into::into),
                 target_refusal
                     .or_else(|| self.problem(Field::Target))
@@ -881,7 +890,12 @@ impl Settings {
                 picks,
             ),
             div().px(style::INSET).child(target),
-            row("引数", Some(args_note.into()), args_refusal, args),
+            row(
+                text::button::arguments(),
+                Some(args_note.into()),
+                args_refusal,
+                args,
+            ),
         ]
     }
 
@@ -893,23 +907,23 @@ impl Settings {
             _ => &[],
         });
         let note = match chords {
-            _ if is_recording => Some("押した順に入ります。最後に「完了」を押します".to_owned()),
+            _ if is_recording => Some(text::button::keys_hint().to_owned()),
             [] => None,
             [chord] => Some(chord_text(*chord)),
-            chords => Some(format!("{} 個を順に押します", chords.len())),
+            chords => Some(text::button::keys_count(chords.len())),
         };
-        let unsaved = note.is_none().then(|| UNSAVED.into());
+        let unsaved = note.is_none().then(|| text::button::unsaved().into());
         // 押し始めたのと同じ部品でないと、押したことにならない。ID を変えて、終えたあとに始め直すのを防ぐ。
         let record = match is_recording {
             true => {
-                let face = parts::chosen("finish", parts::face("finish", "完了"));
-                pressable("finish", "キーの記録を完了", face, window, cx).on_click(cx.listener(
-                    |settings, _, window, cx| {
+                let face = parts::chosen("finish", parts::face("finish", text::button::finish()));
+                pressable("finish", text::button::finish_title(), face, window, cx).on_click(
+                    cx.listener(|settings, _, window, cx| {
                         settings.finish_recording(window, cx);
-                    },
-                ))
+                    }),
+                )
             }
-            false => self.record_button(Field::Keys, "記録", window, cx),
+            false => self.record_button(Field::Keys, text::button::record(), window, cx),
         };
         let caps = chords.iter().map(|&chord| {
             div()
@@ -941,7 +955,7 @@ impl Settings {
                     let held = held(last);
                     *held = !*held;
                 }
-                pressable(name, format!("同時に押すキー {name}"), face, window, cx)
+                pressable(name, text::button::held_key(name), face, window, cx)
                     .aria_toggled(is_held.into())
                     .disabled(last.is_none())
                     .on_click(cx.listener(move |settings, _, window, cx| {
@@ -952,11 +966,12 @@ impl Settings {
         let media: Vec<_> = MEDIA_KEYS
             .into_iter()
             .map(|(label, key)| {
+                let label = label();
                 let is_chosen = !is_recording && chords == [plain(key)];
                 let face = parts::face(label, label)
                     .when(is_chosen, |face| parts::chosen(label, face))
                     .when(is_recording, |face| face.opacity(style::DISABLED));
-                let button = pressable(label, format!("送るキー {label}"), face, window, cx);
+                let button = pressable(label, text::button::keys_choice(label), face, window, cx);
                 parts::option(button, is_chosen)
                     .disabled(is_recording)
                     .on_click(cx.listener(move |settings, _, window, cx| {
@@ -965,7 +980,7 @@ impl Settings {
             })
             .collect();
         let mut rows = vec![row(
-            "送るキー",
+            text::button::keys(),
             note.map(Into::into),
             self.problem(Field::Keys).or(unsaved),
             record,
@@ -975,8 +990,8 @@ impl Settings {
         }
         rows.extend([
             row(
-                "同時に押すキー",
-                (chords.len() > 1).then(|| "最後のキーに付けます".into()),
+                text::button::held_keys(),
+                (chords.len() > 1).then(|| text::button::held_keys_hint().into()),
                 None,
                 div().flex().flex_none().gap(px(4.)).children(modifiers),
             ),
@@ -985,12 +1000,6 @@ impl Settings {
         rows
     }
 }
-
-/// ページを変えるボタンにしようとしたが、ページが1つしかないとき。
-const NO_OTHER_PAGE: &str = "ほかのページがありません。先に「＋ ページ」で追加してください";
-
-/// 種類だけを選んで、中身がまだないとき。
-const UNSAVED: &str = "選ぶまで保存されません";
 
 /// 折り返して並べる、押して選ぶもの。
 fn chips() -> Div {

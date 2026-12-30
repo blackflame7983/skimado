@@ -6,6 +6,7 @@ license = "MIT"
 homepage = "https://www.kuro7983.com/apps/skimado"
 repository = "https://github.com/blackflame7983/skimado"
 publish = false
+build = "build/main.rs"
 # 追加機能の実行ファイルもあるので、`cargo run` が動かすものを決める。
 default-run = "skimado"
 
@@ -99,9 +100,10 @@ windows = { version = "0.62", features = [
 [dependencies.windows-core]
 version = "0.62"
 
-# 実行ファイルに、アイコンと製品名を入れる。
+# 実行ファイルに、アイコンと製品名を入れる。画面の文を、言語ごとのファイルから読む。
 [build-dependencies]
 embed-resource = "3"
+toml = { version = "1", default-features = false, features = ["parse", "serde"] }
 
 [dev-dependencies]
 # 画面に出す文を、ソースから集める試験に使う。

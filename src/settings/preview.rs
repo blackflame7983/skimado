@@ -10,6 +10,7 @@ use crate::{
         clock::{HourStyle, LocalTime},
         system::Reading,
     },
+    text,
     theme::Theme,
     ui::{
         material, plate,
@@ -68,7 +69,12 @@ pub fn draw(look: &Look, width: Pixels, cx: &App) -> Div {
         .font_family(theme.face.name)
         .children(shadows.into_iter().flatten())
         .child(view(time, clock))
-        .child(tile::fill(frame(button), &contents, Some(play), "再生"))
+        .child(tile::fill(
+            frame(button),
+            &contents,
+            Some(play),
+            text::look::play(),
+        ))
         .child(view(View::System(metrics), system))
 }
 

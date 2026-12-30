@@ -14,40 +14,41 @@ use super::{
 };
 use crate::{
     config::{Change, IconStyle, Look, Material, Paint, Rgb},
+    text,
     theme::Theme,
 };
 
 /// すぐに選べる、ドックの板の色。
-const BACKGROUNDS: [(&str, Rgb); 5] = [
-    ("黒", Rgb(0x000000)),
-    ("灰", Rgb(0x17181a)),
-    ("紺", Rgb(0x0e1726)),
-    ("紫", Rgb(0x1c1320)),
-    ("白", Rgb(0xe9ebee)),
+const BACKGROUNDS: [(text::Label, Rgb); 5] = [
+    (text::look::black, Rgb(0x000000)),
+    (text::look::gray, Rgb(0x17181a)),
+    (text::look::navy, Rgb(0x0e1726)),
+    (text::look::purple, Rgb(0x1c1320)),
+    (text::look::white, Rgb(0xe9ebee)),
 ];
 /// すぐに選べる、タイルの色。
-pub const TILES: [(&str, Rgb); 5] = [
-    ("黒", Rgb(0x101113)),
-    ("紺", Rgb(0x1f3358)),
-    ("緑", Rgb(0x1d4035)),
-    ("赤", Rgb(0x4d2430)),
-    ("白", Rgb(0xffffff)),
+pub const TILES: [(text::Label, Rgb); 5] = [
+    (text::look::black, Rgb(0x101113)),
+    (text::look::navy, Rgb(0x1f3358)),
+    (text::look::green, Rgb(0x1d4035)),
+    (text::look::red, Rgb(0x4d2430)),
+    (text::look::white, Rgb(0xffffff)),
 ];
 /// すぐに選べる、文字の色。
-pub const TEXTS: [(&str, Rgb); 5] = [
-    ("白", Rgb(0xffffff)),
-    ("黒", Rgb(0x1c1e22)),
-    ("青", Rgb(0x8ab4f8)),
-    ("緑", Rgb(0x7fe3d0)),
-    ("橙", Rgb(0xffc56b)),
+pub const TEXTS: [(text::Label, Rgb); 5] = [
+    (text::look::white, Rgb(0xffffff)),
+    (text::look::black, Rgb(0x1c1e22)),
+    (text::look::blue, Rgb(0x8ab4f8)),
+    (text::look::green, Rgb(0x7fe3d0)),
+    (text::look::orange, Rgb(0xffc56b)),
 ];
 /// すぐに選べる、強調の色。
-pub const ACCENTS: [(&str, Rgb); 5] = [
-    ("青", Rgb(0x5b9dff)),
-    ("緑", Rgb(0x2dd4bf)),
-    ("橙", Rgb(0xf5a524)),
-    ("桃", Rgb(0xf472b6)),
-    ("紫", Rgb(0xa78bfa)),
+pub const ACCENTS: [(text::Label, Rgb); 5] = [
+    (text::look::blue, Rgb(0x5b9dff)),
+    (text::look::green, Rgb(0x2dd4bf)),
+    (text::look::orange, Rgb(0xf5a524)),
+    (text::look::pink, Rgb(0xf472b6)),
+    (text::look::purple, Rgb(0xa78bfa)),
 ];
 
 /// すぐに選べる色の丸と、色相、鮮やかさ、明るさで選ぶつまみ。
@@ -163,12 +164,12 @@ impl Picker {
             })
             .collect();
         let own = self.own;
-        let other = parts::face("other", "ほかの色")
+        let other = parts::face("other", text::look::other_color())
             .h(px(26.))
             .px(px(8.))
             .when(is_custom, |face| parts::chosen("other", face));
 
-        let button = pressable("other", "ほかの色", other, window, cx);
+        let button = pressable("other", text::look::other_color(), other, window, cx);
         let other = parts::unfold(
             button,
             self.is_open,
@@ -188,20 +189,30 @@ impl Picker {
 
     /// 開いていれば、つまみの行。
     pub fn rows(&self, window: &mut Window, cx: &mut Context<Settings>) -> Vec<Div> {
-        let labels = ["色相", "鮮やかさ", "明るさ"];
+        let labels = [
+            text::look::hue(),
+            text::look::saturation(),
+            text::look::lightness(),
+        ];
         let knobs = labels.into_iter().zip(self.knobs());
         let mut rows: Vec<_> = knobs
             .map(|(label, knob)| row(label, None, None, knob.draw(label, window, cx)))
             .collect();
         if self.is_open {
-            let code = self.code.draw(CODE, window, cx).w(px(120.));
-            rows.push(row(CODE, None, self.code.refusal(cx), code));
+            let code = self
+                .code
+                .draw(text::look::color_number(), window, cx)
+                .w(px(120.));
+            rows.push(row(
+                text::look::color_number(),
+                None,
+                self.code.refusal(cx),
+                code,
+            ));
         }
         rows
     }
 }
-
-const CODE: &str = "色の番号";
 
 /// 書いた色の番号。「#」は、なくてもよい。
 fn parse_code(written: &str) -> Option<Rgb> {
@@ -224,12 +235,12 @@ fn color_of(look: &Look, paint: Paint) -> Rgb {
 }
 
 /// `paint` の名前と、すぐに選べる色。
-fn about(paint: Paint) -> (&'static str, &'static [(&'static str, Rgb)]) {
+fn about(paint: Paint) -> (&'static str, &'static [(text::Label, Rgb)]) {
     match paint {
-        Paint::Background => ("ドックの色", &BACKGROUNDS),
-        Paint::Tile => ("タイルの色", &TILES),
-        Paint::Text => ("文字の色", &TEXTS),
-        Paint::Accent => ("強調の色", &ACCENTS),
+        Paint::Background => (text::look::dock_color(), &BACKGROUNDS),
+        Paint::Tile => (text::look::tile_color(), &TILES),
+        Paint::Text => (text::look::text_color(), &TEXTS),
+        Paint::Accent => (text::look::accent_color(), &ACCENTS),
     }
 }
 
@@ -267,7 +278,7 @@ impl Settings {
                 return true;
             };
             let Some(color) = parse_code(&written) else {
-                let reason = "#5B9DFF のように、# と6桁の16進数で入れてください".into();
+                let reason = text::look::color_format().into();
                 picker.code.refuse(Some(reason), window, cx);
                 cx.notify();
                 return false;
@@ -296,9 +307,9 @@ impl Settings {
         let width = style::column_width(window);
         let head = div()
             .max_w(style::COLUMN)
-            .child(title("見た目"))
+            .child(title(text::look::title()))
             .child(preview::draw(&self.shown_look(cx), width, cx))
-            .child(small("変更は、ドックにすぐ反映されます").mt(px(8.)));
+            .child(small(text::look::applied_at_once()).mt(px(8.)));
         // 下の線は、幅いっぱいに引く。
         div().child(head)
     }
@@ -319,24 +330,24 @@ impl Settings {
             });
         }
         let materials = [
-            ("フラット", Material::Flat),
-            ("やわらか", Material::Soft),
-            ("ガラス", Material::Glass),
+            (text::look::flat(), Material::Flat),
+            (text::look::soft(), Material::Soft),
+            (text::look::glass(), Material::Glass),
         ];
         let set_material =
             |settings: &mut Self, material, window: &mut Window, cx: &mut Context<Self>| {
                 settings.change(Field::Material, Change::Material(material), window, cx);
             };
         let note = match shown.material {
-            Material::Glass => Some("後ろの壁紙が透けます。色を決めたタイルは、透けません"),
+            Material::Glass => Some(text::look::glass_note()),
             Material::Flat | Material::Soft => None,
         };
         rows.push(row(
-            "質感",
+            text::look::material(),
             note.map(Into::into),
             self.problem(Field::Material),
             segments(
-                "質感",
+                text::look::material(),
                 &materials,
                 shown.material,
                 false,
@@ -345,7 +356,7 @@ impl Settings {
                 cx,
             ),
         ));
-        let plate = "アイコンの背景";
+        let plate = text::look::icon_plate();
         let set_icons =
             |settings: &mut Self, is_on, window: &mut Window, cx: &mut Context<Self>| {
                 let style = match is_on {
@@ -359,24 +370,24 @@ impl Settings {
             self.font_row(window, cx),
             row(
                 plate,
-                Some("アプリのアイコンの形とサイズをそろえます".into()),
+                Some(text::look::icon_plate_note().into()),
                 self.problem(Field::Icons),
                 switch(plate, has_plates, set_icons, window, cx),
             ),
             row(
-                "角の丸み",
+                text::look::radius(),
                 None,
                 self.problem(Field::Radius),
-                self.radius.draw("角の丸み", window, cx),
+                self.radius.draw(text::look::radius(), window, cx),
             ),
             row(
-                "タイルの間隔",
+                text::look::gap(),
                 None,
                 self.problem(Field::Gap),
-                self.gap.draw("タイルの間隔", window, cx),
+                self.gap.draw(text::look::gap(), window, cx),
             ),
         ]);
-        let smooth = "リソースのバー";
+        let smooth = text::look::bars();
         let set_smooth =
             |settings: &mut Self, is_on, window: &mut Window, cx: &mut Context<Self>| {
                 settings.change(Field::Smooth, Change::Smooth(is_on), window, cx);
@@ -389,11 +400,11 @@ impl Settings {
         );
         div()
             .child(self.theme_cards(width, window, cx))
-            .child(heading("カスタマイズ"))
+            .child(heading(text::look::customize()))
             .child(card(rows))
-            .child(heading("テーマの保存"))
+            .child(heading(text::look::save_theme()))
             .child(self.theme_rows(window, cx))
-            .child(heading("アニメーション"))
+            .child(heading(text::look::animation()))
             .child(card([motion]))
     }
 
@@ -408,8 +419,8 @@ impl Settings {
         let id = paint.key();
         let text = match (shown.paint(paint), paint) {
             (Some(color), _) => color.to_string(),
-            (None, Paint::Text) => "自動".into(),
-            (None, _) => "テーマの色".into(),
+            (None, Paint::Text) => text::look::automatic().into(),
+            (None, _) => text::look::theme_color().into(),
         };
         let color = div()
             .size(px(16.))
@@ -440,7 +451,7 @@ impl Settings {
             cx,
         );
         let note = match (paint, shown.material) {
-            (Paint::Background, Material::Glass) => Some("ガラスでは、タイルの色合いになります"),
+            (Paint::Background, Material::Glass) => Some(text::look::glass_tint()),
             _ => None,
         };
         let is_hard = paint == Paint::Text && Theme::new(shown).is_hard_to_read();
@@ -448,7 +459,7 @@ impl Settings {
             about(paint).0,
             note.map(Into::into),
             self.problem(Field::Color(paint))
-                .or(is_hard.then(|| HARD_TO_READ.into())),
+                .or(is_hard.then(|| text::look::hard_to_read().into())),
             button,
         )
     }
@@ -469,8 +480,8 @@ impl Settings {
             settings.change(Field::Color(paint), Change::Color(paint, color), window, cx);
         };
         let none = match paint {
-            Paint::Text => "自動",
-            _ => "テーマの色",
+            Paint::Text => text::look::automatic(),
+            _ => text::look::theme_color(),
         };
         let face = parts::face("none", none)
             .h(px(26.))
@@ -481,7 +492,7 @@ impl Settings {
                 cx.listener(move |settings, _, window, cx| choose(settings, None, window, cx)),
             );
         let dots = about(paint).1.iter();
-        let dots = dots.map(|&(label, color)| (label, color, Some(color)));
+        let dots = dots.map(|&(label, color)| (label(), color, Some(color)));
         div()
             .flex()
             .flex_wrap()
@@ -492,9 +503,6 @@ impl Settings {
             .child(self.picker.dots(dots, value, choose, window, cx))
     }
 }
-
-/// 文字とタイルの色が近いとき、文字の色の行に出す。
-pub const HARD_TO_READ: &str = "文字が読みにくい色です";
 
 /// 色の丸。選んでいれば、白い輪で囲む。`id` は画面の中で1つだけのもの、`label` は読み上げる名前。
 pub fn dot(

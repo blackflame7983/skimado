@@ -1,7 +1,6 @@
 //! 日付と曜日の計算。
 
-/// 日曜から始まる、曜日の1文字。`Date::weekday` の番号で引く。
-pub const WEEKDAYS: [&str; 7] = ["日", "月", "火", "水", "木", "金", "土"];
+use crate::text;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Date {
@@ -24,6 +23,24 @@ impl Date {
         let days = year + year / 4 - year / 100 + year / 400;
         let shift = SHIFT[usize::from(self.month - 1)];
         ((days + shift + u16::from(self.day)) % 7) as u8
+    }
+
+    /// 曜日の短い名前。日本語なら1文字。
+    pub fn weekday_name(self) -> &'static str {
+        text::date::weekdays()[usize::from(self.weekday())]
+    }
+
+    pub fn long_weekday_name(self) -> &'static str {
+        text::date::long_weekdays()[usize::from(self.weekday())]
+    }
+
+    pub fn month_name(self) -> &'static str {
+        text::date::months()[usize::from(self.month - 1)]
+    }
+
+    /// 「12月24日（木）」。
+    pub fn full(self) -> String {
+        text::date::full(self.month_name(), self.day, self.weekday_name())
     }
 
     /// この月の日数。
@@ -78,7 +95,7 @@ mod tests {
             ((2100, 3, 1), "月"),
         ] {
             let date = Date::new(year, month, day);
-            assert_eq!(WEEKDAYS[usize::from(date.weekday())], weekday, "{date:?}");
+            assert_eq!(date.weekday_name(), weekday, "{date:?}");
         }
     }
 

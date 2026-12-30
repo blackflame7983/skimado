@@ -19,9 +19,10 @@ use crate::{
     action,
     config::{Animation, Kind, Widget},
     plugin::agents::{Agent, Feed},
+    text,
     theme::Theme,
     widgets::{
-        agents::{self, FAILED, LOADING, Layout, NONE, OFF, Options},
+        agents::{self, Layout, Options},
         live::Values,
         part::{self, Part, placed},
     },
@@ -133,10 +134,10 @@ impl Deck {
         }
         if values.agents.is_empty() {
             let parts = match values.agents_feed {
-                Feed::Off => part::setup(Kind::Agents, &OFF, inner, theme),
-                Feed::Loading => part::note(&LOADING, inner, theme),
-                Feed::Ready => part::note(&NONE, inner, theme),
-                Feed::Failed => part::note(&FAILED, inner, theme),
+                Feed::Off => part::setup(Kind::Agents, &text::agents::off(), inner, theme),
+                Feed::Loading => part::note(&text::agents::loading(), inner, theme),
+                Feed::Ready => part::note(&text::agents::nothing(), inner, theme),
+                Feed::Failed => part::note(&text::agents::failed(), inner, theme),
             };
             return frame.children(parts.into_iter().map(Part::draw));
         }

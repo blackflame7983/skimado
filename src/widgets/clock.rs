@@ -3,7 +3,7 @@
 use gpui::{Bounds, Pixels, Size, point, px, size};
 
 use super::part::{self, Align, MIN_TEXT, Part};
-use crate::{date::WEEKDAYS, platform::clock::LocalTime, theme::Theme};
+use crate::{platform::clock::LocalTime, text, theme::Theme};
 
 /// ふつうの書体で、いちばん幅の広い `04:44` の幅。文字の大きさに対する割合。
 const TIME_WIDTH: f32 = 2.57;
@@ -92,14 +92,17 @@ fn digits(time: LocalTime) -> String {
 /// 時刻の下に書く文。入らなければ、次のものを使う。`shows_date` は、日付も書くか。
 fn captions(time: LocalTime, shows_date: bool) -> Vec<String> {
     let date = time.date;
-    let weekday = WEEKDAYS[usize::from(date.weekday())];
-    let date = shows_date.then(|| format!("{}月{}日（{weekday}）", date.month, date.day));
+    let date = shows_date.then(|| date.full());
     if !time.style.halves {
         return date.into_iter().collect();
     }
     // 日付を出さなくても、午前か午後かは、ほかではわからない。
-    let half = if time.hour < 12 { "午前" } else { "午後" };
-    let both = date.map(|date| format!("{date}{half}"));
+    let half = if time.hour < 12 {
+        text::date::morning()
+    } else {
+        text::date::afternoon()
+    };
+    let both = date.map(|date| text::date::full_half(date, half));
     both.into_iter().chain([half.into()]).collect()
 }
 

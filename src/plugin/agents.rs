@@ -16,7 +16,7 @@ use super::{
     process::{self, Running},
     reason,
 };
-use crate::{config::Plugin, platform::process::Processes};
+use crate::{config::Plugin, platform::process::Processes, text};
 
 /// エージェントの状態を渡す追加機能。
 pub const AGENTS: [Plugin; 4] = [
@@ -145,14 +145,12 @@ pub fn start(
             }
             process::Event::Said(Message::Usage(usage)) => Event::Usage(usage),
             process::Event::Said(Message::Problem(problem)) => {
-                return log::warn!("{plugin:?} の追加機能: {problem}");
+                return log::warn!("{plugin:?} の追加機能: {problem:?}");
             }
             // 頼んでいない。
             process::Event::Said(Message::Track(_)) => return,
             process::Event::Ended(Ok(status)) if status.success() => Event::Ended(None),
-            process::Event::Ended(Ok(status)) => {
-                Event::Ended(Some(format!("途中で終わりました: {status}")))
-            }
+            process::Event::Ended(Ok(status)) => Event::Ended(Some(text::plugin::stopped(status))),
             process::Event::Ended(Err(error)) => Event::Ended(Some(reason(error))),
         });
     })
@@ -174,6 +172,7 @@ fn related(
             // 番号から見つけたときは、アプリの本体のプロセスの番号も。
             let host = agent.host.and_then(|host| match host {
                 Host::Named(name) => Some((name, None)),
+                Host::Terminal => Some((text::plugin::terminal().to_owned(), None)),
                 Host::Process(process) => {
                     let mut owners = processes.owners(process);
                     owners.find_map(|(owner, file)| Some((app_name(file)?.to_owned(), Some(owner))))
@@ -193,7 +192,7 @@ fn related(
                 plugin,
                 product: agent.product,
                 title: agent.title,
-                place: place.join(" ・ "),
+                place: place.join(text::list::between()),
                 state: agent.state,
                 since: agent
                     .since
@@ -215,7 +214,7 @@ fn related(
 fn app_name(file: &str) -> Option<&'static str> {
     let file = file.to_lowercase();
     Some(match file.strip_suffix(".exe").unwrap_or(&file) {
-        "windowsterminal" | "conhost" | "openconsole" => "ターミナル",
+        "windowsterminal" | "conhost" | "openconsole" => text::plugin::terminal(),
         "code" | "code - insiders" => "VS Code",
         "cursor" => "Cursor",
         name if name.starts_with("orca") => ORCA,

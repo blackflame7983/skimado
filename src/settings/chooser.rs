@@ -25,7 +25,7 @@ use super::{
     board::Spot,
     parts,
     style::{self, TOUCHABLE},
-    symbols::{SYMBOLS, Symbol},
+    symbols::{self, Symbol},
     view::Settings,
 };
 use crate::{
@@ -34,6 +34,7 @@ use crate::{
         apps::{self, App as InstalledApp},
         text::fold,
     },
+    text,
     ui::{
         icons::{HasIcons, IconImage, Icons, snap},
         tile::glyph,
@@ -209,9 +210,9 @@ impl HasIcons for Chooser {
 impl Chooser {
     fn new(purpose: Purpose, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let hint = match purpose {
-            Purpose::Icon => "アイコンを探す（E714 のような番号でも）",
-            Purpose::Target => "アプリを探す",
-            Purpose::Add(_) | Purpose::Swap => "表示する内容かアプリを探す",
+            Purpose::Icon => text::chooser::find_icon(),
+            Purpose::Target => text::chooser::find_app(),
+            Purpose::Add(_) | Purpose::Swap => text::chooser::find_any(),
         };
         let input = cx.new(|cx| InputState::new(window, cx).placeholder(hint));
         input.update(cx, |input, cx| input.focus(window, cx));
@@ -262,9 +263,7 @@ impl Chooser {
                 if let List::Apps { all, .. } = &mut chooser.list {
                     *all = match read {
                         Ok(apps) => Apps::Read(apps),
-                        Err(error) => {
-                            Apps::Failed(format!("アプリの一覧を読めません: {error}").into())
-                        }
+                        Err(error) => Apps::Failed(text::chooser::apps_unreadable(&error).into()),
                     };
                 }
                 chooser.search(cx);
@@ -416,19 +415,19 @@ fn stepped(counts: &[usize], at: usize, step: Step) -> usize {
 /// 種類を探すときに見る、名前と、ほかの言葉。
 fn kind_words(kind: Kind) -> String {
     let words = match kind {
-        Kind::Button => "フォルダー ファイル web サイト url キー",
-        Kind::Media => "音楽 プレーヤー ジャケット",
-        Kind::Volume => "スピーカー 消音",
-        Kind::Microphone => "消音 通話",
-        Kind::Brightness => "明るさ 画面",
-        Kind::Clock => "時刻 日付",
-        Kind::Timer => "時間 アラーム",
-        Kind::Calendar => "日付 祝日",
-        Kind::Events => "スケジュール カレンダー",
-        Kind::System => "cpu gpu メモリ ディスク ネットワーク",
+        Kind::Button => text::chooser::words_button(),
+        Kind::Media => text::chooser::words_media(),
+        Kind::Volume => text::chooser::words_volume(),
+        Kind::Microphone => text::chooser::words_microphone(),
+        Kind::Brightness => text::chooser::words_brightness(),
+        Kind::Clock => text::chooser::words_clock(),
+        Kind::Timer => text::chooser::words_timer(),
+        Kind::Calendar => text::chooser::words_calendar(),
+        Kind::Events => text::chooser::words_events(),
+        Kind::System => text::chooser::words_system(),
         Kind::Agents => "claude codex",
-        Kind::Usage => "claude codex 残り",
-        Kind::Picture => "写真 スライドショー gif",
+        Kind::Usage => text::chooser::words_usage(),
+        Kind::Picture => text::chooser::words_picture(),
     };
     format!("{} {words}", about(kind).name)
 }
@@ -455,23 +454,23 @@ fn symbol_lines(query: &str, is_drawn: impl Fn(char) -> bool) -> Vec<Line> {
         }
     };
     if let Some(glyph) = config::glyph(&half_width(query.trim())) {
-        let mut listed = SYMBOLS.iter().flat_map(|(_, symbols)| *symbols);
-        let listed = listed.find(|symbol| symbol.glyph == glyph).copied();
+        let mut listed = symbols::groups().flat_map(|(_, symbols)| symbols);
+        let listed = listed.find(|symbol| symbol.glyph == glyph);
         let found = listed.or_else(|| {
             is_drawn(glyph).then_some(Symbol {
                 glyph,
-                name: "一覧にないアイコン",
+                name: text::chooser::icon_by_number(),
                 words: "",
             })
         });
-        add("番号", found.as_slice());
+        add(text::chooser::number(), found.as_slice());
     }
-    for (heading, symbols) in SYMBOLS {
-        let is_found = |symbol: &&Symbol| {
+    for (heading, symbols) in symbols::groups() {
+        let is_found = |symbol: &Symbol| {
             let text = [symbol.name, symbol.words].join(" ");
             words.is_empty() || has_words(&fold(&text), &words)
         };
-        let found: Vec<_> = symbols.iter().filter(is_found).copied().collect();
+        let found: Vec<_> = symbols.into_iter().filter(is_found).collect();
         add(heading, &found);
     }
     lines
@@ -616,14 +615,14 @@ impl Chooser {
                 .flex_col()
                 .flex_1()
                 .min_h_0()
-                .child(heading("アプリを開くボタン").mt(px(12.)))
+                .child(heading(text::chooser::app_button()).mt(px(12.)))
                 .child(div().flex_1().min_h_0().child(self.rows(cx)))
         });
         div()
             .size_full()
             .flex()
             .flex_col()
-            .child(heading("表示する内容"))
+            .child(heading(text::chooser::content()))
             .child(self.kinds(kinds, cx))
             .children(apps)
             .into_any_element()
@@ -637,12 +636,12 @@ impl Chooser {
         match &self.list {
             List::Apps {
                 all: Apps::Reading, ..
-            } => message("読み込んでいます".into()),
+            } => message(text::chooser::loading().into()),
             List::Apps {
                 all: Apps::Failed(problem),
                 ..
             } => message(problem.clone()),
-            _ if self.counts().is_empty() => message("見つかりません".into()),
+            _ if self.counts().is_empty() => message(text::chooser::not_found().into()),
             List::Apps {
                 kinds,
                 found,
@@ -695,14 +694,14 @@ impl Render for Chooser {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // 横にも並ぶ一覧では、← と → でも選ぶ。
         let (label, is_wide) = match &self.list {
-            List::Apps { kinds: Some(_), .. } => ("表示する内容を選ぶ", true),
-            List::Apps { kinds: None, .. } => ("アプリを探す", false),
-            List::Symbols { .. } => ("アイコンを探す", true),
+            List::Apps { kinds: Some(_), .. } => (text::chooser::choose_content(), true),
+            List::Apps { kinds: None, .. } => (text::chooser::find_app(), false),
+            List::Symbols { .. } => (text::chooser::find_icon_title(), true),
         };
         let close = div()
             .id("close")
             .role(Role::Button)
-            .aria_label("閉じる")
+            .aria_label(text::chooser::close())
             .flex()
             .flex_none()
             .items_center()
@@ -838,9 +837,9 @@ mod tests {
     #[test]
     fn every_symbol_is_listed_under_its_heading_without_a_query() {
         let lines = symbol_lines("", |_| false);
-        let all = SYMBOLS.iter().flat_map(|(_, symbols)| *symbols);
+        let all = symbols::groups().flat_map(|(_, symbols)| symbols);
         assert_eq!(names("").len(), all.count());
-        assert_eq!(lines[0], Line::Heading(SYMBOLS[0].0));
+        assert_eq!(lines[0], Line::Heading(text::symbols::sounds()));
         let is_short = |line: &Line| match line {
             Line::Heading(_) => true,
             Line::Symbols(symbols) => (1..=COLUMNS).contains(&symbols.len()),

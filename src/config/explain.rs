@@ -1,48 +1,38 @@
 //! TOML を読むクレートの英語の文を、何を直せばよいかがわかる日本語にする。
 
 /// 書き方の間違い。英語の文の始まりと、代わりに出す文。
-const SYNTAX: [(&str, &str); 19] = [
+use crate::text;
+
+const SYNTAX: [(&str, text::Label); 19] = [
     (
         "string values must be quoted",
-        "「=」の右を読めません。文字は半角の \" で囲み、数字は半角で書いてください",
+        text::explain::value_unreadable,
     ),
-    (
-        "invalid boolean",
-        "true か false と、小文字で書いてください",
-    ),
-    ("key with no value", "項目の名前のあとに、「=」がありません"),
-    ("extra `=`", "「=」が多すぎます"),
-    ("unexpected leading zero", "数字の前の 0 を削除してください"),
-    ("invalid basic string", "文字を閉じる \" がありません"),
-    ("invalid literal string", "文字を閉じる ' がありません"),
-    ("missing escaped value", BACKSLASH),
-    ("too few unicode value digits", BACKSLASH),
-    ("unclosed array table", "「[[」を閉じる「]]」がありません"),
-    ("unclosed array", "「[」を閉じる「]」がありません"),
-    ("unclosed table", "「[」を閉じる「]」がありません"),
-    ("unclosed inline table", "「{」を閉じる「}」がありません"),
-    ("extra assignment between", "「,」で区切ってください"),
-    ("missing comma between", "「,」で区切ってください"),
-    ("extra comma", "「,」が多すぎます"),
-    (
-        "unexpected key or value",
-        "行の終わりに、余分なものがあります。1行に書ける項目は1つです",
-    ),
-    (
-        "invalid unquoted key",
-        "項目の名前に、使えない文字があります。全角の文字や空白が混ざっていないか、確かめてください",
-    ),
-    ("unquoted keys cannot be empty", "項目の名前がありません"),
+    ("invalid boolean", text::explain::boolean_case),
+    ("key with no value", text::explain::equals_missing),
+    ("extra `=`", text::explain::equals_extra),
+    ("unexpected leading zero", text::explain::leading_zero),
+    ("invalid basic string", text::explain::double_quote_open),
+    ("invalid literal string", text::explain::single_quote_open),
+    ("missing escaped value", text::explain::backslash),
+    ("too few unicode value digits", text::explain::backslash),
+    ("unclosed array table", text::explain::double_bracket_open),
+    ("unclosed array", text::explain::bracket_open),
+    ("unclosed table", text::explain::bracket_open),
+    ("unclosed inline table", text::explain::brace_open),
+    ("extra assignment between", text::explain::comma_missing),
+    ("missing comma between", text::explain::comma_missing),
+    ("extra comma", text::explain::comma_extra),
+    ("unexpected key or value", text::explain::line_extra),
+    ("invalid unquoted key", text::explain::key_letters),
+    ("unquoted keys cannot be empty", text::explain::key_empty),
 ];
-
-const BACKSLASH: &str =
-    "「\\」の書き方が違います。パスは、\" の代わりに ' で囲むか、「\\\\」と2つ重ねてください";
 
 /// 言い換えられなければ、もとの文のまま。
 pub fn explain(message: &str) -> String {
     let syntax = SYNTAX.iter().find(|(start, _)| message.starts_with(start));
     syntax
-        .map(|&(_, japanese)| japanese.to_owned())
+        .map(|(_, explained)| explained().to_owned())
         .or_else(|| unknown(message))
         .or_else(|| wrong_value(message))
         .or_else(|| miscounted(message))
@@ -53,14 +43,10 @@ pub fn explain(message: &str) -> String {
 fn unknown(message: &str) -> Option<String> {
     if let Some(rest) = message.strip_prefix("unknown variant `") {
         let (written, known) = split(rest)?;
-        return Some(format!(
-            "「{written}」は使えません。使えるのは、{known} です"
-        ));
+        return Some(text::explain::value_unknown(written, &known));
     }
     let (written, known) = split(message.strip_prefix("unknown field `")?)?;
-    Some(format!(
-        "「{written}」という項目はありません。ここに書けるのは、{known} です"
-    ))
+    Some(text::explain::key_unknown(written, &known))
 }
 
 /// 書いてあるものと、使えるものの一覧。
@@ -69,24 +55,27 @@ fn split(rest: &str) -> Option<(&str, String)> {
     let (written, known) = rest.rsplit_once("`, expected ")?;
     // `a`、`a` or `b`、one of `a`, `b` の3通り。
     let known: Vec<_> = known.split('`').skip(1).step_by(2).collect();
-    (!known.is_empty()).then(|| (written, known.join("、")))
+    (!known.is_empty()).then(|| (written, text::listed(&known)))
 }
 
 /// 型の違いと、範囲の外の数。
 fn wrong_value(message: &str) -> Option<String> {
+    if message == "wanted keys" {
+        return Some(text::config::keys_format().into());
+    }
     if message == "wanted string or table" {
-        return Some("ここには、\" で囲んだ文字を書いてください".into());
+        return Some(text::explain::text_wanted().into());
     }
     let rest = message
         .strip_prefix("invalid type: ")
         .or_else(|| message.strip_prefix("invalid value: "))?;
     let (written, wanted) = rest.rsplit_once(", expected ")?;
     let wanted = match wanted {
-        "u32" => "0 以上の整数",
-        "a boolean" => "true か false ",
-        "a string" => "\" で囲んだ文字",
-        "a sequence" => "[ ] で囲んだ並び",
-        _ if wanted.contains("struct ") || wanted.contains("enum ") => "{ } で囲んだ項目",
+        "u32" => text::explain::kind_number(),
+        "a boolean" => text::explain::kind_boolean(),
+        "a string" => text::explain::kind_text(),
+        "a sequence" => text::explain::kind_list(),
+        _ if wanted.contains("struct ") || wanted.contains("enum ") => text::explain::kind_table(),
         _ => return None,
     };
     // 数は `` ` `` で、文字は `"` で囲んである。
@@ -95,21 +84,21 @@ fn wrong_value(message: &str) -> Option<String> {
         _ => written.split('`').nth(1),
     };
     Some(match value {
-        Some(value) => format!("{value} は使えません。ここには、{wanted}を書いてください"),
-        None => format!("ここには、{wanted}を書いてください"),
+        Some(value) => text::explain::value_wrong(value, wanted),
+        None => text::explain::wanted(wanted),
     })
 }
 
 /// 項目が足りないか、多い。
 fn miscounted(message: &str) -> Option<String> {
     if message == "duplicate key" {
-        return Some("同じ項目が、2回書いてあります。どちらかを削除してください".into());
+        return Some(text::explain::key_twice().into());
     }
     if message.starts_with("wanted exactly 1 element") {
-        return Some("{ } の中には、項目を1つだけ書いてください".into());
+        return Some(text::explain::one_key().into());
     }
     let name = message.strip_prefix("missing field `")?.strip_suffix('`')?;
-    Some(format!("「{name}」がありません。追加してください"))
+    Some(text::explain::key_missing(name))
 }
 
 #[cfg(test)]

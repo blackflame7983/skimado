@@ -27,7 +27,7 @@ use super::{
     style::{self, TOUCHABLE},
     view::Settings,
 };
-use crate::ui::tile::glyph;
+use crate::{text, ui::tile::glyph};
 
 /// ごみ箱の絵。
 pub const TRASH: char = '\u{E74D}';
@@ -165,7 +165,7 @@ pub fn row(
 ) -> Div {
     let label = label.into();
     // 同じ説明の行が並ぶことがある。
-    let id = ElementId::from(SharedString::from(format!("{label}の説明")));
+    let id = ElementId::from(SharedString::from(text::general::help_of(&label)));
     div()
         .flex()
         .items_center()

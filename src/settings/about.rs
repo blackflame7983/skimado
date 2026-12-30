@@ -17,7 +17,7 @@ use super::{
     style,
     view::{Field, Settings},
 };
-use crate::platform::launch;
+use crate::{platform::launch, text};
 
 /// 猫の所は透けていて、板の色が見える。
 static ICON: LazyLock<Arc<Image>> = LazyLock::new(|| {
@@ -58,21 +58,25 @@ impl Reference {
     /// 名前、説明、ボタンの文字。
     fn text(self) -> [&'static str; 3] {
         match self {
-            Self::Product => ["製品ページ", "使い方、更新の内容、支援の方法", "開く"],
+            Self::Product => [
+                text::about::product(),
+                text::about::product_note(),
+                text::about::open(),
+            ],
             Self::Source => [
-                "ソースコード",
-                "GitHub で公開しています。不具合の報告も、ここで受け付けます",
-                "開く",
+                text::about::source(),
+                text::about::source_note(),
+                text::about::open(),
             ],
             Self::License => [
-                "ライセンス",
-                "MIT License。だれでも無料で使えて、直したものを配ることもできます",
-                "開く",
+                text::about::license(),
+                text::about::license_note(),
+                text::about::open(),
             ],
             Self::Parts => [
-                "使っている部品",
-                "Skimado に入っている、ほかの人が作ったソフトウェアと、そのライセンス",
-                "一覧を開く",
+                text::about::parts(),
+                text::about::parts_note(),
+                text::about::parts_open(),
             ],
         }
     }
@@ -99,7 +103,7 @@ fn beside(name: &str) -> io::Result<PathBuf> {
     if path.try_exists()? {
         return Ok(path);
     }
-    let missing = format!("{name} が、skimado.exe と同じフォルダーにありません");
+    let missing = text::about::file_missing(name);
     Err(io::Error::new(ErrorKind::NotFound, missing))
 }
 
@@ -112,7 +116,7 @@ impl Settings {
             .map(|reference| self.reference_row(reference, window, cx))
             .collect();
         div()
-            .child(title("このアプリについて"))
+            .child(title(text::about::title()))
             .child(card([head()]).mb(px(12.)))
             .child(card(rows))
     }
@@ -133,7 +137,12 @@ impl Settings {
             cx,
         )
         .on_click(cx.listener(move |settings, _, _, cx| {
-            settings.open(field, "開けません", move || reference.place().open(), cx);
+            settings.open(
+                field,
+                text::about::open_failed(),
+                move || reference.place().open(),
+                cx,
+            );
         }));
         parts::row(name, Some(note.into()), self.problem(field), open)
     }
@@ -145,7 +154,7 @@ fn head() -> Div {
         .text_size(style::TITLE)
         .font_weight(FontWeight::SEMIBOLD)
         .child("Skimado");
-    let version = small(concat!("バージョン ", env!("CARGO_PKG_VERSION")));
+    let version = small(text::about::version(env!("CARGO_PKG_VERSION")));
     div()
         .flex()
         .items_center()
@@ -159,7 +168,7 @@ fn head() -> Div {
                 .min_w_0()
                 .child(name)
                 .child(version.mt(px(2.)))
-                .child(div().mt(px(8.)).child("手を止めずに、横目でわかる。")),
+                .child(div().mt(px(8.)).child(text::about::motto())),
         )
 }
 
