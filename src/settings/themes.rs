@@ -20,6 +20,7 @@ use super::{
 };
 use crate::{
     config::{Change, Colors, ConfigError, Look, SavedTheme, ThemeFolder},
+    date::Date,
     text,
     theme::Theme,
     ui::{material, tile::glyph},
@@ -684,7 +685,7 @@ fn sample(theme: &Theme) -> Div {
                 .line_height(px(12.))
                 .font_weight(FontWeight::NORMAL)
                 .text_color(theme.muted)
-                .child("12/20"),
+                .child(Date::new(2026, 12, 20).short()),
         );
     div()
         .h(SAMPLE)

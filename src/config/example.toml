@@ -3,6 +3,9 @@
 
 version = 1
 
+# 画面の言語です。ja / en。書かなければ、Windows の表示言語に合わせます。
+# language = "ja"
+
 [monitor]
 select = "auto"                     # タッチ対応のサブモニター。なければ、小さいサブモニター。"primary" はメインモニター。名前で選ぶなら { name = "モニターの名前" }
 

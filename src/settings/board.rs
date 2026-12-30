@@ -33,7 +33,7 @@ use crate::{
         PageEdit, Pages, Place, Setting, Tile, TileEdit, Widget,
     },
     platform::system,
-    text,
+    text::{self, Language},
     theme::{self, Theme},
     ui::{
         icons::{HasIcons, Icons},
@@ -317,6 +317,17 @@ pub fn button_fields(label: &str, action: Option<&Action>, pages: &Pages) -> Fie
     ]
 }
 
+/// ボタンのほかのタイルを足すときに書く、省いたときと違う値。
+fn usual_fields(kind: Kind) -> Fields {
+    match (kind, text::language()) {
+        // 出せる祝日は、日本のものだけ。
+        (Kind::Calendar, language) if language != Language::Japanese => {
+            vec![("holidays", Some(Setting::Switch(false)))]
+        }
+        _ => Vec::new(),
+    }
+}
+
 fn to_name(board: Board) -> &'static str {
     Screen::Board(board).label()
 }
@@ -326,7 +337,7 @@ fn menu(cx: &App) -> Div {
     div()
         .w(px(190.))
         .p(px(4.))
-        .font_family(style::FONT)
+        .font_family(style::font())
         .text_size(style::TEXT_SIZE)
         .popover_style(cx)
 }
@@ -555,7 +566,7 @@ impl Settings {
                 self.button_size(shown.board),
                 button_fields(label, action, &shown.pages),
             ),
-            _ => (about(kind).size, Vec::new()),
+            _ => (about(kind).size, usual_fields(kind)),
         };
         let page = shown.page();
         let place = match spot {
@@ -596,7 +607,7 @@ impl Settings {
         }
         let fields = match kind {
             Kind::Button => button_fields(label, action, &shown.pages),
-            _ => Vec::new(),
+            _ => usual_fields(kind),
         };
         self.edit_tile(TileEdit::Become(kind, fields), window, cx);
     }
@@ -1006,7 +1017,9 @@ impl Settings {
             // タイルを選んでも、下の設定の位置を変えない。
             .min_h(style::TOUCHABLE)
             .mb(px(8.))
-            .child(hint.flex_1().min_w_0());
+            // 説明が細くなりすぎるなら、ボタンを次の行に送る。
+            .flex_wrap()
+            .child(hint.flex_1().min_w(px(150.)));
         if self.is_moving() {
             // 引いているタイルより手前に描いて、文字を隠さない。
             return bar.child(deferred(self.trash()).with_priority(1));
@@ -1049,13 +1062,15 @@ impl Settings {
         )
         .on_click(cx.listener(move |settings, _, window, cx| settings.turn_to(index, window, cx)));
         let send = self.send_menu(shown, window, cx);
-        bar.child(back)
+        let buttons = div().flex().ml_auto().gap(px(8.)).child(back);
+        let buttons = buttons
             .child(swap)
             .child(send)
             .child(copy.on_click(cx.listener(|settings, _, window, cx| settings.copy(window, cx))))
             .child(
                 remove.on_click(cx.listener(|settings, _, window, cx| settings.remove(window, cx))),
-            )
+            );
+        bar.child(buttons)
     }
 
     /// 選んだタイルを移せるページの一覧の行。`id` は、一覧ごとに変える。

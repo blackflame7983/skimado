@@ -1,6 +1,6 @@
 //! 設定ファイルを1か所だけ書き換える。利用者の書いたコメントと並びは、そのまま残す。
 
-use crate::text;
+use crate::text::{self, Language};
 
 use std::mem;
 
@@ -18,6 +18,8 @@ const SECTIONS: [&str; 6] = ["monitor", "dock", "hotkeys", "swipe", "look", "plu
 /// 設定の1つの値を変える先か、ページの書き換え。
 #[derive(Debug, Clone, PartialEq)]
 pub enum Change {
+    /// `None` なら、項目を消す。
+    Language(Option<Language>),
     Monitor(MonitorSelector),
     Edge(Edge),
     Thickness(u32),
@@ -62,7 +64,7 @@ impl Change {
 
     /// `body` は、BOM を除いた中身。
     fn edit(&self, body: &str) -> Result<String, ConfigError> {
-        // 書き換える表と項目と、新しい値。
+        // 書き換える表と項目と、新しい値。表の名前が空なら、どの表の中でもない、始まりの所。
         let (section, key, value) = match self {
             Self::Page(change) => return change.apply(body),
             Self::Calendar(edit) => return edit.apply(body),
@@ -70,6 +72,11 @@ impl Change {
                 let mut changes = changes.iter();
                 return changes.try_fold(body.to_owned(), |body, change| change.edit(&body));
             }
+            Self::Language(language) => (
+                "",
+                "language",
+                language.map(|language| language.key().into()),
+            ),
             Self::Monitor(MonitorSelector::Auto) => ("monitor", "select", Some("auto".into())),
             Self::Monitor(MonitorSelector::Primary) => {
                 ("monitor", "select", Some("primary".into()))
@@ -132,7 +139,8 @@ impl Change {
             Self::Assistant(on) => ("plugins", "assistant", Some((*on).into())),
         };
         let Some(value) = value else {
-            return remove(body, &[Step::Key(section)], key);
+            let path = [Step::Key(section)];
+            return remove(body, if section.is_empty() { &[] } else { &path }, key);
         };
         edit(body, |root| {
             let root = root.as_table_mut().ok_or_else(missing)?;
@@ -141,7 +149,10 @@ impl Change {
             {
                 turn(root)?;
             }
-            set(table(root, section)?, key, value);
+            match section {
+                "" => set(root, key, value),
+                section => set(table(root, section)?, key, value),
+            }
             Ok(())
         })
     }
@@ -397,6 +408,18 @@ pos = [3, 1]
             assert_eq!(changed_lines(EXAMPLE, &text), expected, "{change:?}");
             assert_ne!(read(&text), read(EXAMPLE), "{change:?}");
         }
+    }
+
+    /// どの表の中でもないので、最初の表より前に書く。
+    #[test]
+    fn the_language_is_written_before_the_tables() {
+        let chosen = edited(EXAMPLE, Change::Language(Some(Language::English)));
+        let version = "version = 1\n";
+        let expected = EXAMPLE.replacen(version, "version = 1\nlanguage = \"en\"\n", 1);
+        assert_eq!(chosen, expected);
+        let japanese = edited(&chosen, Change::Language(Some(Language::Japanese)));
+        assert_eq!(japanese, chosen.replacen("\"en\"", "\"ja\"", 1));
+        assert_eq!(edited(&chosen, Change::Language(None)), EXAMPLE);
     }
 
     #[test]

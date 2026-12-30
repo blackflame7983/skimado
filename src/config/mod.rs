@@ -1,6 +1,6 @@
 //! 設定の型と、設定ファイルの読み込み。GPUI と Win32 に依存しない。
 
-use crate::text;
+use crate::text::{self, Language};
 
 mod arrange;
 mod calendar;
@@ -49,12 +49,15 @@ pub use self::{
     watch::{ConfigFile, Watch, fingerprint, read},
 };
 
-/// 設定ファイルがないときに書き出す例。
+/// 設定ファイルがないときに書き出す例。`example` が、今の言語のものを選ぶ。
 pub const EXAMPLE: &str = include_str!("example.toml");
+const ENGLISH_EXAMPLE: &str = include_str!("example.en.toml");
 
 /// 検証済みの設定。既定は、タイルのないページが1つだけ。
 #[derive(Debug, Default, PartialEq)]
 pub struct Config {
+    /// 省くと、Windows の表示言語に合わせる。
+    pub language: Option<Language>,
     pub monitor: MonitorSelector,
     pub dock: DockConfig,
     /// ドックのページ。
@@ -557,7 +560,15 @@ fn write_example(path: &Path) -> io::Result<()> {
         fs::create_dir_all(dir)?;
     }
     // 有無を先に調べると、その直後に保存された設定を上書きしうる。
-    File::create_new(path)?.write_all(EXAMPLE.as_bytes())
+    File::create_new(path)?.write_all(example().as_bytes())
+}
+
+/// 今の言語の例。
+fn example() -> &'static str {
+    match text::language() {
+        Language::Japanese => EXAMPLE,
+        Language::English => ENGLISH_EXAMPLE,
+    }
 }
 
 #[cfg(test)]
@@ -578,6 +589,36 @@ mod tests {
         let config = load(&path).unwrap();
         assert!(!config.pages.first.tiles.is_empty());
         assert_eq!(fs::read_to_string(&path).unwrap(), EXAMPLE);
+    }
+
+    /// 並びと値は同じで、ボタンの名前と、日本の祝日だけが違う。
+    #[test]
+    fn examples_of_other_languages_have_the_same_values() {
+        fn strip(value: &mut toml::Value) {
+            match value {
+                toml::Value::Table(table) => {
+                    table.remove("label");
+                    table.remove("holidays");
+                    table.iter_mut().for_each(|(_, value)| strip(value));
+                }
+                toml::Value::Array(values) => values.iter_mut().for_each(strip),
+                _ => {}
+            }
+        }
+        let values = |text: &str| {
+            let mut value = toml::Value::Table(text.parse().unwrap());
+            strip(&mut value);
+            value
+        };
+        assert_eq!(values(ENGLISH_EXAMPLE), values(EXAMPLE));
+        assert_eq!(
+            ENGLISH_EXAMPLE.lines().count(),
+            EXAMPLE.lines().count() + 1,
+            "説明の行も同じ。祝日の行だけが多い"
+        );
+        parse(ENGLISH_EXAMPLE, Path::new("")).unwrap();
+        let is_japanese = |letter: char| ('\u{3000}'..='\u{9fff}').contains(&letter);
+        assert!(!ENGLISH_EXAMPLE.contains(is_japanese));
     }
 
     #[test]

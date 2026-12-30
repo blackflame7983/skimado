@@ -736,7 +736,7 @@ impl Render for Chooser {
             .border_color(style::FAINT)
             .bg(style::CARD)
             .text_color(style::TEXT)
-            .font_family(style::FONT)
+            .font_family(style::font())
             .text_size(style::TEXT_SIZE)
             .shadow_lg()
             // 後ろの画面に渡すと、書きかけの文字を戻す操作になり、一覧が閉じない。

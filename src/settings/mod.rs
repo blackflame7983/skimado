@@ -92,7 +92,7 @@ pub fn run(config_path: Result<PathBuf, ConfigError>, source: Option<Source>) ->
         let exit_code = exit_code.clone();
         move |cx: &mut App| {
             gpui_kit::init(cx);
-            gpui_kit::component::set_locale("ja");
+            gpui_kit::component::set_locale(text::language().key());
             style::apply(cx);
             cx.bind_keys([
                 KeyBinding::new("ctrl-z", Undo, None),

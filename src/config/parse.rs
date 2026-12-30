@@ -27,6 +27,7 @@ pub fn parse(text: &str, dir: &Path) -> Result<Config, ConfigError> {
     let dashboard = dashboard(source, raw.dashboard, raw.hotkeys.dashboard)?;
 
     Ok(Config {
+        language: raw.language,
         monitor: match raw.monitor.select {
             None | Some(schema::MonitorSelector::Auto) => MonitorSelector::Auto,
             Some(schema::MonitorSelector::Primary) => MonitorSelector::Primary,
@@ -573,6 +574,7 @@ mod tests {
         super::{Colors, Fit, FontName, IconStyle, Look, Material, Metric, Paint, Picture, Rgb},
         *,
     };
+    use crate::text::Language;
 
     fn parse(text: &str) -> Result<Config, ConfigError> {
         super::parse(text, Path::new(r"C:\Skimado"))
@@ -693,6 +695,7 @@ action = { type = "keys", keys = "Ctrl+M" }
             Tile::new(place(pos, span), Widget::Button(button))
         };
         let expected = Config {
+            language: None,
             calendars: Arc::new(Vec::new()),
             monitor: MonitorSelector::Name("14T-N72".into()),
             dock: DockConfig {
@@ -809,6 +812,25 @@ action = { type = "keys", keys = "Ctrl+M" }
             assistant: true,
         };
         assert_eq!(parse(text), Ok(expected));
+    }
+
+    #[test]
+    fn the_language_may_be_chosen_and_must_be_known() {
+        let with = |line: &str| {
+            let page = "[[pages]]\nid = \"main\"\n";
+            parse(&format!("version = 1\n{line}\n{page}"))
+        };
+        let read = |line: &str| with(line).unwrap().language;
+        assert_eq!(read(""), None);
+        for language in Language::ALL {
+            let line = format!("language = \"{}\"", language.key());
+            assert_eq!(read(&line), Some(language));
+        }
+        let error = with("language = \"fr\"").unwrap_err().to_string();
+        assert!(
+            error.contains("2 行目") && error.contains("ja、en"),
+            "{error}"
+        );
     }
 
     #[test]

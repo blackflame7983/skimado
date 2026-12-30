@@ -1,6 +1,6 @@
 //! 利用者が読む文が、言語ごとのファイルにあり、`DESIGN.md` の用語の表とそろっているかを確かめる。
 
-use std::{fs, path::Path, slice};
+use std::{fs, path::Path};
 
 use proc_macro2::{Delimiter, TokenStream, TokenTree};
 
@@ -16,8 +16,10 @@ const PAGES: [&str; 4] = [
 ];
 /// 画面の文。
 const TEXT: &str = "locales/ja.toml";
-/// 利用者が読まない文だけのもの。AI に渡す説明と、試験。
-const HIDDEN: [&str; 3] = ["src/mcp", "src/advice", "src/design.rs"];
+/// 訳した画面の文。
+const TRANSLATED: [&str; 1] = ["locales/en.toml"];
+/// 直に書いてよいもの。AI に渡す説明と、試験と、その言語で書く言語の名前。
+const HIDDEN: [&str; 4] = ["src/mcp", "src/advice", "src/design.rs", "src/text.rs"];
 /// 使わない言葉を含むが、別の意味の言葉。
 const OTHERS: [&str; 1] = ["取り消"];
 
@@ -45,7 +47,7 @@ fn words_follow_the_glossary() {
             check(&format!("{page}:{}", index + 1), line);
         }
     }
-    for (key, text) in texts() {
+    for (key, text) in texts(TEXT) {
         check(&key, &text);
     }
     assert!(
@@ -53,6 +55,17 @@ fn words_follow_the_glossary() {
         "DESIGN.md の用語とそろっていません:\n{}",
         found.join("\n")
     );
+}
+
+#[test]
+fn nothing_is_left_untranslated() {
+    for file in TRANSLATED {
+        let texts = texts(file).into_iter();
+        let found: Vec<_> = texts
+            .filter(|(_, text)| text.contains(is_japanese))
+            .collect();
+        assert!(found.is_empty(), "訳していない文があります: {found:?}");
+    }
 }
 
 /// 直に書いた文は、訳せない。
@@ -109,20 +122,22 @@ fn read(path: &Path) -> String {
     text.unwrap_or_else(|error| panic!("{} を読めません: {error}", path.display()))
 }
 
-/// 画面の文と、その場所。
-fn texts() -> Vec<(String, String)> {
-    let sections: toml::Table = read(&Path::new(ROOT).join(TEXT)).parse().unwrap();
+/// `file` の画面の文と、その場所。
+fn texts(file: &str) -> Vec<(String, String)> {
+    let sections: toml::Table = read(&Path::new(ROOT).join(file)).parse().unwrap();
     let mut texts = Vec::new();
     for (section, keys) in &sections {
         for (key, value) in keys.as_table().unwrap() {
-            let shown = match value {
+            let shown: Vec<_> = match value {
                 // アイコンの名前と、探すときの別の言葉。別の言葉は、画面に出ない。
-                toml::Value::Array(texts) if section == "symbols" => &texts[..1],
-                toml::Value::Array(texts) => texts,
-                text => slice::from_ref(text),
+                toml::Value::Array(texts) if section == "symbols" => vec![&texts[0]],
+                toml::Value::Array(texts) => texts.iter().collect(),
+                // 1つと2つ以上で、形が変わる文。
+                toml::Value::Table(forms) => forms.values().collect(),
+                text => vec![text],
             };
-            let place = format!("{TEXT} の {section}.{key}");
-            let shown = shown.iter().filter_map(toml::Value::as_str);
+            let place = format!("{file} の {section}.{key}");
+            let shown = shown.into_iter().filter_map(toml::Value::as_str);
             texts.extend(shown.map(|text| (place.clone(), text.to_owned())));
         }
     }

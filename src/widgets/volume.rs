@@ -585,7 +585,9 @@ mod tests {
                     assert!(theme.face.width(label, font) <= room, "{label} {room}");
                     label
                 };
-                assert!(label(false).ends_with("オン") && label(true).ends_with("オフ"));
+                let on = [text::volume::microphone_on(), text::volume::on()];
+                let off = [text::volume::microphone_off(), text::volume::off()];
+                assert!(on.contains(&label(false)) && off.contains(&label(true)));
             }
         }
     }

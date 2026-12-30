@@ -1,0 +1,963 @@
+# 画面に出す文の英語。書き方の決まりは、ja.toml の始まりにある。
+#
+# - 1つと2つ以上で形が変わる文は、{ one = "…", other = "…" } と書く。値の {count} で選ぶ。
+# - 見出しとボタンは、文の始まりだけを大文字にする。言葉は、DESIGN.md の用語の表の英語にそろえる。
+
+[list]
+separator = ", "
+between = " · "
+space = " "
+
+[action]
+launch-failed = "Couldn't open"
+control-failed = "Couldn't control"
+keys-failed = "Couldn't send keys"
+
+[config]
+calendar-plain-url = "Add the url in Settings. It's stored encrypted"
+calendars-not-table = "Rewrite calendars as [[calendars]] tables"
+not-table = "Rewrite {name} as a table"
+place-lost = "Couldn't find the place to change. Another app may have changed the settings file"
+key-unknown = "\"{name}\" at the end of \"{text}\" isn't a key you can use. Use A–Z, 0–9, F1–F24, or one of {named}"
+modifier-unknown = "\"{name}\" in \"{text}\" isn't a modifier key. Use Ctrl, Shift, Alt, or Win"
+number-outside = "{name} must be from {min} to {max}"
+font-length = "font must be a font name of 1 to 64 characters"
+color-format = 'Write {name} as # and 6 hexadecimal digits, like "#5B9DFF" (now "{written}")'
+line-start = "Settings file, line {line}: "
+config-folder-unknown = "Couldn't find the folder for the settings file"
+path-unusable = "Can't use the --config path: {error}"
+arguments = "The only arguments are --settings and --config <path to the settings file>"
+create-failed = "Couldn't create the settings file {path}: {error}"
+dashboard-pages-missing = "The dashboard has no pages. Write at least one [[dashboard.pages]]"
+pages-missing = "The settings file has no pages. Write at least one [[pages]]"
+version = "version must be 1"
+chord-debugger = "Windows keeps \"{chord}\" for debuggers, so it can't be a keyboard shortcut. Choose another key"
+chord-plain = "With \"{chord}\" as a keyboard shortcut, you couldn't type normally. Add Ctrl, Alt, or Win, or use F1–F24"
+page-id-twice = "The page id \"{id}\" is already used on line {line}"
+grid-size = "columns and rows of grid must be from 1 to {max}"
+tiles-overlap = "\"{name}\" overlaps \"{other}\" on line {line}"
+key-for-other-tile = "{key} is only for {owner} tiles. Delete it from {kind_name}"
+label-missing = "A button tile needs a label"
+pos = "pos is [column, row]. Both count from 1"
+span = "span is [width, height]. Both must be 1 or more"
+tile-outside-grid = "\"{name}\" doesn't fit in the grid of {columns} columns and {rows} rows (pos = [{column}, {row}], span = [{width}, {height}])"
+launch-empty = "path of launch is empty"
+keys-empty = "keys is empty"
+page-unknown = "There's no page with the id \"{to}\""
+glyph = 'Write glyph as the 4 hexadecimal digits of a Segoe Fluent Icons code, like "E714" (now "{code}")'
+icon-file-empty = "file of icon is empty"
+picture-path-empty = "path is empty. Write where the picture or folder is, or delete the line"
+picture-every = "every must be from 0.5 to 1440 minutes"
+picture-align = "Write align as [horizontal, vertical], each from 0 to 100"
+keys-format = 'Write keys like "Ctrl+M" or ["Ctrl+K", "Ctrl+S"]'
+show-empty = "show is empty. Write at least one of {names}"
+show-unknown-drive = "show can't have \"{name}\". Choose from {names}. For other drives, write disk:D"
+show-twice = "show has \"{name}\" twice"
+minutes-empty = "minutes is empty. Write at least one number of minutes, like [3, 5, 10]"
+minutes-outside = "minutes must be from {min} to {max}"
+minutes-twice = "minutes has {minute} twice"
+write-failed = "Couldn't write to the settings file: {error}"
+changed-since-read = "The settings changed after they were read"
+undo-failed = "Couldn't undo: {error}"
+undo-too-late = "The settings changed after that, so the AI's change can't be undone on its own"
+show-unknown = "show can't have \"{name}\". Choose from {names}"
+read-failed = "Couldn't read the settings file {path}: {error}"
+keep-failed = "Couldn't restore the settings file {path}, because the current file couldn't be copied: {error}"
+rewrite-failed = "Couldn't change the settings file {path}: {error}"
+thin-columns = "With thickness = {thickness}, {layers} columns can't be {least} px each. Make thickness {min} or more, or lower columns of grid or gap of [look]"
+thin-rows = "With thickness = {thickness}, {layers} rows can't be {least} px each. Make thickness {min} or more, or lower rows of grid or gap of [look]"
+
+[explain]
+value-unreadable = "Couldn't read what's after \"=\". Put \" around text, and write numbers without them"
+boolean-case = "Write true or false in lowercase"
+equals-missing = "There's no \"=\" after the name"
+equals-extra = "There are too many \"=\""
+leading-zero = "Delete the 0 before the number"
+double-quote-open = "The text has no closing \""
+single-quote-open = "The text has no closing '"
+double-bracket-open = "\"[[\" has no closing \"]]\""
+bracket-open = "\"[\" has no closing \"]\""
+brace-open = "\"{\" has no closing \"}\""
+comma-missing = "Put \",\" between them"
+comma-extra = "There are too many \",\""
+line-extra = "There's something extra at the end of the line. A line can have only one setting"
+key-letters = "The name has characters that can't be used. Check for spaces and symbols"
+key-empty = "The name is missing"
+backslash = "\"\\\" is written the wrong way. Put ' around the path instead of \", or write \"\\\\\""
+value-unknown = "\"{written}\" can't be used. Use one of {known}"
+key-unknown = "There's no setting called \"{written}\". You can write {known} here"
+text-wanted = 'Write text with " around it here'
+kind-number = "a whole number, 0 or more"
+kind-boolean = "true or false"
+kind-text = 'text with " around it'
+kind-list = "a list in [ ]"
+kind-table = "settings in { }"
+value-wrong = "{value} can't be used. Write {wanted} here"
+wanted = "Write {wanted} here"
+key-twice = "The same setting is written twice. Delete one of them"
+one-key = "Write only one setting in { }"
+key-missing = "\"{name}\" is missing. Add it"
+
+[colors]
+gray = "Gray"
+black = "Black"
+navy = "Navy"
+forest = "Forest"
+sunset = "Sunset"
+coffee = "Coffee"
+white = "White"
+mist = "Mist"
+paper = "Paper"
+wisteria = "Wisteria"
+sakura = "Sakura"
+clay = "Soft (light)"
+slate = "Soft (dark)"
+dawn = "Glass (dawn)"
+night = "Glass (night)"
+
+[theme-file]
+name-taken = "There's already a theme with this name"
+too-large = "too large"
+broken = "not a theme file, or it has a mistake"
+name-length = "A theme name must have 1 to {most} characters"
+heading = "Skimado theme"
+write-failed = "Couldn't write {path}: {error}"
+read-failed = "Couldn't read {path}: {error}"
+delete-failed = "Couldn't delete {path}: {error}"
+unreadable = "Couldn't read {file} as a theme ({reason})"
+unreadable-line = "Couldn't read {file} as a theme (line {line}: {reason})"
+
+[app]
+already-running = "Skimado is already running"
+single-instance-unknown = "Couldn't check whether Skimado is already running: {error}"
+settings-title = "Skimado settings"
+fix-to-show = "Fix it and save to show the tiles"
+
+[picture]
+not-found = "Picture not found"
+none = "No picture"
+folder-empty = "No pictures in the folder"
+not-downloaded = "The picture isn't on this PC yet"
+unreadable-picture = "Couldn't read the picture"
+unreadable = "Unreadable"
+unset = ["Press to choose a picture in Settings", "Choose a picture in Settings", "Not set"]
+
+[platform]
+appbar = "Couldn't register the AppBar"
+autostart-off-in-windows = "Turned off in Windows. Turn it on in Settings > Apps > Startup"
+autostart-managed = "Your organization manages this setting"
+no-gpu = "No GPU"
+hotkey-taken = "another app or Windows is using it"
+hotkey-failed = "Can't use the keyboard shortcut \"{chord}\": {reason}. Change dashboard of [hotkeys] to other keys and save"
+picture-pixels = "Couldn't read the pixels of the picture"
+media-refused = "The app isn't accepting controls"
+not-window = "Not a Win32 window"
+
+[calendar-server]
+unreachable = "Couldn't connect to the calendar server"
+timeout = "The calendar server took too long to answer"
+not-found = "Calendar not found. Copy the URL again in Google Calendar"
+forbidden = "No permission to read the calendar. Copy the URL again in Google Calendar"
+refused = "The calendar server refused ({code})"
+too-large = "The calendar is too large to read"
+not-calendar = "The URL, or what it returned, isn't a calendar"
+url-broken = "The URL in the settings file is broken. Paste it again"
+url-other-pc = "This PC can't read the saved URL. Paste it again"
+
+[tray]
+settings = "Settings"
+quit = "Quit"
+thread-stopped = "The tray thread stopped"
+explorer-silent = "Explorer didn't respond"
+icon-unreadable = "Couldn't read the Skimado icon"
+
+[plugin]
+stopped = "Stopped unexpectedly: {status}"
+terminal = "Terminal"
+unverified = "Couldn't check the add-on"
+file-missing = "The add-on file is missing"
+launch-failed = "Couldn't start the add-on: {error}"
+music-stopped = "The add-on stopped unexpectedly: {status}"
+claude-missing = "Claude Code not found"
+codex-missing = "The Codex command wasn't found"
+orca-missing = "Orca not found"
+t3-missing = "The T3 Code command wasn't found"
+claude-unreadable = "Couldn't read the status of Claude Code. Updating it may help"
+codex-unreadable = "Couldn't read from Codex. Updating it may help"
+orca-unreadable = "Couldn't read from Orca. Check that Orca is running"
+t3-unreadable = "Couldn't read from T3 Code. Updating it may help"
+t3-stopped = "T3 Code isn't running. Start it to see its status"
+amazon-denied = "Couldn't read notifications. In Windows Settings > Privacy & security > Notifications, let apps access your notifications"
+
+[surface]
+monitor = "Monitor"
+no-match = "No monitor matches"
+many-match = "More than one monitor matches: {names}"
+
+[brightness]
+fixed = "Fixed"
+none-short = ["Brightness", "is fixed"]
+none = ["No monitor with", "adjustable brightness"]
+
+[notice]
+undo = "Undo"
+undo-short = "Undo"
+undo-count = { one = "You can undo the last change", other = "You can undo the last {count} changes" }
+undo-count-short = { one = "{count} change", other = "{count} changes" }
+thickness = "Thickness {thickness}"
+changed-both = ["AI changed the layout and look", "AI made changes", "By AI"]
+changed-look = ["AI changed the look", "AI made changes", "By AI"]
+changed-order = ["AI changed the layout", "AI made changes", "By AI"]
+
+[timer]
+done = "Time's up"
+paused = "Paused"
+paused-short = "Paused"
+ends-at = "Ends at {end}"
+passed = "{length} timer"
+pause = "Pause"
+resume = "Resume"
+one-more = "1 min"
+stop = "Stop"
+minute-unit = "min"
+passed-press = "{length} timer. Press to stop"
+press-to-stop = "Press to stop"
+time = "Done"
+until = "→ {end}"
+
+[volume]
+no-master = "Overall volume"
+muted = "Mute"
+master = "Overall"
+microphone-off = "Mic off"
+off = "Off"
+microphone-on = "Mic on"
+on = "On"
+no-output = ["No audio", "output"]
+no-apps = ["No apps are", "playing sound"]
+no-microphone = ["No", "microphone"]
+
+[agents]
+place-said = "{place} · {said}"
+waiting = "Waiting"
+ago-widest = "30 days ago"
+working = "Working"
+done = "Done"
+just-now = "Just now"
+ago = "{length} ago"
+minutes = "{minutes} min"
+hours = "{hours} hr"
+days = { one = "{count} day", other = "{count} days" }
+off = ["Press to turn on a product in Add-ons", "Press to set up", "Off"]
+loading = ["Loading", "…"]
+nothing = ["No agents are running", "None"]
+failed = ["Couldn't read the status of agents", "Unreadable"]
+
+[date]
+morning = "AM"
+afternoon = "PM"
+minutes = "{minutes} min"
+hours = "{hours} hr"
+hours-minutes = "{hours} hr {minutes} min"
+seconds = "{seconds} sec"
+weekdays = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
+narrow-weekdays = ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"]
+long-weekdays = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
+months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+short-months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+month-day = "{month} {day}"
+full = "{weekday}, {month} {day}"
+full-half = "{date} · {half}"
+year-month = "{month} {year}"
+month-weekday = "{weekday}, {month}"
+
+[events]
+loading = "Loading"
+failed = "Couldn't load events"
+none = "No events in the next month"
+updated = "Updated {time}"
+all-day = "All day"
+now = "Now"
+next = "Next event"
+left = "{span} left"
+until = "In {span}"
+today = "Today"
+heading = "{near} · {date}"
+tomorrow = "Tomorrow"
+tomorrow-short = "Tmrw"
+missing = ["Press to add a calendar in Events", "Press to set up"]
+
+[kind]
+button = "Button"
+media = "Now playing"
+clock = "Clock"
+calendar = "Calendar"
+events = "Events"
+system = "PC resources"
+volume = "Volume"
+microphone = "Microphone"
+brightness = "Monitor brightness"
+timer = "Timer"
+agents = "AI agents"
+usage = "AI usage"
+picture = "Picture"
+
+[options]
+shown-times = "Times to show"
+cover = "Album art"
+last-reply = "Last reply"
+fill = "Fill"
+whole = "Fit"
+repeat = "Tile"
+fit = "Display"
+switching = "Change every"
+shuffle = "Shuffle"
+date = "Date"
+seconds = "Seconds"
+holidays = "Japanese holidays"
+event-marks = "Event dots"
+place = "Location"
+items = "Items to show"
+products = "Products to show"
+
+[system]
+memory = "Memory"
+network = "Network"
+drive = "Drive {drive}"
+
+[usage]
+hours = "{hours} hr"
+week = "Week"
+month = "Month"
+days = { one = "{count} day", other = "{count} days" }
+reset-at = "Resets {hour}:{minute}"
+reset-weekday = "Resets {day}"
+reset-date = "Resets {date}"
+off = ["Press to turn on a product in Add-ons", "Press to set up", "Off"]
+none = ["No usage for the chosen products", "None"]
+failed = ["Couldn't read usage", "Unreadable"]
+tight = ["Enlarge the tile to show it", "Too small"]
+
+[about]
+product = "Product page"
+product-note = "How to use it, what's new, and how to support it"
+open = "Open"
+source = "Source code"
+source-note = "Public on GitHub. You can report problems there too"
+license = "License"
+license-note = "MIT License. Anyone can use it for free, and share changed versions"
+parts = "Third-party software"
+parts-note = "Software by others that's part of Skimado, and its licenses"
+parts-open = "Open the list"
+file-missing = "{name} isn't in the same folder as skimado.exe"
+title = "About"
+open-failed = "Couldn't open"
+version = "Version {version}"
+motto = "Know at a glance, without stopping."
+
+[assistant]
+title = "Changes from AI"
+intro = "Ask Claude Code or Codex to \"arrange this for work\", for example. After a change, the dock shows \"Undo\"."
+need = "What you need"
+need-note = "Turn this on, then use the command that appears to connect your AI once. It works from the next new conversation"
+shown = "What the AI sees"
+shown-note = "Page names, tile layout and settings, button names and the kind of thing they open, colors and themes, names of saved themes, and names of installed apps. It doesn't see events, calendar names and URLs, where buttons lead, or the keys they send"
+sent = "What's sent out"
+sent-note = "Nothing from Skimado. What the AI sees goes to the company behind that AI"
+undo = "How to undo"
+undo-note = "Use \"Undo\" on the dock, shown for 15 seconds, or \"Undo\" at the bottom left of this window. The one here goes back one change at a time, up to 24 hours"
+copied = "Copied"
+copied-note = "Paste it in a terminal and run it"
+copy = "Copy command"
+copy-note = "Run it in a terminal"
+connect = "Connect {name}"
+
+[board]
+page-in-use = "The button that opens \"{name}\" can't move to \"{other}\". Change its action first"
+no-room = "\"{page}\" has no space {width} wide and {height} high. Make the tile smaller, or make space"
+no-empty-cell = "There are no empty cells. Add a column or row, or make a tile smaller"
+dock = "Dock"
+dashboard = "Dashboard"
+drop-on-tab = "Drop on a page tab to move it to that page"
+tile-hint = "Drag to move. Drag the bottom-right corner to resize"
+add-hint = "Drag over empty cells to add a tile. You can also drop files and folders here"
+swap-title = "Change what the tile shows"
+swap = "Change type"
+copy = "Copy"
+copy-title = "Copy tile"
+delete = "Delete"
+delete-title = "Delete tile"
+page-settings = "Page settings"
+move-to = "Move to {page}"
+move-to-other = "Move to \"{name}\" on the {board}"
+move-away = "Move to page"
+no-other-page = "There are no other pages. Add one with \"+ Page\" first"
+move-title = "Move tile to another page"
+drop-to-delete = "Drop here to delete"
+add-page = "Add page"
+dashboard-intro = "The dashboard fills the rest of the monitor and keeps the dock in view. It has no pages yet."
+page-name = "Page name"
+add-page-button = "+ Page"
+add-tile-button = "+ Tile"
+add-tile = "Add tile"
+arrange = "Auto arrange"
+arrange-title = "Auto arrange tiles"
+no-room-for-files = "There aren't enough empty cells for {count} items. Drop fewer, or delete a tile"
+
+[button]
+label-unusable = "This name can't be saved"
+nothing = "Do nothing"
+launch = "Open"
+send-keys = "Send keys"
+next-page = "Next page"
+open-page = "Open page"
+toggle-dashboard = "Open or close dashboard"
+open-settings = "Skimado settings"
+play-pause = "Play or pause"
+next-track = "Next track"
+previous-track = "Previous track"
+volume-up = "Volume up"
+volume-down = "Volume down"
+mute = "Mute"
+place-hint = "A path, or a URL starting with https://"
+label-next = "Next"
+label-dashboard = "Dashboard"
+place-missing = "Enter what to open"
+no-dashboard-page = "The dashboard has no pages. Add one in \"Dashboard\" first"
+not-icon = "Couldn't read this file as a picture. Choose a PNG, JPEG, ICO, or similar"
+file-dialog-failed = "Couldn't show the file picker: {error}"
+name = "Button name"
+name-short = "Name"
+action = "Action"
+page = "Page to open"
+choose-icon = "Choose icon"
+choose = "Choose"
+icon = "Icon"
+icon-choice = "Icon {label}"
+app-icon = "App icon"
+no-icon = "None"
+icon-list = "Icon list"
+picture-file = "Picture file"
+arguments-cleared = "You chose something else to open, so the old arguments were deleted"
+arguments-hint = "Usually empty"
+target-choice = "Open {label}"
+app = "App"
+file = "File"
+folder = "Folder"
+place = "Path to open"
+arguments = "Arguments"
+target = "Open"
+keys-hint = "Keys are added in the order you press them. Press \"Done\" at the end"
+keys-count = "Presses {count} in order"
+finish = "Done"
+finish-title = "Finish recording keys"
+record = "Record"
+held-key = "Hold {name}"
+keys-choice = "Keys to send {label}"
+keys = "Keys to send"
+held-keys = "Keys to hold"
+held-keys-hint = "Added to the last key"
+unsaved = "Not saved until you choose"
+
+[calendars]
+blue = "Blue"
+green = "Green"
+pink = "Pink"
+orange = "Orange"
+purple = "Purple"
+lime = "Lime"
+clipboard-empty = "There's no URL on the clipboard. Copy it in Google Calendar, then press this"
+checking = "Checking"
+read-at = "Read at {hour}:{minute}"
+none = "No events in the next month"
+count = { one = "{count} event in the next month", other = "{count} events in the next month" }
+read-failed = "Couldn't read it"
+https-only = "Paste a URL that starts with https"
+untitled = "Calendar {number}"
+already-added = "This calendar is already added"
+title = "Events"
+tile-missing = "There's no tile for events yet"
+tile-missing-note = "Add \"Events\" with \"+ Tile\" to show them on the dock"
+paste = "Paste a URL to add"
+add = "+ Add calendar"
+url-note = "The URL is in Google Calendar settings. Choose a calendar, then \"Integrate calendar\". Anyone who knows the URL can read your events, so don't share it."
+name = "Calendar name"
+paste-again = "Paste again"
+paste-again-title = "{title} paste again"
+not-read-yet = "Not read yet"
+read-now = "Read now"
+read-now-title = "{title} read now"
+delete = "Delete"
+delete-title = "{title} delete"
+name-short = "Name"
+url-note-stored = "Encrypted and stored only on this PC"
+color = "Color"
+deleted-meanwhile = "The calendar was deleted before you pasted the URL"
+unnamed = "No name"
+intro = "Show Google Calendar events on the dock. Add the secret address of each calendar."
+step-settings = "On a PC, open Google Calendar, then Settings from the gear at the top right"
+step-calendar = "Under \"Settings for my calendars\" on the left, choose a calendar"
+step-copy = "Under \"Integrate calendar\" on the same page, copy \"Secret address in iCal format\", then press the button below"
+secret-note = "Anyone who knows this URL can read your events, so don't share it. If it leaks, press \"Reset\" in the same place to stop it from working."
+url = "Secret address"
+url-of = "Secret address at {host}"
+
+[chooser]
+find-icon = "Find an icon (or a code like E714)"
+find-app = "Find an app"
+find-any = "Find content or an app"
+apps-unreadable = "Couldn't read the list of apps: {error}"
+words-button = "folder file web site url key"
+words-media = "music player album art cover"
+words-volume = "speaker sound mute"
+words-microphone = "mic mute call"
+words-brightness = "display screen light"
+words-clock = "time date"
+words-timer = "time alarm countdown"
+words-calendar = "date month holidays"
+words-events = "schedule calendar"
+words-system = "cpu gpu memory disk network"
+words-usage = "claude codex limit left"
+words-picture = "photo image slideshow gif"
+icon-by-number = "Icon not in the list"
+number = "Code"
+app-button = "Button that opens an app"
+content = "Content"
+loading = "Loading"
+not-found = "Nothing found"
+choose-content = "Choose content"
+find-icon-title = "Find an icon"
+close = "Close"
+
+[fonts]
+usual = "{usual} (default)"
+sample = "Aa Gg 123"
+missing = "It's not on this PC, so another font is used"
+title = "Font"
+sample-short = "Aa Gg"
+other = "A font Skimado doesn't list"
+
+[general]
+language = "Language"
+language-auto = "Auto (same as Windows)"
+swipe-pages = "Swipe left or right to change pages"
+swipe-dashboard = "Swipe up or down to open or close the dashboard"
+swipe-pages-vertical = "Swipe up or down to change pages"
+swipe-dashboard-horizontal = "Swipe left or right to open or close the dashboard"
+monitor-auto = "Auto (prefer touch)"
+monitor-main = "Main monitor"
+monitor-missing = "{name} (not connected)"
+monitor-none = "The dock is hidden because no monitor matches. Choose a monitor to show it on"
+monitor-many = "The dock is hidden because more than one monitor matches. Choose one"
+open-file = "Open file"
+title = "General"
+autostart = "Start with Windows"
+monitor = "Monitor"
+controls = "Controls"
+controls-note = "With a finger, or by dragging with the mouse"
+wheel = "Turn the wheel to change pages"
+wheel-note = "While the pointer is over the dock or dashboard"
+config-file = "Settings file"
+config-file-note = "Edit these settings as text"
+open-config-file = "Open settings file"
+help-of = "About {label}"
+
+[look]
+black = "Black"
+gray = "Gray"
+navy = "Navy"
+purple = "Purple"
+white = "White"
+green = "Green"
+red = "Red"
+blue = "Blue"
+orange = "Orange"
+pink = "Pink"
+other-color = "Other color"
+hue = "Hue"
+saturation = "Saturation"
+lightness = "Lightness"
+color-number = "Color code"
+dock-color = "Dock color"
+tile-color = "Tile color"
+text-color = "Text color"
+accent-color = "Accent color"
+color-format = "Enter # and 6 hexadecimal digits, like #5B9DFF"
+title = "Look"
+applied-at-once = "Changes appear on the dock right away"
+flat = "Flat"
+soft = "Soft"
+glass = "Glass"
+glass-note = "The wallpaper shows through. Tiles with their own color don't let it through"
+material = "Material"
+icon-plate = "Icon background"
+icon-plate-note = "Gives app icons the same shape and size"
+radius = "Corner radius"
+gap = "Space between tiles"
+bars = "Resource bars"
+customize = "Customize"
+save-theme = "Save theme"
+animation = "Animation"
+automatic = "Auto"
+theme-color = "Theme color"
+glass-tint = "With \"Glass\", this tints the tiles"
+hard-to-read = "Text is hard to read in this color"
+play = "Play"
+
+[page]
+numbered = "Page {number}"
+name-taken = "There's already a page with this name"
+name-missing = "Enter a name"
+too-fine = "The cells would be too small to press. Raise \"Thickness\" in \"Whole dock\" first"
+no-empty-column = "There's no empty column. Make a tile smaller or delete one first"
+no-empty-row = "There's no empty row. Make a tile smaller or delete one first"
+already-arranged = "Already arranged"
+arranged-moved = { one = "Arranged. {count} tile that didn't fit moved to \"{name}\"", other = "Arranged. {count} tiles that didn't fit moved to \"{name}\"" }
+arranged = "Arranged"
+page-in-use = "\"{button}\" on \"{page}\" opens this page. Change where it leads first"
+left = "Left"
+right = "Right"
+delete = "Delete"
+delete-title = "Delete page"
+name = "Page name"
+title = "Page"
+name-short = "Name"
+name-note = "Or double-click the tab"
+order = "Order"
+delete-page = "Delete page"
+last-page = "You can't delete the last page"
+delete-note = "Its tiles are deleted too"
+left-title = "Move page left"
+right-title = "Move page right"
+columns = { one = "{count} col", other = "{count} cols" }
+add-column = "Add column"
+delete-column = "Delete column"
+rows = { one = "{count} row", other = "{count} rows" }
+add-row = "Add row"
+delete-row = "Delete row"
+
+[picture-settings]
+not-picture = "This isn't a picture file. Choose a JPEG, PNG, SVG, or similar"
+file = "File"
+folder = "Folder"
+folder-note = "{note} (press the tile for the next picture)"
+always-shown = "Always shown on the dock"
+shown = "Picture to show"
+nothing-to-adjust = "The picture and the tile have the same shape, so there's nothing to adjust"
+drag-to-adjust = "Drag the picture to adjust it"
+drag-to-adjust-all = "Drag the picture to adjust it. This applies to every picture in the folder"
+center = "Center"
+center-title = "Center the picture"
+position-title = "Picture position. Use the arrow keys to move it"
+position = "Position"
+file-title = "Picture choose file"
+folder-title = "Picture choose folder"
+
+[plugins]
+amazon-shows = "Fills in \"Now playing\" with the title, artist, and album art that Amazon Music doesn't give to Windows."
+amazon-needs = "Keep Amazon Music notifications on. While you use the Amazon Music window, some details may be missing"
+amazon-reads = "Windows notifications, and the pictures Amazon Music stores for them. The permission covers notifications from other apps too, but those aren't used"
+amazon-sends = "Nothing"
+claude-shows = "Shows running conversations in \"AI agents\". It doesn't show usage."
+claude-needs = "Add an \"AI agents\" tile. It shows everything running on this PC, wherever you started it"
+claude-reads = "What the official command claude agents returns: titles, folders, and status, but not the conversations. It also checks when conversation files were updated, and the names of running programs"
+claude-sends = "Nothing"
+codex-shows = "Shows running conversations in \"AI agents\", and usage in \"AI usage\"."
+codex-needs = "Install the Codex command, sign in, and add the tiles. It shows conversations from the app, terminals, and VS Code. It says \"Working\" even while Codex waits for permission"
+codex-reads = "What the official command codex app-server returns: titles (or your first request if there's none), folders, status, the app that started each conversation, and usage. It doesn't read the rest of the conversation"
+codex-sends = "Nothing. The Codex command asks OpenAI for the usage"
+orca-shows = "Shows Orca conversations in \"AI agents\", and usage of Claude, Codex, and others in \"AI usage\"."
+orca-needs = "Keep Orca running, and add the tiles"
+orca-reads = "What the official command orca returns: titles, workspace names, status, last replies, and usage. It receives whole replies, and shows only what fits"
+orca-sends = "Nothing. Orca gets the usage from each company"
+t3-shows = "Shows T3 Code conversations in \"AI agents\", and usage of Claude and others in \"AI usage\"."
+t3-needs = "Keep T3 Code running, and add the tiles. Archived conversations aren't shown"
+t3-reads = "What T3 Code on this PC returns: titles, project names, status, and usage. It creates a read-only key named \"Skimado\", and deletes it when it's done"
+t3-sends = "Nothing"
+title = "Add-ons"
+intro = "Turn on only what you need. Add-ons that are off don't start."
+needs = "What you need"
+reads = "What it reads"
+sends = "What's sent out"
+close = "Close"
+details = "Details"
+tile-missing = "There's no tile for {name} yet"
+tile-missing-note = "Add {names} with \"+ Tile\" to show it on the dock"
+tile = "\"{name}\""
+tile-or = " or "
+
+[themes]
+name-hint = "Theme name"
+overwrite-hint = "There's already a theme with this name. Press \"Overwrite\" to replace it"
+show-less = "Show less"
+show-all = "Show all ({count})"
+theme = "Theme {text}"
+title = "Themes"
+overwrite = "Overwrite"
+save = "Save"
+name = "Theme name"
+import = "Import from file"
+import-title = "Import theme from file"
+save-current = "Save the current look"
+save-current-note = "Saves colors, material, font, and more as a theme"
+add = "Add theme"
+export = "Export to file"
+export-title = "Export theme to file"
+delete-confirm = "Delete it now"
+delete = "Delete"
+delete-note = "You can't get a deleted theme back. The current look stays the same"
+rename-note = "Edit the name to change it"
+used-name = "Name of the theme in use"
+used = "Theme in use"
+file-dialog-failed = "Couldn't show the save window: {error}"
+favorite = "{name} favorite"
+overwrite-title = "Overwrite theme"
+save-title = "Save theme"
+delete-title = "Delete theme"
+delete-confirm-title = "Delete theme now"
+
+[tile]
+accent-color = "Accent color"
+tile-color = "Tile color"
+text-color = "Text color"
+no-calendar = "Add a calendar to show events"
+no-product = "Turn on an add-on that provides it"
+nothing-yet = "Nothing to show yet"
+brightness-note = "Only external monitors with DDC/CI. Some don't change while HDR is on"
+brightness-monitors = "Supported monitors"
+drag-to-order = "Drag the handles to reorder"
+last-item = "You can't turn off the last one"
+order = "Order of {name}. Use ↑ and ↓ to change it"
+width = "Width"
+no-room-right = "There's no space on the right"
+height = "Height"
+no-room-below = "There's no space below"
+size = "Size"
+colors = "Colors of this tile"
+colors-usual = "Same as others"
+colors-own = "Only this tile"
+
+[view]
+general = "General"
+look = "Look"
+dock = "Dock"
+dashboard = "Dashboard"
+events = "Events"
+plugins = "Add-ons"
+about = "About"
+autostart-failed = "Couldn't change whether Skimado starts with Windows: {error}"
+press-keys = "Press keys"
+dashboard-keys = "Keys to open or close the dashboard {label}"
+sent-keys = "Keys to send {label}"
+keys-failed = "Couldn't receive keys: {error}"
+key-unusable = "This key can't be used. Use A–Z, 0–9, F1–F24, or similar"
+open-failed = "Couldn't open the settings file"
+go-to = "Go to {place}"
+undo = "Undo"
+redo = "Redo"
+open-config = "Open settings file"
+restore = "Go back to the last working settings"
+fix-or-restore = "Fix it and save, and this window comes back by itself. If you go back without fixing it, a copy of the current file is kept in the same folder, with a name like config.broken.toml"
+fix = "Fix it and save, and this window comes back by itself"
+
+[whole]
+bottom = "Bottom"
+top = "Top"
+left = "Left"
+right = "Right"
+dock = "Whole dock"
+position = "Position"
+dock-position = "Dock position"
+thickness = "Thickness"
+dock-thickness = "Dock thickness"
+slide = "Slide"
+bounce = "Bounce"
+no-animation = "None"
+set-keys = "Set keys"
+clear-keys-title = "Clear the keys to open or close the dashboard"
+clear-keys = "Clear"
+dashboard-animation = "Dashboard animation"
+dashboard = "Whole dashboard"
+animation = "Animation"
+keys = "Keyboard shortcut to open or close"
+keys-note = "Works while you use any app"
+
+[media]
+unreadable = ["Couldn't read", "the track"]
+nothing = ["Nothing", "is playing"]
+
+[symbols]
+sounds = "Sound and playback"
+places = "Video and streaming"
+work = "Contact and people"
+people = "Files and editing"
+devices = "Apps and PC"
+marks = "Windows and arrows"
+other = "Places and life"
+ue768 = ["Play", "start"]
+ue769 = ["Pause", "hold"]
+ue71a = ["Stop", "end"]
+ue892 = ["Previous", "track back"]
+ue893 = ["Next", "track skip"]
+ueb9e = ["Rewind", "back"]
+ueb9d = ["Fast forward", "skip"]
+ue8b1 = ["Shuffle", "random"]
+ue8ee = ["Repeat", "loop"]
+ue767 = ["Volume", "sound speaker"]
+ue74f = ["Mute", "volume speaker off"]
+ue720 = ["Microphone", "mic voice record"]
+uf781 = ["Mute microphone", "mic off"]
+ue7f6 = ["Headphones", "earphones sound"]
+ue95b = ["Headset", "microphone call"]
+ue7f5 = ["Speaker", "sound"]
+ue8d6 = ["Music", "track note"]
+ue93c = ["Album", "track record"]
+ue9e9 = ["Mixer", "equalizer adjust sliders"]
+ue7c8 = ["Record", "recording"]
+ue714 = ["Video camera", "movie record"]
+ue722 = ["Camera", "photo shoot"]
+ue8aa = ["Video call", "meeting"]
+ue8b2 = ["Movie", "film video"]
+ue786 = ["Video", "play slideshow"]
+ue7f4 = ["TV", "monitor screen display"]
+uec05 = ["Live stream", "antenna broadcast radio"]
+ue7b3 = ["View", "eye watch show"]
+ue931 = ["Capture area", "crop screenshot screen snip"]
+ueb9f = ["Picture", "photo image"]
+ue8b9 = ["Photo", "picture image album"]
+ue81e = ["Layers", "stack scene"]
+ue717 = ["Phone", "call"]
+ue778 = ["Hang up", "phone call end"]
+ue8bd = ["Message", "chat talk"]
+ue90a = ["Speech bubble", "comment talk chat"]
+ue715 = ["Mail", "email letter envelope"]
+ue77b = ["Person", "contact user account"]
+ue716 = ["Two people", "contacts friends"]
+ue902 = ["Group", "people meeting team"]
+uea8f = ["Notification", "bell alert"]
+ue789 = ["Megaphone", "announcement loudspeaker"]
+ue72d = ["Share", "send"]
+ued54 = ["Smile", "face emoji"]
+uf4aa = ["Sticker", "stamp"]
+ue8e1 = ["Like", "thumbs up"]
+ue8e0 = ["Dislike", "thumbs down"]
+ueb51 = ["Heart", "love favorite"]
+ueb52 = ["Filled heart", "love favorite"]
+ue734 = ["Star", "favorite"]
+ue735 = ["Filled star", "favorite"]
+ue8b7 = ["Folder", "directory"]
+ue8a5 = ["Document", "file page"]
+ue70f = ["Edit", "pencil write pen"]
+ue70b = ["Note", "memo sticky"]
+ue82d = ["Book", "dictionary notebook"]
+ue8fd = ["Bulleted list", "items"]
+ueadf = ["Checklist", "todo task"]
+ue9f9 = ["Report", "graph chart"]
+ue74e = ["Save", "floppy"]
+ue74d = ["Delete", "trash bin remove"]
+ue8c8 = ["Copy", "duplicate"]
+ue77f = ["Paste", "clipboard"]
+ue8c6 = ["Cut", "scissors"]
+ue7a7 = ["Undo", "back"]
+ue7a6 = ["Redo", "forward"]
+ue721 = ["Search", "find magnifier"]
+ue749 = ["Print", "printer"]
+ue8fe = ["Scan", "scanner"]
+ue71b = ["Link", "chain connect"]
+ue896 = ["Download", "save down"]
+ue898 = ["Upload", "send up"]
+ue718 = ["Pin", "fix"]
+ue8ec = ["Tag", "label price"]
+ue790 = ["Palette", "color paint design"]
+ue771 = ["Brush", "paint"]
+ue8c1 = ["Translate", "language"]
+ue71d = ["All apps", "list menu"]
+ue8ef = ["Calculator", "math"]
+ue787 = ["Calendar", "events date"]
+ue823 = ["Clock", "time"]
+ue916 = ["Stopwatch", "timer time"]
+ue81c = ["History", "recent time"]
+ue756 = ["Terminal", "command console"]
+ue943 = ["Code", "program develop"]
+uec7a = ["Developer tools", "screwdriver"]
+ue90f = ["Wrench", "repair tool"]
+ue713 = ["Settings", "gear"]
+ue7fc = ["Game", "controller"]
+uea86 = ["Puzzle", "add-on extension plugin"]
+ue9d9 = ["Diagnostics", "wave load performance"]
+ue950 = ["CPU", "chip memory"]
+ueda2 = ["Disk", "drive storage"]
+ue88e = ["USB drive", "memory"]
+ue7f8 = ["Laptop", "computer notebook"]
+ue977 = ["PC", "computer desktop"]
+ue765 = ["Keyboard", "input type"]
+ue962 = ["Mouse", "input"]
+ue701 = ["Wi-Fi", "wireless network wifi"]
+ue702 = ["Bluetooth", "wireless"]
+ue72e = ["Lock", "padlock"]
+ue785 = ["Unlock", "padlock"]
+ue8d7 = ["Key", "password"]
+uea18 = ["Shield", "protect security"]
+ue83f = ["Battery", "charge"]
+ue7e8 = ["Power", "shut down off"]
+uf3b1 = ["Exit", "sign out log out door"]
+ue72c = ["Refresh", "reload restart update"]
+ue740 = ["Full screen", "maximize expand"]
+ue8a7 = ["New window", "open"]
+ue7c4 = ["Task view", "windows switch"]
+ue8a9 = ["Grid", "tiles list"]
+ue700 = ["Menu", "three lines list"]
+ue711 = ["Close", "x cancel"]
+ue710 = ["Add", "plus"]
+ue73e = ["Check", "done yes"]
+ue72b = ["Left", "arrow back"]
+ue72a = ["Right", "arrow forward"]
+ue74a = ["Up", "arrow"]
+ue74b = ["Down", "arrow"]
+ue8ab = ["Swap", "exchange switch arrows"]
+ue8cb = ["Sort", "up down order arrows"]
+ue7ad = ["Rotate", "turn"]
+ue80f = ["Home", "house"]
+ue774 = ["Web", "globe browser internet"]
+ue753 = ["Cloud", "weather"]
+ue706 = ["Sun", "day brightness weather"]
+ue708 = ["Moon", "night sleep dark"]
+ue9ca = ["Temperature", "weather heat thermometer"]
+ue82f = ["Light bulb", "lamp idea"]
+ue945 = ["Lightning", "electricity thunder fast"]
+ue707 = ["Map", "place location"]
+ue804 = ["Car", "drive"]
+ue7c0 = ["Train", "station"]
+ue709 = ["Airplane", "travel flight"]
+ue7bf = ["Shopping", "cart"]
+ue719 = ["Shop", "shopping bag store"]
+ue8c7 = ["Card", "pay money credit"]
+uec32 = ["Coffee", "break cup cafe"]
+ue95e = ["Health", "heartbeat"]
+ue7be = ["Study", "learn school cap education"]
+ue731 = ["Building", "office company work"]
+ue7c1 = ["Flag", "mark"]
+uf272 = ["Target", "goal aim"]
+uf4a5 = ["Sparkle", "new magic AI"]
+ue7ba = ["Warning", "caution triangle"]
+ue897 = ["Help", "question"]
+
+[holidays]
+substitute = "Substitute Holiday"
+between = "Citizens' Holiday"
+new-year = "New Year's Day"
+coming-of-age = "Coming of Age Day"
+foundation = "National Foundation Day"
+emperor = "Emperor's Birthday"
+vernal-equinox = "Vernal Equinox Day"
+showa = "Showa Day"
+constitution = "Constitution Day"
+greenery = "Greenery Day"
+children = "Children's Day"
+marine = "Marine Day"
+mountain = "Mountain Day"
+aged = "Respect for the Aged Day"
+autumnal-equinox = "Autumnal Equinox Day"
+sports = "Sports Day"
+culture = "Culture Day"
+labor = "Labor Thanksgiving Day"

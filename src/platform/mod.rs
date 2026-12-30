@@ -18,6 +18,7 @@ pub mod http;
 pub mod icon;
 pub mod input;
 pub mod key_recorder;
+pub mod language;
 pub mod launch;
 pub mod log_file;
 pub mod media;

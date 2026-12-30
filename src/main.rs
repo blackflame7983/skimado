@@ -43,12 +43,16 @@ use gpui::{
 use crate::{
     app::AppEvent,
     config::ConfigError,
-    platform::{appbar, autostart, log_file, package, single_instance, tray::Tray, window_hook},
+    platform::{
+        appbar, autostart, language, log_file, package, single_instance, tray::Tray, window_hook,
+    },
     ui::DockView,
     widgets::source::Source,
 };
 
 fn main() -> ExitCode {
+    // 設定を読めたら、そこで選んだ言語に変える。
+    language::follow(None);
     let mut args = env::args_os().skip(1).peekable();
     let is_flagged = args.next_if(|arg| arg == autostart::FLAG).is_some();
     let is_settings = args.next_if(|arg| arg == "--settings").is_some();
