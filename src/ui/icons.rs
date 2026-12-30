@@ -214,16 +214,17 @@ impl Icons {
             .or_else(|| self.outgrown.get(&(source.to_owned(), is_fitted)))
     }
 
-    /// 一辺が `size` の正方形を覆う大きさの、曲の絵。
-    pub fn artwork(&mut self, artwork: &Arc<Icon>, size: u32) -> Arc<RenderImage> {
+    /// 一辺が `size` の正方形に置く曲の絵と、それを描く幅と高さ。
+    pub fn artwork(&mut self, artwork: &Arc<Icon>, size: u32) -> (Arc<RenderImage>, [u32; 2]) {
         // 再生の状態だけが変わったときも、絵は読み直されて届くので、中身で比べる。
         if self.artwork.as_ref() != Some(artwork) {
             self.artwork = Some(artwork.clone());
             self.shrunk.clear();
         }
         let image = self.shrunk.entry(size);
-        let image = image.or_insert_with(|| render_image(cover(Icon::clone(artwork), size)));
-        image.clone()
+        let area = whole(artwork, size);
+        let image = image.or_insert_with(|| render_image(cover(Icon::clone(artwork), area)));
+        (image.clone(), area)
     }
 }
 
@@ -233,11 +234,26 @@ pub fn snap(side: Pixels, scale: f32) -> (u32, Pixels) {
     (pixels as u32, px(pixels / scale))
 }
 
-/// 短い方の辺を `size` まで縮める。拡大はしない。
+/// 一辺が `size` の正方形の中で、`artwork` を切らずに描く幅と高さ。
+///
+/// 動画の横長の絵は、端の文字や人が切れないように、全体を出す。ほとんど正方形なら、曲ごとに大きさが
+/// 変わって見えないように、少し切って正方形にする。
+fn whole(artwork: &Icon, size: u32) -> [u32; 2] {
+    const NEARLY_SQUARE: f64 = 1.1;
+    let sides = [artwork.width, artwork.height].map(f64::from);
+    let longest = sides[0].max(sides[1]);
+    if longest <= sides[0].min(sides[1]) * NEARLY_SQUARE {
+        return [size; 2];
+    }
+    sides.map(|side| (f64::from(size) * side / longest).round().max(1.) as u32)
+}
+
+/// `area` を覆う大きさまで縮める。拡大はしない。
 ///
 /// GPUI に縮めさせると、絵の中の細い線が途切れる。
-fn cover(icon: Icon, size: u32) -> RgbaImage {
-    let shrink = f64::from(size) / f64::from(icon.width.min(icon.height));
+fn cover(icon: Icon, area: [u32; 2]) -> RgbaImage {
+    let shrink = |to: u32, from: u32| f64::from(to) / f64::from(from);
+    let shrink = shrink(area[0], icon.width).max(shrink(area[1], icon.height));
     let [width, height] =
         [icon.width, icon.height].map(|side| (f64::from(side) * shrink).round() as u32);
     let pixels = pixels(icon);
@@ -338,11 +354,12 @@ mod tests {
     };
 
     #[test]
-    fn artwork_is_shrunk_to_cover_the_square_but_never_enlarged() {
-        for (width, height, size, expected) in [
-            (256, 144, 72, (128, 72)),
-            (144, 256, 72, (72, 128)),
-            (64, 48, 184, (64, 48)),
+    fn artwork_is_shrunk_to_cover_the_area_but_never_enlarged() {
+        for (width, height, area, expected) in [
+            (256, 144, [72, 72], (128, 72)),
+            (144, 256, [72, 72], (72, 128)),
+            (256, 144, [128, 72], (128, 72)),
+            (64, 48, [184, 138], (64, 48)),
         ] {
             let pixel = [1, 2, 3, 255];
             let icon = Icon {
@@ -350,9 +367,29 @@ mod tests {
                 height,
                 bgra: pixel.repeat((width * height) as usize),
             };
-            let covered = cover(icon, size);
+            let covered = cover(icon, area);
             assert_eq!(covered.dimensions(), expected);
             assert!(covered.pixels().all(|covered| covered.0 == pixel));
+        }
+    }
+
+    #[test]
+    fn wide_and_tall_artwork_is_shown_whole() {
+        for (width, height, expected) in [
+            // Chrome が渡す、YouTube の動画の絵。
+            (150, 83, [236, 131]),
+            (83, 150, [131, 236]),
+            (120, 90, [236, 177]),
+            (300, 300, [236, 236]),
+            (300, 290, [236, 236]),
+            (256, 1, [236, 1]),
+        ] {
+            let artwork = Icon {
+                width,
+                height,
+                bgra: Vec::new(),
+            };
+            assert_eq!(whole(&artwork, 236), expected, "{width}x{height}");
         }
     }
 

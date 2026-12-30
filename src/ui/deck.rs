@@ -1033,7 +1033,7 @@ impl Deck {
             .on_click(cx.listener(move |deck, _, _, cx| deck.control(id, command, cx)))
     }
 
-    /// 一辺が `side` の、曲の絵。なければ、アプリのアイコンを台に載せる。
+    /// 一辺が `side` の場所に置く、曲の絵。なければ、アプリのアイコンを台に載せる。
     fn artwork(
         &mut self,
         now: &NowPlaying,
@@ -1046,17 +1046,28 @@ impl Deck {
         let (icon_pixels, icon_side) = snap(side * ICON_SHARE, scale);
         let (pixels, side) = snap(side, scale);
         if let Some(artwork) = self.player.artwork() {
-            let image = self.icons.artwork(artwork, pixels);
+            let (image, area) = self.icons.artwork(artwork, pixels);
             if now.artwork.is_none()
                 && let Some(icon) = icon
             {
                 // 前の曲の絵が残っている間に、アイコンを読んでおく。
                 self.icons.get(icon, icon_pixels, cx);
             }
-            return img(image)
-                .size(side)
+            // 正方形の場所の中央に置く。場所を絵に合わせると、曲が変わるたびにボタンが動く。
+            let [width, height] = area.map(|side| px(side as f32 / scale));
+            let [left, top] = area.map(|side| px(((pixels - side) / 2) as f32 / scale));
+            let picture = img(image)
+                .absolute()
+                .left(left)
+                .top(top)
+                .w(width)
+                .h(height)
                 .object_fit(ObjectFit::Cover)
-                .rounded(theme.inner_radius)
+                .rounded(theme.inner_radius);
+            return div()
+                .relative()
+                .size(side)
+                .child(picture)
                 .into_any_element();
         }
         let (picture, color) = match icon.map(|icon| self.icons.get(icon, icon_pixels, cx)) {
