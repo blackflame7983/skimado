@@ -4,12 +4,12 @@ use std::{
     collections::HashMap,
     ops::RangeInclusive,
     sync::Arc,
-    time::{Duration, Instant},
+    time::{Duration, Instant, SystemTime},
 };
 
 use async_channel::Sender;
 use gpui::{
-    AnyElement, Bounds, Context, Div, EventEmitter, InteractiveElement as _, IntoElement,
+    AnyElement, Bounds, Context, Div, Edges, EventEmitter, InteractiveElement as _, IntoElement,
     MouseButton, ObjectFit, ParentElement as _, Pixels, PlatformInput, Point, SharedString, Size,
     Stateful, StatefulInteractiveElement as _, Styled as _, StyledImage as _, Task, TouchEvent,
     TouchId, TouchPhase, Window, div, img, linear_color_stop, linear_gradient, point,
@@ -41,8 +41,9 @@ use crate::{
     widgets::{
         self, agents,
         live::{Needs, Values},
-        media::{Layout, Player},
-        part::{self, Part, placed},
+        media::{Layout, Player, Track},
+        part::{self, Align, Part, placed},
+        playhead::clock,
         timer, volume,
     },
 };
@@ -427,6 +428,35 @@ impl Deck {
         let bounds = tile::bounds(tile.place, page.grid, area, self.theme.tile_gap);
         volume::Layout::fit(bounds.size, lines, &self.theme)
             .bar_at(position - bounds.origin, bounds.size)
+    }
+
+    /// 大きさが `area` の今のページの、`position` にある、なぞれる再生位置のバー。その幅も返す。
+    pub(super) fn track_at(
+        &self,
+        position: Point<Pixels>,
+        area: Size<Pixels>,
+    ) -> Option<(TileId, Pixels)> {
+        let page = self.pages.get(self.page());
+        let index = tile::at(position, page, area, self.theme.tile_gap)?;
+        let tile = &page.tiles[index];
+        let Widget::Media { artwork } = tile.widget else {
+            return None;
+        };
+        if !self.player.playhead.can_seek() {
+            return None;
+        }
+        let bounds = tile::bounds(tile.place, page.grid, area, self.theme.tile_gap);
+        let track = Layout::fit(bounds.size, artwork, &self.theme).track()?;
+        let is_inside = track.reach?.contains(&(position - bounds.origin));
+        is_inside.then(|| (TileId::new(self.page(), index), track.bar.size.width))
+    }
+
+    /// 再生中の曲のタイルが見えているか。
+    pub fn shows_media(&self) -> bool {
+        shown(self.slide.position(), self.pages.last()).any(|index| {
+            let mut tiles = self.pages.get(self.pages.id(index)).tiles.iter();
+            tiles.any(|tile| matches!(tile.widget, Widget::Media { .. }))
+        })
     }
 
     /// 進行中の指を中断する。払っていたページは、元の位置へ戻す。
@@ -816,12 +846,15 @@ impl Deck {
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         let now = self.player.now().cloned();
+        let layout = Layout::fit(bounds.size, shows_artwork && now.is_some(), theme);
+        let position = self.player.playhead.at(SystemTime::now());
+        let track = position.zip(layout.track());
         let Layout::Parts {
             artwork,
-            words,
+            mut words,
             stacked,
             buttons,
-        } = Layout::fit(bounds.size, shows_artwork && now.is_some(), theme)
+        } = layout
         else {
             let contents = Contents::fit(bounds.size);
             let symbol = glyph(self.player.symbol(MediaCommand::Toggle), contents.icon);
@@ -845,11 +878,43 @@ impl Deck {
                 self.controls(button, id, command, theme, cx)
             })
             .collect();
+        let track = track.map(|(position, track)| {
+            words = track.words;
+            self.track(position, &track, theme)
+        });
         let text = self.player.words(failure, words.size, stacked, theme);
         self.frame(id, bounds, theme)
             .children(picture)
             .child(placed(words).child(text))
+            .children(track.into_iter().flatten())
             .children(buttons)
+    }
+
+    /// 再生位置のバーと、時刻。
+    fn track(
+        &self,
+        (position, length): (Duration, Duration),
+        track: &Track,
+        theme: &Theme,
+    ) -> Vec<Div> {
+        let mut bar = track.bar;
+        if self.player.playhead.is_held() {
+            // 指で動かしていることを、太さで示す。
+            bar = bar.extend(Edges {
+                top: bar.size.height / 2.,
+                bottom: bar.size.height / 2.,
+                ..Edges::default()
+            });
+        }
+        let mut done = bar;
+        done.size.width *= position.div_duration_f32(length).clamp(0., 1.);
+        let mut parts = vec![Part::fill(bar, theme.track), Part::fill(done, theme.accent)];
+        if let Some(row) = track.times {
+            let time = |align, time| Part::text(row, align, clock(time), px(15.), theme.muted);
+            parts.push(time(Align::Left, position));
+            parts.push(time(Align::Right, length));
+        }
+        parts.into_iter().map(Part::draw).collect()
     }
 
     /// `id` のタイルの枠。

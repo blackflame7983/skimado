@@ -23,7 +23,7 @@ use std::{
     iter, mem,
     ops::RangeInclusive,
     sync::Arc,
-    time::{Duration, Instant},
+    time::{Duration, Instant, SystemTime},
 };
 
 use async_channel::Sender;
@@ -40,7 +40,7 @@ use self::{
     agents::List,
     areas::{Areas, Panel},
     backdrop::{Backdrop, Behind, Painter, Scene},
-    deck::{Control, Deck},
+    deck::{Control, Deck, TileId},
     motion::{Motion, Progress},
     notice::Zone,
     press::SLOP,
@@ -49,6 +49,7 @@ use self::{
     tile::MARGIN,
 };
 use crate::{
+    action,
     app::AppEvent,
     config::{Animation, Config, Edge, Material, Pages, Swipe, trace::Burst},
     platform::{
@@ -63,6 +64,7 @@ use crate::{
         live::{Live, Needs},
         media::Player,
         part::placed,
+        playhead::SEEKING,
         timer::Command,
         volume::entries,
     },
@@ -107,8 +109,8 @@ pub struct DockView {
     swipe: Swipe,
     /// 触れている指か、押しているマウスと、始めた画面。
     finger: Option<(Finger, Entity<Deck>)>,
-    /// 触れ始めた音量の帯と、その幅。
-    slider: Option<(Line, Pixels)>,
+    /// 触れ始めた、音量の帯か再生位置のバー。
+    slider: Option<Slider>,
     /// 触れ始めた一覧。
     list: Option<List>,
     wheel: Wheel,
@@ -128,6 +130,8 @@ pub struct DockView {
     notice: Option<Notice>,
     /// 画面を作り直しても残るように、ここで持つ。
     player: Player,
+    /// 再生位置を進めて、描き直すまで待つ。進んでいて、見えている間だけある。
+    ticking: Option<Task<()>>,
     /// 前の曲の絵を残している間だけある。
     old_artwork: Option<Task<()>>,
     /// 見るだけのウィジェットの値。
@@ -138,6 +142,13 @@ pub struct DockView {
     wallpaper: Backdrop,
     /// リソースの棒を、なめらかに動かすか。
     is_smooth: bool,
+}
+
+/// 左右になぞって値を変えるもの。どれも、最後の値は幅。
+enum Slider {
+    Volume(Line, Pixels),
+    /// 再生位置。
+    Track(TileId, Pixels),
 }
 
 /// AI が設定を変えたことを知らせる札。
@@ -223,6 +234,7 @@ impl DockView {
             failure: None,
             notice: None,
             player: Player::default(),
+            ticking: None,
             old_artwork: None,
             live,
             is_visible: false,
@@ -531,6 +543,28 @@ impl DockView {
             });
         }
         self.follow_live(cx);
+        self.follow_track(cx);
+    }
+
+    /// 再生位置のバーが見えていて、進んでいれば、次の秒で描き直す。
+    fn follow_track(&mut self, cx: &mut Context<Self>) {
+        let dashboard = self.dashboard().filter(|_| self.shows_panel());
+        let dock = self.decks.as_ref().map(|decks| &decks.dock);
+        let mut decks = dock.into_iter().chain(dashboard);
+        let is_shown = self.is_visible && decks.any(|deck| deck.read(cx).shows_media());
+        let next = self.player.playhead.next_second(SystemTime::now());
+        self.ticking = next
+            .filter(|_| is_shown)
+            .map(|next| Self::redraw_in(next, cx));
+    }
+
+    /// `time` が過ぎたら、描き直す。
+    fn redraw_in(time: Duration, cx: &Context<Self>) -> Task<()> {
+        cx.spawn(async move |view, cx| {
+            cx.background_executor().timer(time).await;
+            // 失敗するのは、終了中だけ。
+            let _ = view.update(cx, |_, cx| cx.notify());
+        })
     }
 
     /// 今見えているウィジェットの値だけを読むようにする。
@@ -929,7 +963,12 @@ impl DockView {
 
     /// 再生中の曲を、届いた `now` に変える。
     pub fn play(&mut self, now: Option<(NowPlaying, Remote)>, cx: &mut Context<Self>) {
+        let was_held = self.player.playhead.is_held();
         self.player.update(now);
+        if was_held && !self.player.playhead.is_held() {
+            // なぞっている間に、曲が変わった。残りの動きで、次の曲を動かさない。
+            self.slider = None;
+        }
         if !self.player.has_old_artwork() {
             self.old_artwork = None;
         } else if self.old_artwork.is_none() {
@@ -1042,21 +1081,24 @@ impl DockView {
             )
     }
 
-    /// `touch` で触れ始めた、音量の帯。
+    /// `touch` で触れ始めた、音量の帯か再生位置のバー。
     fn find_slider(
         &self,
         touch: &TouchEvent,
         window: &Window,
         cx: &Context<Self>,
-    ) -> Option<(Line, Pixels)> {
+    ) -> Option<Slider> {
         let (deck, area) = self
             .screens(self.areas(window))
             .find(|(_, area)| area.contains(&touch.position))?;
         let position = touch.position - area.origin;
         let values = self.live.read(cx).values();
+        if let Some((tile, width)) = deck.read(cx).track_at(position, area.size) {
+            return Some(Slider::Track(tile, width));
+        }
         let (index, width) = deck.read(cx).slider_at(position, area.size, values)?;
         let mut entries = entries(&values.sound).into_iter();
-        Some((entries.nth(index)?.line, width))
+        Some(Slider::Volume(entries.nth(index)?.line, width))
     }
 
     /// `touch` で触れ始めた、送れる一覧。
@@ -1120,7 +1162,10 @@ impl DockView {
         };
         let is_followed = {
             let deck = deck.read(cx);
-            deck.slide.is_held() || deck.is_scrolling() || self.live.read(cx).is_sliding()
+            deck.slide.is_held()
+                || deck.is_scrolling()
+                || self.live.read(cx).is_sliding()
+                || self.player.playhead.is_held()
         };
         if !self.panel.is_held() && !is_followed {
             // 払い始めたので、押していたボタンは動かさない。
@@ -1138,14 +1183,24 @@ impl DockView {
                 cx.notify();
             }
             (Axis::Dashboard, None) => {}
-            (Axis::Slider, _) => self.live.update(cx, |live, cx| {
-                if let Some((line, width)) = &self.slider {
+            (Axis::Slider, _) => match self.slider {
+                Some(Slider::Volume(ref line, width)) => self.live.update(cx, |live, cx| {
                     if !live.is_sliding() {
                         live.hold(line.clone());
                     }
-                    live.slide(swipe.travel / *width, cx);
+                    live.slide(swipe.travel / width, cx);
+                }),
+                Some(Slider::Track(tile, width)) => {
+                    let time = SystemTime::now();
+                    self.player.playhead.drag(swipe.travel / width, time);
+                    if released {
+                        self.seek(tile, &deck, time, cx);
+                    }
+                    self.show_player(cx);
+                    cx.notify();
                 }
-            }),
+                None => {}
+            },
             (Axis::List, _) => {
                 if let Some(list) = &self.list {
                     let speed = released.then_some(swipe.speed);
@@ -1161,6 +1216,23 @@ impl DockView {
             }),
         }
         true
+    }
+
+    /// なぞって決めた位置を、再生中のアプリに送る。`tile` は、なぞったタイル。
+    fn seek(
+        &mut self,
+        tile: TileId,
+        deck: &Entity<Deck>,
+        time: SystemTime,
+        cx: &mut Context<Self>,
+    ) {
+        let position = self.player.playhead.drop_at(time);
+        if let Some((position, remote)) = position.zip(self.player.remote()) {
+            let sent = action::seek(remote.clone(), position, cx);
+            deck.update(cx, |_, cx| Deck::report(tile, sent, cx));
+            // 止まっている曲でも、アプリが動かなければ、元の位置に戻す。
+            Self::redraw_in(SEEKING, cx).detach();
+        }
     }
 
     /// 板を、指で持ってから `travel` 進んだ所へ動かす。`length` は、開き切るまでの長さ。
@@ -1213,6 +1285,7 @@ impl DockView {
         let mut decks = self.decks.iter().flat_map(Decks::iter);
         self.panel.is_held()
             || self.live.read(cx).is_sliding()
+            || self.player.playhead.is_held()
             || decks.any(|deck| deck.read(cx).is_touched())
     }
 
@@ -1225,6 +1298,9 @@ impl DockView {
         self.release_edge(false, cx);
         self.waiting.clear();
         self.live.update(cx, Live::let_go);
+        if self.player.playhead.let_go() {
+            self.show_player(cx);
+        }
         if self.panel.is_held() {
             self.panel.put_back(self.animation, Instant::now());
             self.report_closing();
