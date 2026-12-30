@@ -196,7 +196,7 @@ fn face(
     let (symbol, name) = match command {
         Command::Start(minutes) => {
             let parts = length(minutes, bounds.size, theme);
-            return button.children(parts.map(Part::draw));
+            return button.children(parts.into_iter().map(Part::draw));
         }
         Command::Pause => ('\u{F8AE}', text::timer::pause()),
         Command::Resume => ('\u{F5B0}', text::timer::resume()),
@@ -218,7 +218,7 @@ fn face(
 }
 
 /// 大きさが `button` のボタンの中央に、「5 分」と書く。数字だけを大きくする。
-fn length(minutes: u32, button: Size<Pixels>, theme: &Theme) -> [Part; 2] {
+fn length(minutes: u32, button: Size<Pixels>, theme: &Theme) -> Vec<Part> {
     let text = minutes.to_string();
     // 2桁までは、どのボタンの数字も同じ大きさにする。
     let digits = theme
@@ -228,16 +228,24 @@ fn length(minutes: u32, button: Size<Pixels>, theme: &Theme) -> [Part; 2] {
     // 数字の大きさに対する、単位の大きさと、間。
     const UNIT: f32 = 0.44;
     const GAP: f32 = 0.12;
-    let whole = digits.as_f32() + GAP + UNIT;
+    let name = text::timer::minute_unit();
+    let whole = digits.as_f32() + GAP + UNIT * theme.face.width(name, px(1.)).as_f32();
     let font = (button.width * 0.86 / whole)
         .min(button.height * 0.42)
         .min(px(72.));
-    let (unit, gap) = ((font * UNIT).max(part::MIN_TEXT), font * GAP);
-    let widths = [
-        theme.face.width(&text, font),
-        theme.face.width(text::timer::minute_unit(), unit),
-    ];
+    let unit = (font * UNIT).max(part::MIN_TEXT);
+    // 単位をこれより小さくできなければ、数字を縮める。
+    let rest = (button.width - theme.face.width(name, unit)) / (digits.as_f32() + GAP);
+    let font = font.min(rest).max(part::MIN_TEXT);
+    let gap = font * GAP;
+    let widths = [theme.face.width(&text, font), theme.face.width(name, unit)];
     let left = (button.width - widths[0] - gap - widths[1]) / 2.;
+    if left < px(0.) {
+        // それでも入らなければ、数字だけにする。
+        let whole = Bounds::new(Point::default(), button);
+        let number = Part::text(whole, Align::Center, text, font, theme.text);
+        return vec![number.weight(theme.strong)];
+    }
     let column =
         |left: Pixels, width: Pixels| Bounds::new(point(left, px(0.)), size(width, button.height));
     let mut below = column(left + widths[0] + gap, widths[1]);
@@ -245,7 +253,7 @@ fn length(minutes: u32, button: Size<Pixels>, theme: &Theme) -> [Part; 2] {
     let shift = theme.face.baseline_shift(font, unit) * 2.;
     below.origin.y += shift;
     below.size.height -= shift;
-    [
+    vec![
         Part::text(
             column(left, widths[0]),
             Align::Center,
@@ -254,13 +262,7 @@ fn length(minutes: u32, button: Size<Pixels>, theme: &Theme) -> [Part; 2] {
             theme.text,
         )
         .weight(theme.strong),
-        Part::text(
-            below,
-            Align::Center,
-            text::timer::minute_unit(),
-            unit,
-            theme.muted,
-        ),
+        Part::text(below, Align::Center, name, unit, theme.muted),
     ]
 }
 

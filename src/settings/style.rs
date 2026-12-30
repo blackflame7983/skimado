@@ -3,7 +3,16 @@
 use gpui::{App, Pixels, Rgba, Window, px};
 use gpui_kit::component::{Theme, ThemeMode};
 
-pub const FONT: &str = "Yu Gothic UI";
+use crate::text::{self, Language};
+
+/// 画面の書体。
+pub fn font() -> &'static str {
+    match text::language() {
+        Language::Japanese => "Yu Gothic UI",
+        // Yu Gothic UI では、パスの「\」が円記号になる。
+        Language::English => "Segoe UI",
+    }
+}
 
 /// タイトルバーと、左の一覧の地。`0xRRGGBB`。
 pub const SIDE_HEX: u32 = 0x141517;
@@ -84,7 +93,7 @@ const fn color(hex: u32) -> Rgba {
 pub fn apply(cx: &mut App) {
     Theme::change(ThemeMode::Dark, None, cx);
     Theme::update(cx, |theme| {
-        theme.font_family = FONT.into();
+        theme.font_family = font().into();
         theme.radius = RADIUS;
         theme.background = BACKGROUND.into();
         theme.foreground = TEXT.into();

@@ -115,8 +115,12 @@ impl Layout {
     /// 1項目の、名前、補足、数字、棒。
     fn item(&self, gauge: Gauge, cell: Bounds<Pixels>, theme: &Theme) -> Vec<Part> {
         let number = self.number;
-        let (name, words) = (name(gauge.metric), Words::new(gauge.reading));
+        let words = Words::new(gauge.reading);
         let (name_size, line) = (name_size(number), number * NUMBER_LINE);
+        // 名前を上に書くほど細いと、名前だけでも入らないことがある。
+        let name = theme
+            .face
+            .clip(&name(gauge.metric), name_size, cell.size.width);
         let above = match self.stacked {
             true => name_size * NAME_LINE,
             false => Pixels::ZERO,

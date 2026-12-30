@@ -4,7 +4,11 @@ mod text;
 
 use std::{env, fs, path::Path};
 
-const TEXT: &str = "locales/ja.toml";
+/// `src/text.rs` の `Language` の名前と、その文のファイル。最初のものに、ほかを合わせる。
+const TEXTS: [(&str, &str); 2] = [
+    ("Japanese", "locales/ja.toml"),
+    ("English", "locales/en.toml"),
+];
 
 fn main() {
     println!("cargo::rerun-if-changed=build");
@@ -19,9 +23,13 @@ fn main() {
         .manifest_required()
         .expect("アイコンと製品名を入れられません");
 
-    println!("cargo::rerun-if-changed={TEXT}");
-    let source = fs::read_to_string(TEXT).expect("画面の文を読めません");
-    let code = text::functions(&source).unwrap_or_else(|error| panic!("{TEXT}: {error}"));
+    println!("cargo::rerun-if-changed=locales");
+    let sources = TEXTS.map(|(language, path)| {
+        let source = fs::read_to_string(path).expect("画面の文を読めません");
+        let texts = text::read(&source).unwrap_or_else(|error| panic!("{path}: {error}"));
+        (language, texts)
+    });
+    let code = text::functions(&sources).unwrap_or_else(|error| panic!("{error}"));
     let dir = env::var_os("OUT_DIR").expect("Cargo が渡す");
     fs::write(Path::new(&dir).join("text.rs"), code).expect("画面の文を書けません");
 }

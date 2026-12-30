@@ -140,8 +140,12 @@ impl Metrics {
             all_day: text * 1.9,
             head: text * 1.35,
             day_gap: text * 1.1,
-            // 「12/24」は、時刻より広くなることがある。
-            time: face.width("00:00", text).max(face.width("12/24", small)),
+            // 日付は、時刻より広くなることがある。
+            time: (1..=12)
+                .map(|month| Date::new(2026, month, 24).short())
+                .chain([text::events::all_day(), text::events::tomorrow_short()].map(Into::into))
+                .map(|day| face.width(&day, small))
+                .fold(face.width("00:00", text), Pixels::max),
             bar: (text * 0.23).max(px(3.)),
             gap: text * 0.6,
         }
@@ -201,7 +205,10 @@ impl Board<'_> {
         let mut used = px(0.);
         let entries = days.iter().flat_map(|day| {
             // 明日以降の予定には、時刻の前に「明日」や日付を付ける。
-            let when = (day.date != self.today).then(|| short(day.date, self.today));
+            let when = (day.date != self.today).then(|| match day.date == self.today.next() {
+                true => text::events::tomorrow_short().to_owned(),
+                false => day.date.short(),
+            });
             day.entries.iter().map(move |entry| (entry, when.clone()))
         });
         let entries: Vec<_> = entries
@@ -368,7 +375,7 @@ fn next_one(
         (true, _) => text::events::left(span(now.minutes_until(entry.end))),
         (false, true) => String::new(),
         (false, _) if entry.start.date == today => {
-            text::events::left(span(now.minutes_until(entry.start)))
+            text::events::until(span(now.minutes_until(entry.start)))
         }
         (false, _) => format!("{} {}", short(entry.start.date, today), clock(entry.start)),
     };
@@ -507,11 +514,11 @@ fn near(date: Date, today: Date) -> Option<&'static str> {
     }
 }
 
-/// 狭い所に書く日。「明日」か「12/24」。
+/// 短く書く日。「明日」か「12/24」。
 fn short(date: Date, today: Date) -> String {
     match near(date, today) {
         Some(near) => near.to_owned(),
-        None => format!("{}/{}", date.month, date.day),
+        None => date.short(),
     }
 }
 

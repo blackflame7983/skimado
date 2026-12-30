@@ -3,6 +3,8 @@
 use serde::Deserialize;
 use toml::Spanned;
 
+use crate::text::Language;
+
 use super::{
     look::{Colors, IconStyle, Material},
     picture::Fit,
@@ -12,6 +14,7 @@ use super::{
 #[serde(deny_unknown_fields)]
 pub struct Config {
     pub version: Spanned<u32>,
+    pub language: Option<Language>,
     #[serde(default)]
     pub monitor: Monitor,
     #[serde(default)]

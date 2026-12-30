@@ -9,7 +9,7 @@ use super::{
 use crate::{
     config::{Change, Config, Edge, MonitorSelector},
     surface::{self, SelectError, Topology},
-    text,
+    text::{self, Language},
 };
 
 /// ページを変える操作と、ダッシュボードを開閉する操作の名前。払う向きは、ドックの付いた辺で決まる。
@@ -24,6 +24,19 @@ fn swipe_labels(edge: Edge) -> [&'static str; 2] {
             text::general::swipe_dashboard_horizontal(),
         ],
     }
+}
+
+/// 「言語」の選択肢。
+pub fn language_choices() -> Vec<Choice<Option<Language>>> {
+    let auto = Choice {
+        label: text::general::language_auto().into(),
+        value: None,
+    };
+    let languages = Language::ALL.map(|language| Choice {
+        label: language.name().into(),
+        value: Some(language),
+    });
+    [auto].into_iter().chain(languages).collect()
 }
 
 /// 「表示するモニター」の選択肢。自動、メイン、つながっているモニターと、設定にあって、つながっていないモニター。
@@ -102,6 +115,13 @@ impl Settings {
                     why_hidden(&self.config, self.topology()).map(Into::into),
                     self.problem(Field::Monitor),
                     parts::select(&self.monitor, text::general::monitor(), window, cx).w(px(220.)),
+                ),
+                row(
+                    text::general::language(),
+                    None,
+                    self.problem(Field::Language),
+                    parts::select(&self.language, text::general::language(), window, cx)
+                        .w(px(220.)),
                 ),
             ]))
             .child(heading(text::general::controls()))

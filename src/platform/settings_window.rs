@@ -1,13 +1,11 @@
 //! 設定画面のウィンドウ。タイトルバーと枠は、Windows に任せる。
 
-use crate::text;
-
 use std::cell::RefCell;
 
 use raw_window_handle::HasWindowHandle;
 use windows::{
     Win32::{
-        Foundation::{COLORREF, HWND, LPARAM, LRESULT, RECT, WPARAM},
+        Foundation::{COLORREF, HANDLE, HWND, LPARAM, LRESULT, RECT, WPARAM},
         Graphics::Dwm::{
             DWMWA_CAPTION_COLOR, DWMWA_USE_IMMERSIVE_DARK_MODE, DWMWINDOWATTRIBUTE,
             DwmSetWindowAttribute,
@@ -16,15 +14,15 @@ use windows::{
             HiDpi::{GetDpiForWindow, GetSystemMetricsForDpi},
             Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass},
             WindowsAndMessaging::{
-                FindWindowW, GetClientRect, HICON, ICON_BIG, ICON_SMALL, IsIconic, PostMessageW,
-                RegisterWindowMessageW, SM_CXICON, SM_CXSMICON, SW_RESTORE, SendMessageW,
-                SetForegroundWindow, ShowWindow, WM_DISPLAYCHANGE, WM_NCDESTROY,
-                WM_POINTERCAPTURECHANGED, WM_POINTERDOWN, WM_POINTERENTER, WM_POINTERLEAVE,
-                WM_SETICON, WM_SETTINGCHANGE,
+                FindWindowExW, GetClientRect, GetPropW, HICON, ICON_BIG, ICON_SMALL, IsIconic,
+                PostMessageW, RegisterWindowMessageW, RemovePropW, SM_CXICON, SM_CXSMICON,
+                SW_RESTORE, SendMessageW, SetForegroundWindow, SetPropW, ShowWindow,
+                WM_DISPLAYCHANGE, WM_NCDESTROY, WM_POINTERCAPTURECHANGED, WM_POINTERDOWN,
+                WM_POINTERENTER, WM_POINTERLEAVE, WM_SETICON, WM_SETTINGCHANGE,
             },
         },
     },
-    core::{BOOL, HSTRING, Owned, PCWSTR, Result, w},
+    core::{BOOL, Owned, PCWSTR, Result, w},
 };
 
 use super::{
@@ -35,6 +33,8 @@ use super::{
 const SUBCLASS_ID: usize = 1;
 /// ページを求めるメッセージの名前。番号は、`WPARAM` に入れる。
 const ASK: PCWSTR = w!("Skimado.ShowPage");
+/// 設定画面のウィンドウに付ける印の名前。
+const MARK: PCWSTR = w!("Skimado.Settings");
 
 #[derive(Debug)]
 pub enum WindowEvent {
@@ -80,20 +80,31 @@ pub fn install(
     // SAFETY: hwnd を作った UI スレッドから呼んでいる。subclass_proc は関数なので、ずっと有効。
     // hook は subclass_proc が期待する Hook を指し、解放されない。
     unsafe { SetWindowSubclass(hwnd, Some(subclass_proc), SUBCLASS_ID, hook) }.ok()?;
+    // SAFETY: 名前は NUL で終わる定数で、値は、あるかどうかだけを見る。
+    unsafe { SetPropW(hwnd, MARK, Some(HANDLE(hwnd.0))) }?;
     darken(hwnd, caption);
     Ok(())
 }
 
+/// 設定画面のウィンドウを探す。題名は、画面の言語で変わる。
+fn running() -> Option<HWND> {
+    let mut last = None;
+    loop {
+        // SAFETY: クラス名は NUL で終わる定数。前に見つけたウィンドウがなくなっていれば、エラーが返る。
+        let next = unsafe { FindWindowExW(None, last, w!("Zed::Window"), None) }.ok()?;
+        // SAFETY: 無効な HWND を渡してもよい関数で、名前は NUL で終わる定数。
+        if !unsafe { GetPropW(next, MARK) }.is_invalid() {
+            return Some(next);
+        }
+        last = Some(next);
+    }
+}
+
 /// 動いている設定画面を手前に出し、`page` があれば、その番号のページを求める。まだ開いていなければ、何もしない。
 pub fn show_running(page: Option<usize>) {
-    // SAFETY: クラス名とタイトルは NUL で終わる。ほかは、無効な HWND を渡してもよい関数。
+    let Some(hwnd) = running() else { return };
+    // SAFETY: どれも、無効な HWND を渡してもよい関数で、名前は NUL で終わる定数。
     unsafe {
-        let Ok(hwnd) = FindWindowW(
-            w!("Zed::Window"),
-            &HSTRING::from(text::app::settings_title()),
-        ) else {
-            return;
-        };
         if IsIconic(hwnd).as_bool() {
             let _ = ShowWindow(hwnd, SW_RESTORE);
         }
@@ -196,6 +207,8 @@ unsafe extern "system" fn subclass_proc(
     if message == WM_NCDESTROY {
         // SAFETY: SetWindowSubclass に渡したものと同じ関数と番号で外す。
         let _ = unsafe { RemoveWindowSubclass(hwnd, Some(subclass_proc), id) };
+        // SAFETY: まだ生きている自分のウィンドウから、install が付けた印を外す。
+        let _ = unsafe { RemovePropW(hwnd, MARK) };
     }
     // SAFETY: サブクラスプロシージャが受け取った引数を、そのまま次へ渡す。
     let result = unsafe { DefSubclassProc(hwnd, message, wparam, lparam) };

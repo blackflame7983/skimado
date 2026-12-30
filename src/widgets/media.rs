@@ -116,6 +116,7 @@ impl Player {
                 .font_weight(FontWeight::NORMAL)
                 .flex()
                 .flex_wrap()
+                .gap_x(theme.face.width(text::list::space(), size))
                 .text_color(theme.muted)
                 .children(phrases.map(|phrase| div().child(phrase)))
         };

@@ -398,7 +398,7 @@ fn reset(at: u64, now: SystemTime, time: LocalTime) -> Option<String> {
     }
     Some(match days {
         ..7 => text::usage::reset_weekday(date.weekday_name()),
-        _ => text::usage::reset_date(date.month, date.day),
+        _ => text::usage::reset_date(date.short()),
     })
 }
 
@@ -548,7 +548,10 @@ mod tests {
                     // 枠の長さがないと、同じ製品の枠を見分けられない。
                     let marks = marks(&Product::ALL, &values, time(), tile, &theme);
                     let has_length = |part: &&Part| match &part.shape {
-                        Shape::Text { text, .. } => ["5 時間", "5h", "週"].contains(&text.as_str()),
+                        Shape::Text { text, .. } => {
+                            [&text::usage::hours(5), "5h", text::usage::week()]
+                                .contains(&text.as_str())
+                        }
                         _ => false,
                     };
                     assert_eq!(

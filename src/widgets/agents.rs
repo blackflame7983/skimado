@@ -277,7 +277,7 @@ pub fn row_parts(
         let width = theme
             .face
             .width(text::agents::waiting(), title * 0.92)
-            .max(theme.face.width(text::agents::minutes_ago_widest(), small));
+            .max(theme.face.width(text::agents::ago_widest(), small));
         let (over, under) = halves(right - width, right);
         parts.push(Part::text(over, Align::Right, state, title * 0.92, color).weight(theme.strong));
         parts.extend(

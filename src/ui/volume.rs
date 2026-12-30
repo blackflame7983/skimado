@@ -193,6 +193,7 @@ pub(super) const NOTE: Pixels = px(16.);
 pub(super) fn message(bounds: Bounds<Pixels>, phrases: [&'static str; 2], theme: &Theme) -> Div {
     placed(bounds)
         .flex_wrap()
+        .gap_x(theme.face.width(text::list::space(), NOTE))
         .content_center()
         .text_size(NOTE)
         .line_height(px(22.))

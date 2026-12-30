@@ -38,6 +38,12 @@ impl Date {
         text::date::months()[usize::from(self.month - 1)]
     }
 
+    /// 「12/24」。
+    pub fn short(self) -> String {
+        let month = text::date::short_months()[usize::from(self.month - 1)];
+        text::date::month_day(month, self.day)
+    }
+
     /// 「12月24日（木）」。
     pub fn full(self) -> String {
         text::date::full(self.month_name(), self.day, self.weekday_name())

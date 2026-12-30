@@ -46,11 +46,11 @@ use crate::{
     platform::{
         autostart,
         key_recorder::{KeyRecorder, Pressed},
-        launch, monitors, motion,
+        language, launch, monitors, motion,
         settings_window::WindowEvent,
     },
     surface::Topology,
-    text,
+    text::{self, Language},
     widgets::source::{self, Source},
 };
 
@@ -110,6 +110,7 @@ impl Page {
 pub enum Field {
     Autostart,
     Monitor,
+    Language,
     Edge,
     Thickness,
     SwipePages,
@@ -185,6 +186,8 @@ pub struct Settings {
     /// 読めなければ `None`。
     topology: Option<Topology>,
     pub monitor: Choices<MonitorSelector>,
+    /// `None` は、Windows に合わせること。
+    pub language: Choices<Option<Language>>,
     pub thickness: Knob,
     pub radius: Knob,
     pub gap: Knob,
@@ -208,7 +211,7 @@ pub struct Settings {
     recording: Option<Recording>,
     /// どの部品も選ばれていないときに、キーを受け取る。
     focus: FocusHandle,
-    _subscriptions: [Subscription; 3],
+    _subscriptions: [Subscription; 4],
 }
 
 impl Settings {
@@ -221,6 +224,7 @@ impl Settings {
         let mut editor = Editor::new(path);
         let loaded = editor.load_or_create();
         let monitor = cx.new(|cx| SelectState::new(Vec::new(), None, window, cx));
+        let language = cx.new(|cx| SelectState::new(Vec::new(), None, window, cx));
         let focus = cx.focus_handle();
         focus.focus(window, cx);
         let mut settings = Self {
@@ -291,6 +295,12 @@ impl Settings {
                         settings.change(Field::Monitor, Change::Monitor(selector), window, cx);
                     }
                 }),
+                cx.subscribe_in(&language, window, |settings, _, event, window, cx| {
+                    let SelectEvent::Confirm(language) = event;
+                    if let Some(language) = *language {
+                        settings.change(Field::Language, Change::Language(language), window, cx);
+                    }
+                }),
                 cx.on_focus_lost(window, |settings, window, cx| {
                     settings.focus.focus(window, cx);
                 }),
@@ -302,6 +312,7 @@ impl Settings {
                 }),
             ],
             monitor,
+            language,
             focus,
         };
         cx.set_reduce_motion(!motion::is_wanted());
@@ -415,6 +426,9 @@ impl Settings {
             Ok(config) => {
                 self.boards.follow(&self.config, &config);
                 self.config = config;
+                if language::follow(self.config.language) {
+                    self.translate(window, cx);
+                }
                 None
             }
             Err(error) => {
@@ -425,6 +439,19 @@ impl Settings {
         self.follow_config(window, cx);
     }
 
+    /// 言語が変わった。作るときに文を渡した部品を、作り直す。ほかの文は、描くたびに選ぶ。
+    fn translate(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        gpui_kit::component::set_locale(text::language().key());
+        style::apply(cx);
+        window.set_window_title(text::app::settings_title());
+        self.themes = Themes::new(window, cx);
+        self.fonts = Fonts::new(window, cx);
+        self.boards = Boards::new(window, cx);
+        if self.page == Page::Look {
+            self.find_fonts(window, cx);
+        }
+    }
+
     /// 部品の値を、`config` に合わせる。
     fn follow_config(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let config = &self.config;
@@ -433,6 +460,10 @@ impl Settings {
         self.monitor.update(cx, |monitor, cx| {
             monitor.set_items(choices, window, cx);
             monitor.set_selected_value(&config.monitor, window, cx);
+        });
+        self.language.update(cx, |language, cx| {
+            language.set_items(general::language_choices(), window, cx);
+            language.set_selected_value(&config.language, window, cx);
         });
         let thickness = whole::thickness_range(config, topology);
         self.thickness.set_range(thickness, window, cx);

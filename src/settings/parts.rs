@@ -51,7 +51,7 @@ pub fn screen() -> Div {
         .size_full()
         .bg(style::BACKGROUND)
         .text_color(style::TEXT)
-        .font_family(style::FONT)
+        .font_family(style::font())
         .text_size(style::TEXT_SIZE)
         .line_height(relative(1.35))
 }
@@ -407,6 +407,8 @@ pub fn segments<T: Copy + PartialEq + 'static>(
         .iter()
         .map(|&(label, value)| {
             let is_selected = value == selected;
+            // 同じ名前の選択肢が、ほかの行にもあることがある。
+            let id = SharedString::from(format!("{name} {label}"));
             let face = div()
                 .relative()
                 .h(px(28.))
@@ -416,8 +418,8 @@ pub fn segments<T: Copy + PartialEq + 'static>(
                 .rounded(px(4.))
                 .text_color(style::MUTED)
                 .child(label)
-                .when(is_selected, |face| chosen(label, face));
-            let button = pressable(label, format!("{name} {label}"), face, window, cx);
+                .when(is_selected, |face| chosen(id.clone(), face));
+            let button = pressable(id.clone(), id, face, window, cx);
             let choose = choose.clone();
             option(button, is_selected)
                 .disabled(is_disabled)

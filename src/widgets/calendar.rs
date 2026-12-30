@@ -137,7 +137,7 @@ fn month(
             6 => theme.saturday,
             _ => theme.muted,
         };
-        let name = text::date::weekdays()[usize::from(weekday)];
+        let name = text::date::narrow_weekdays()[usize::from(weekday)];
         let size = (text * 0.85).max(MIN_TEXT);
         Part::text(place(column, 0), Align::Center, name, size, color)
     }));
@@ -217,10 +217,10 @@ fn today(date: Date, holidays: bool, inner: Bounds<Pixels>, theme: &Theme) -> Ve
         (area.height * 0.2).clamp(MIN_TEXT, px(24.)).min(px(fit))
     };
     let with_month = text::date::month_weekday(date.month_name(), weekday);
-    let caption = match size_of(&with_month) >= MIN_TEXT {
-        true => with_month,
-        false => weekday.to_owned(),
-    };
+    let mut captions = [with_month, weekday.to_owned()].into_iter();
+    let caption = captions
+        .find(|caption| size_of(caption) >= MIN_TEXT)
+        .unwrap_or_else(|| date.weekday_name().to_owned());
     let small = size_of(&caption);
     let line = small * 1.35;
     let rest = area.height - line;

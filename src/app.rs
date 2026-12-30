@@ -22,6 +22,7 @@ use crate::{
         foreground::FrontWatch,
         fullscreen::{CoverHint, Layer},
         hotkey::Hotkey,
+        language,
         media::{Media, NowPlaying, Remote},
         monitors,
         touch::TouchSample,
@@ -333,6 +334,7 @@ impl Dock {
         let error = match loaded {
             Ok(config) => {
                 is_placed &= config.is_placed_like(&self.config);
+                language::follow(config.language);
                 self.config = config;
                 if self.config.dashboard.is_none() {
                     self.mode = SurfaceMode::Dock;

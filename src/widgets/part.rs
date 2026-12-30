@@ -238,8 +238,13 @@ pub fn setup(kind: Kind, lines: &[&str], inner: Bounds<Pixels>, theme: &Theme) -
 
 #[cfg(test)]
 pub mod tests {
+    use std::iter;
+
     use super::*;
-    use crate::face::{Face, tests::wide};
+    use crate::{
+        face::{Face, tests::wide},
+        text::{self, Language},
+    };
 
     /// ドックとダッシュボードに置ける、いろいろな大きさ。
     pub fn tiles() -> impl Iterator<Item = Size<Pixels>> {
@@ -247,12 +252,21 @@ pub mod tests {
         sides().flat_map(move |width| sides().map(move |height| size(width, height)))
     }
 
-    /// ふつうの書体と、数字とかなの広い書体。
-    pub fn themes() -> [Theme; 2] {
-        [Face::default(), wide()].map(|face| Theme {
-            face,
-            ..Theme::default()
-        })
+    /// ふつうの書体と、数字とかなの広い書体。言語ごとに出し、受け取っている間は、文もその言語になる。
+    pub fn themes() -> impl Iterator<Item = Theme> {
+        let of = |language| {
+            text::speak(language);
+            [Face::default(), wide()].map(|face| Theme {
+                face,
+                ..Theme::default()
+            })
+        };
+        let restored = iter::once_with(|| {
+            text::speak(Language::Japanese);
+            None
+        });
+        let themes = Language::ALL.into_iter().flat_map(of).map(Some);
+        themes.chain(restored).flatten()
     }
 
     /// タイルからはみ出すものと、重なるものと、読めないほど小さい文字がないことを確かめる。
@@ -317,7 +331,7 @@ pub mod tests {
             }
             let tile = size(px(780.), px(208.));
             let parts = setup(Kind::Agents, &lines, inner(tile, &theme), &theme);
-            assert_eq!(texts(&parts), ["AI エージェント", lines[0]]);
+            assert_eq!(texts(&parts), [text::kind::agents(), lines[0]]);
         }
     }
 }

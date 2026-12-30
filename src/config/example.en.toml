@@ -1,0 +1,269 @@
+# Settings for Skimado.
+# Changes apply as soon as you save. If there is a mistake, the dock keeps the last settings and shows the line number.
+
+version = 1
+
+# Language: ja / en. If you leave it out, it follows the display language of Windows.
+# language = "en"
+
+[monitor]
+select = "auto"                     # A second monitor with touch, or else the smallest second monitor. "primary" is the main monitor. To choose by name: { name = "monitor name" }
+
+[dock]
+edge = "bottom"                     # bottom / top / left / right
+thickness = 240                     # From the edge of the screen. Too small a number is an error
+grid = { columns = 12, rows = 2 }   # Number of columns and rows, up to 24 each
+
+# Keys that open or close the dashboard from any app. To use them, delete the # on the next 2 lines.
+# [hotkeys]
+# dashboard = "Ctrl+Alt+D"
+
+# Swipes with a finger, or drags with the mouse. Set the ones you do not use to false.
+# With the dock on the left or right, swipe up or down for pages, and left or right for the dashboard.
+[swipe]
+pages = true                        # Swipe left or right to change pages
+dashboard = true                    # Swipe up from the dock to open the dashboard, and down to close it
+wheel = true                        # Turn the mouse wheel to change pages
+
+# The look. You can leave out any of these.
+[look]
+# Dark: gray / black / navy / forest / sunset / coffee
+# Light: white / mist / paper / wisteria / sakura
+# Raised with shadows: clay (light) / slate (dark)   Wallpaper shows through: dawn / night
+colors = "gray"
+# background = "#17181A"            # Dock color. If left out, it comes from colors. So do the next 3
+# tile = "#26282C"                  # Tile color. Bars and quieter text follow it
+# text = "#F2F2F2"                  # Text color. If you only write tile, a readable color is chosen
+# accent = "#5B9DFF"                # Accent color, for bars, the circle on today, and pressed tiles
+# material = "flat"                 # flat (one color) / soft (raised with shadows) / glass (wallpaper shows through). If left out, it fits colors
+# font = "Segoe UI"                 # Font. If left out, Yu Gothic UI
+icons = "plain"                     # Button icons. plain (as they are) / plate (on a background of the same shape)
+radius = 8                          # Corner radius, from 0 to 24. If left out, it fits colors
+gap = 12                            # Space between tiles, from 4 to 24
+smooth = true                       # Bars such as CPU move smoothly. If false, they change once a second
+
+# Add-ons, for those who need them. Add-ons that are off do not start.
+[plugins]
+amazon_music = false                # Fills in the title, artist, and album art that Amazon Music does not give to Windows, from its notifications
+claude_code = false                 # Shows the status of Claude Code on this PC in "agents"
+codex = false                       # Shows the status of Codex in "agents", and its usage in "usage"
+orca = false                        # Shows the status of agents in Orca in "agents", and the usage of each product in "usage"
+t3_code = false                     # Shows the status of T3 Code conversations in "agents", and the usage of each product in "usage"
+assistant = false                   # Lets Claude Code or Codex, once connected, change the tile layout and theme
+
+# Each [[pages]] is one page. The first page is shown at startup.
+[[pages]]
+id = "main"                         # The name that buttons use to open the page
+
+# Each [[pages.tiles]] is one tile. It goes on the [[pages]] just above it.
+# widget can be one of these 13. You can put any number of each on both the dock and the dashboard.
+#   "button"    A button that does something when pressed
+#   "media"     The track that is playing, and its controls
+#   "volume"    The overall volume, and the volume of each app that is playing sound
+#   "microphone"  Microphone on and off. Press to switch, and slide to change the volume while it is on
+#   "brightness"  The brightness of each monitor. Slide to change it. Only for external monitors with DDC/CI.
+#                 Some monitors do not change while HDR is on
+#   "clock"     Time and date
+#   "timer"     A timer. Every timer tile shows the same one
+#   "calendar"  This month. It can also show Japanese holidays
+#   "events"    Coming events. Add a calendar in Settings > Events to show them
+#   "picture"   Any picture. With a folder, its pictures take turns. You can choose it in Settings
+#   "system"    Usage of the CPU, GPU, memory, and more
+#   "agents"    The status of AI agents. Turn on a product in [plugins] to show it
+#   "usage"     The usage of AI products. Turn on codex, orca, or t3_code in [plugins] to show it
+# Except for "button", the contents fit the span. They cannot have label, icon, or action.
+# They can have these instead. If you leave one out, it has the value written here.
+#   "media"     artwork = true      Show the album art
+#   "clock"     date = true         Show the date
+#               seconds = false     Show the seconds
+#   "timer"     minutes = [3, 5, 10, 25]    Minutes you can press to start. Those that do not fit are left out from the end
+#   "calendar"  holidays = true     Show the colors and names of Japanese holidays
+#               events = true       Show dots in the color of the calendar on days with events
+#   "events"    location = true     Show the location
+#   "picture"   path = 'C:\Pictures\cat.png'   A picture, or a folder of pictures. If left out, nothing is shown
+#               fit = "cover"       cover (fill the tile) / contain (show all of it) / repeat (tile it like a pattern)
+#               align = [50, 50]    Position when the shape differs, across and down. 0 is left and top, 100 is right and bottom
+#               every = 10          With a folder, minutes until the next picture, from 0.5 to 1440
+#               shuffle = false     With a folder, show the pictures in random order
+#   "agents"    replies = true      Show the beginning of the last reply
+#   "usage"     show = ["claude", "codex", "antigravity", "grok", "cursor"]   The products to show, in order
+# Any tile can have its own colors. Those left out are the same as on other tiles.
+#   accent = "#5B9DFF", background = "#26282C", text = "#F2F2F2"
+[[pages.tiles]]
+widget = "button"
+pos = [1, 1]                        # Column and row. The top left is [1, 1]
+span = [1, 2]                       # Width and height. If left out, [1, 1]
+label = "Notepad"
+action = { type = "launch", path = 'C:\Windows\System32\notepad.exe' }
+# Without icon, the button has the icon of what it opens. In ' ', you can write \ in paths as it is.
+# Without action, the button does nothing when pressed.
+# action = { type = "next_page" } makes a button that goes to the next page. After the last page comes the first.
+
+[[pages.tiles]]
+widget = "button"
+pos = [2, 1]
+span = [1, 2]
+label = "Downloads"
+action = { type = "launch", path = 'C:\Windows\explorer.exe', args = ["shell:Downloads"] }
+
+[[pages.tiles]]
+widget = "button"
+pos = [3, 1]
+span = [1, 2]
+label = "Settings"
+icon = { glyph = "E713" }           # A Segoe Fluent Icons code. For a picture: { file = 'path' }
+action = { type = "settings" }       # Opens Skimado settings
+
+[[pages.tiles]]
+widget = "button"
+pos = [4, 1]
+label = "Screenshot"
+icon = { glyph = "E722" }
+action = { type = "keys", keys = "Win+Shift+S" }
+
+[[pages.tiles]]
+widget = "button"
+pos = [4, 2]
+label = "Music"
+icon = { glyph = "E8D6" }
+action = { type = "page", to = "music" }
+
+[[pages.tiles]]
+widget = "button"
+pos = [5, 1]
+span = [1, 2]
+label = "Dashboard"
+icon = { glyph = "F246" }
+action = { type = "dashboard" }     # Opens the [dashboard] below over the whole screen. Press again to close it
+
+# The track that is playing, with previous, play or pause, and next. When small, it leaves out the album art, then previous and next.
+[[pages.tiles]]
+widget = "media"
+pos = [8, 1]
+span = [5, 2]
+
+[[pages]]
+id = "music"
+grid = { columns = 6, rows = 1 }    # Columns and rows of this page only. If left out, grid of [dock]
+
+[[pages.tiles]]
+widget = "button"
+pos = [1, 1]
+label = "Back"
+icon = { glyph = "E72B" }
+action = { type = "page", to = "main" }
+
+[[pages.tiles]]
+widget = "button"
+pos = [2, 1]
+span = [2, 1]
+label = "Play / pause"
+icon = { glyph = "E768" }
+action = { type = "keys", keys = "PlayPause" }
+
+[[pages.tiles]]
+widget = "button"
+pos = [4, 1]
+label = "Mute"
+icon = { glyph = "E74F" }
+action = { type = "keys", keys = "Mute" }
+
+# The dashboard fills the rest of the monitor and keeps the dock in view.
+# Its pages are written like [[pages]]. You cannot switch between them and the pages in [[pages]].
+[dashboard]
+animation = "slide"                 # slide / bounce / none (switches at once)
+grid = { columns = 12, rows = 6 }
+
+[[dashboard.pages]]
+id = "board"
+
+# The time format and the first day of the week are the same as in Windows.
+[[dashboard.pages.tiles]]
+widget = "clock"
+pos = [1, 1]
+span = [4, 2]
+
+[[dashboard.pages.tiles]]
+widget = "calendar"
+holidays = false                    # Set to true to show Japanese holidays
+pos = [1, 3]
+span = [4, 4]
+
+# In show, write what to show, in order. If left out, it has these 4.
+#   "cpu", "gpu", "memory", "vram"
+#   "network"   Download and upload speed
+#   "disk"      Space on the drive with Windows. For other drives, write "disk:D"
+[[dashboard.pages.tiles]]
+widget = "system"
+pos = [5, 1]
+span = [4, 3]
+show = ["cpu", "gpu", "memory", "vram"]
+
+[[dashboard.pages.tiles]]
+widget = "media"
+pos = [5, 4]
+span = [4, 3]
+
+[[dashboard.pages.tiles]]
+widget = "button"
+pos = [9, 1]
+span = [2, 2]
+label = "Mute"
+icon = { glyph = "E74F" }
+action = { type = "keys", keys = "Mute" }
+
+[[dashboard.pages.tiles]]
+widget = "button"
+pos = [11, 1]
+span = [2, 2]
+label = "Volume down"
+icon = { glyph = "E993" }
+action = { type = "keys", keys = "VolumeDown" }
+
+[[dashboard.pages.tiles]]
+widget = "button"
+pos = [9, 3]
+span = [2, 2]
+label = "Volume up"
+icon = { glyph = "E995" }
+action = { type = "keys", keys = "VolumeUp" }
+
+[[dashboard.pages.tiles]]
+widget = "button"
+pos = [11, 3]
+span = [2, 2]
+label = "Monitor settings"
+icon = { glyph = "E7F4" }
+action = { type = "launch", path = "ms-settings:display" }
+
+[[dashboard.pages.tiles]]
+widget = "button"
+pos = [9, 5]
+span = [2, 2]
+label = "Sound"
+icon = { glyph = "E9E9" }
+action = { type = "launch", path = "ms-settings:sound" }
+
+[[dashboard.pages.tiles]]
+widget = "button"
+pos = [11, 5]
+span = [2, 2]
+label = "Task Manager"
+icon = { glyph = "E9D9" }
+action = { type = "keys", keys = "Ctrl+Shift+Esc" }
+
+# Calendars for events. Add them in Settings > Events.
+# The URL is encrypted, so you cannot write it in this file by hand. Once added, it is written after [plugins] like this.
+#   [[calendars]]
+#   name = "Work"                     # A name to tell it apart in Settings. It is not shown on the dock
+#   color = "#5B9DFF"                 # If left out, a color chosen by the order you added it
+#   url = "protected:AQAAANCM..."     # Only this user on this PC can decrypt it
+# After that, events are shown on tiles with widget = "events", and as dots on "calendar" tiles.
+
+# Keys you can write in keys and [hotkeys]
+#   Modifiers: Ctrl, Shift, Alt, Win
+#   Typing: A-Z, 0-9, F1-F24, Enter, Esc, Tab, Space, Backspace
+#   Moving: Up, Down, Left, Right, Home, End, PageUp, PageDown, Insert, Delete
+#   Music: PlayPause, NextTrack, PreviousTrack, VolumeUp, VolumeDown, Mute
+# keys can also be a list to press in order, like keys = ["Ctrl+K", "Ctrl+S"].
+# [hotkeys] needs one of Ctrl, Alt, or Win. F1-F11 and F13-F24 also work on their own.
