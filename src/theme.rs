@@ -23,6 +23,9 @@ const NOTICED: f32 = 1.3;
 const APART: f32 = 1.15;
 /// アイコンと、それを載せる台の中央のコントラストの下限。
 const PLATE: f32 = 1.6;
+/// 押している帯に重ねる、文字の色の濃さ。文字の色に近いほうと、遠いほう。
+const HELD: f32 = 0.14;
+const FAINT: f32 = 0.06;
 /// 黒とのコントラストがこれより低いアイコンは、明るい台に載せる。
 const DIM: f32 = 3.2;
 /// ボタンのアイコンの台に付ける、色合いの強さの上限。
@@ -598,6 +601,30 @@ impl Theme {
             },
             false => mix(self.button, self.text, 0.08),
         }
+    }
+
+    /// 押している帯の、今の音量までの `level` と、残りの `rest` の色。`pressed` の1色で塗ると、音量が最大に
+    /// なったように見える。
+    ///
+    /// 文字の色に近いほうへ、濃く重ねる。同じ濃さで重ねると2色が近づき、境目が消えることがある。
+    pub fn held(&self, level: Rgba, rest: Rgba) -> [Rgba; 2] {
+        let near = contrast(self.text, level) < contrast(self.text, rest);
+        let shares = if near { [HELD, FAINT] } else { [FAINT, HELD] };
+        [self.shaded(level, shares[0]), self.shaded(rest, shares[1])]
+    }
+
+    /// 押している間の、1色だけの帯の色。
+    pub fn held_whole(&self, color: Rgba) -> Rgba {
+        self.shaded(color, HELD)
+    }
+
+    /// 文字の色を `share` だけ重ねた `color`。
+    fn shaded(&self, color: Rgba, share: f32) -> Rgba {
+        let shade = Rgba {
+            a: share,
+            ..self.text
+        };
+        over(shade, color)
     }
 
     /// 透けた `color` を `share` だけ重ねた、タイルの色。
@@ -1203,6 +1230,7 @@ mod tests {
     #[test]
     fn volume_bars_are_readable_on_any_tile_color() {
         let check = |theme: &Theme, name: &str| {
+            let [held, held_rest] = theme.held(theme.level(true), theme.tile);
             for (part, over, under, least) in [
                 ("全体の音量の上の文字", theme.text, theme.level(true), 4.5),
                 (
@@ -1212,6 +1240,8 @@ mod tests {
                     4.5,
                 ),
                 ("消音の上の文字", theme.text, theme.muted_level(), 3.),
+                ("押している音量の上の文字", theme.text, held, 3.),
+                ("押している音量と残り", held, held_rest, 1.1),
                 ("全体の音量と残り", theme.level(true), theme.button, 1.15),
                 ("アプリの音量と残り", theme.level(false), theme.button, 1.15),
                 ("全体の音量とタイル", theme.level(true), theme.tile, 1.15),

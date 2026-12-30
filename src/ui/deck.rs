@@ -9,11 +9,11 @@ use std::{
 
 use async_channel::Sender;
 use gpui::{
-    AnyElement, Bounds, Context, Div, Edges, EventEmitter, InteractiveElement as _, IntoElement,
-    MouseButton, ObjectFit, ParentElement as _, Pixels, PlatformInput, Point, SharedString, Size,
-    Stateful, StatefulInteractiveElement as _, Styled as _, StyledImage as _, Task, TouchEvent,
-    TouchId, TouchPhase, Window, div, img, linear_color_stop, linear_gradient, point,
-    prelude::FluentBuilder as _, px, relative,
+    AnyElement, Background, Bounds, Context, Div, Edges, EventEmitter, InteractiveElement as _,
+    IntoElement, MouseButton, ObjectFit, ParentElement as _, Pixels, PlatformInput, Point,
+    SharedString, Size, Stateful, StatefulInteractiveElement as _, Styled as _, StyledImage as _,
+    Task, TouchEvent, TouchId, TouchPhase, Window, div, img, linear_color_stop, linear_gradient,
+    point, prelude::FluentBuilder as _, px, relative,
 };
 
 use super::{
@@ -428,8 +428,9 @@ impl Deck {
         let bounds = tile::bounds(tile.place, page.grid, area, self.theme.tile_gap);
         match tile.widget {
             Widget::Microphone => {
-                values.sound.microphone?;
-                Some((Line::Microphone, bounds.size.width))
+                // オフの間は、払う操作にする。ページをめくる指で、音が入らないようにする。
+                let volume = values.sound.microphone?;
+                (!volume.is_muted).then_some((Line::Microphone, bounds.size.width))
             }
             Widget::Volume => {
                 let entries = volume::entries(&values.sound);
@@ -982,11 +983,21 @@ impl Deck {
         piece: Option<Piece>,
         theme: &Theme,
     ) -> Stateful<Div> {
+        self.pressable_as(element, id, piece, theme.pressed.into())
+    }
+
+    /// 押している間の地を、`pressed` にする。
+    pub(super) fn pressable_as(
+        &self,
+        element: Stateful<Div>,
+        id: TileId,
+        piece: Option<Piece>,
+        pressed: Background,
+    ) -> Stateful<Div> {
         let target = Target {
             tile: id.index,
             piece,
         };
-        let pressed = theme.pressed;
         element
             .when(self.is_lit(id.page, target), |element| element.bg(pressed))
             .when(!self.is_dragged, |element| {
@@ -1345,6 +1356,14 @@ mod tests {
         let mut needs = Needs::default();
         deck.add_needs(&mut needs);
         assert!(needs.sound);
+        // オフの間は、押せるが、なぞれない。
+        values.sound.microphone = Some(Volume {
+            level: 0.5,
+            is_muted: true,
+        });
+        let position = point(px(240.), px(120.));
+        assert!(deck.target(position, DOCK, &values).is_some());
+        assert_eq!(deck.slider_at(position, DOCK, &values), None);
     }
 
     /// 2列2行のタイルには、分数のボタンが2×2に並ぶ。動いている間は、下に2つ。

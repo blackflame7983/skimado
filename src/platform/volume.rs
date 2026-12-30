@@ -145,7 +145,7 @@ impl Mixer {
         Ok(Self(events))
     }
 
-    /// 音量を 0 から 1 の `level` にする。消音していれば、解く。
+    /// 音量を 0 から 1 の `level` にする。消音していれば、解く。マイクの消音は、解かない。
     pub fn set_level(&self, line: Line, level: f32) {
         self.send(Event::SetLevel(line, level.clamp(0., 1.)));
     }
@@ -444,8 +444,11 @@ impl Board {
             // SAFETY: 渡す GUID は定数。
             unsafe { volume.SetMasterVolumeLevelScalar(level, &OURS) }?;
         }
-        for endpoint in endpoints {
-            endpoint.set_muted(false)?;
+        // なぞっている間に、ほかのアプリがマイクをオフにしたのかもしれない。解くのは、押したときだけ。
+        if *line != Line::Microphone {
+            for endpoint in endpoints {
+                endpoint.set_muted(false)?;
+            }
         }
         self.each(line, |volume| {
             // SAFETY: 渡す GUID は定数。
@@ -1058,10 +1061,13 @@ mod tests {
         }
         wait("ほかからの変更", was_muted);
         assert_eq!(level(), first, "消音では、音量は変わらない");
-        // 同じ音量にするだけでも、オフは解ける。
+        // 音量を変えても、オフのまま。同じ音量にして確かめる。
         mixer.set_muted(Line::Microphone, true);
         mixer.set_level(Line::Microphone, first);
-        wait("音量で解いた", false);
+        wait("オフのまま", true);
+        thread::sleep(SETTLE * 3);
+        // SAFETY: ポインターを渡さない。
+        assert!(unsafe { all.0[0].0.GetMute() }.unwrap().as_bool());
         assert!((level() - first).abs() < 0.001);
     }
 

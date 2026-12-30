@@ -8,7 +8,7 @@ use gpui::{
 use super::{
     deck::{Deck, TileId},
     tile::{self, Contents, glyph},
-    volume::{fill, message},
+    volume::{grounds, message},
 };
 use crate::{
     platform::volume::{Line, Volume},
@@ -47,10 +47,8 @@ impl Deck {
             .child(glyph(if is_muted { OFF } else { ON }, contents.icon));
         let room = bounds.size.width - px(12.);
         let label = microphone_label(is_muted, contents.text, room, theme.face);
-        let ground = theme.tile_fill();
-        let tile = self
-            .frame(id, bounds, theme)
-            .bg(fill(volume, true, ground, ground, theme));
+        let [ground, held] = grounds(volume, theme);
+        let tile = self.frame(id, bounds, theme).bg(ground);
         let tile = tile::fill(tile, &contents, Some(symbol.into_any_element()), label).when(
             bounds.size.height >= TALL && !is_muted,
             |tile| {
@@ -62,6 +60,6 @@ impl Deck {
                 )
             },
         );
-        self.mutes(tile, id, 0, &Line::Microphone, theme, cx)
+        self.mutes(tile, id, 0, &Line::Microphone, held, cx)
     }
 }
