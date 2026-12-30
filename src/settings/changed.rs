@@ -113,8 +113,8 @@ mod tests {
             ("label = \"メモ帳\"", "label = \"メモ\"", (DOCK, Some(0))),
             ("label = \"戻る\"", "label = \"帰る\"", (DOCK, Some(1))),
             (
-                "pos = [4, 1]\nlabel = \"ミュート\"",
-                "pos = [5, 1]\nlabel = \"ミュート\"",
+                "pos = [4, 1]\nlabel = \"消音\"",
+                "pos = [5, 1]\nlabel = \"消音\"",
                 (DOCK, Some(1)),
             ),
             ("label = \"サウンド\"", "label = \"音\"", (BOARD, Some(0))),

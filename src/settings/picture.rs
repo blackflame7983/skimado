@@ -63,7 +63,7 @@ impl Settings {
             })));
         let note = match picture.path.as_deref() {
             Some(path) if picture.is_folder() => {
-                format!("{}（タイルのタップで次の画像）", name_of(path))
+                format!("{}（タイルを押すと次の画像）", name_of(path))
             }
             Some(path) => name_of(path),
             None => "ドックにいつも表示します".into(),

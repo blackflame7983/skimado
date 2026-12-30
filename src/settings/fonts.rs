@@ -175,7 +175,7 @@ fn is_installed(name: FontName, found: &[FontName], system: &TextSystem) -> bool
     // ないものには、どれも同じ、代わりの書体が返る。代わりの書体そのものは、一覧で見分ける。
     let of = |name| system.resolve_font(&font(name));
     let is_listed = |held: &FontName| held.0.eq_ignore_ascii_case(name.0);
-    of(name.0) != of("Skimado にない書体") || found.iter().any(is_listed)
+    of(name.0) != of("Skimado にないフォント") || found.iter().any(is_listed)
 }
 
 /// 数字と英字が、その字の形で出るか。

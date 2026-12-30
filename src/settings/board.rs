@@ -626,7 +626,7 @@ impl Settings {
     fn report_full(&mut self, cx: &mut Context<Self>) {
         self.report(
             Field::Board,
-            "空いているマスがありません。タイルを小さくするか、消してください",
+            "空いているマスがありません。タイルを小さくするか、削除してください",
             cx,
         );
     }

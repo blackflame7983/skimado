@@ -226,7 +226,7 @@ impl Settings {
         if !calendars.is_empty() && !source::is_placed(&[Kind::Events], &self.config) {
             let guide = self.guide(
                 "予定を並べるタイルが、まだありません",
-                "「＋ タイル」から「予定」を足すと、ドックに出ます",
+                "「＋ タイル」から「予定」を追加すると、ドックに出ます",
                 Page::Board(Board::Dock),
                 window,
                 cx,
@@ -438,7 +438,7 @@ impl Settings {
                         None => {
                             return settings.report(
                                 field,
-                                "貼り直す前に、カレンダーが消えました",
+                                "貼り直す前に、カレンダーが削除されました",
                                 cx,
                             );
                         }
@@ -586,9 +586,9 @@ fn how_to() -> Div {
         .px(style::INSET)
         .py(style::INSET)
         .child(parts::spoken(
-            "Google カレンダーの予定を、ドックに出せます。カレンダーごとに、非公開の URL を足します。",
+            "Google カレンダーの予定を、ドックに出せます。カレンダーごとに、非公開の URL を追加します。",
         ))
-        .child(step("1", "パソコンで Google カレンダーを開き、右上の歯車から［設定］を開く"))
+        .child(step("1", "PC で Google カレンダーを開き、右上の歯車から［設定］を開く"))
         .child(step("2", "左の［マイカレンダーの設定］で、カレンダーを選ぶ"))
         .child(step(
             "3",

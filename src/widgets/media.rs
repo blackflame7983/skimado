@@ -88,7 +88,7 @@ impl Player {
         stacked: bool,
         theme: &Theme,
     ) -> Div {
-        // `操作できません` が1行に、`楽曲情報が取得できません` が2行に、必ず収まる大きさにする。
+        // `操作できません` が1行に、`曲の情報を読めません` が2行に、必ず収まる大きさにする。
         // `SMALL` は、ドックのタイルでの上限。
         const SMALL: Pixels = px(26.);
         let title = (area.height / 2.7)
@@ -147,7 +147,7 @@ impl Player {
                             None => SharedString::from(sub),
                         })
                 })),
-            (None, Some(None)) => words.child(notice(["楽曲情報が", "取得できません"])),
+            (None, Some(None)) => words.child(notice(["曲の情報を", "読めません"])),
             (None, None) => words.child(notice(["再生中の曲は", "ありません"])),
         }
     }

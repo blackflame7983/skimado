@@ -65,7 +65,7 @@ const TAP_TIME: Duration = Duration::from_millis(150);
 
 /// 画像をまだ選んでいないタイルに書く文。長い順。
 const NO_PICTURE: [&str; 3] = [
-    "タップして、設定で画像を選びます",
+    "押して、設定で画像を選びます",
     "設定で画像を選びます",
     "未設定",
 ];

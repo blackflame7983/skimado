@@ -49,7 +49,7 @@ fn about(plugin: Plugin) -> About {
         Plugin::Codex => About {
             name: "Codex",
             note: "動いている会話を「AI エージェント」に、使用量を「AI の使用量」に出します。",
-            needs: "Codex のコマンドを入れて、サインインしておき、タイルを置きます。アプリ、端末、VS Code の\
+            needs: "Codex のコマンドを入れて、サインインしておき、タイルを置きます。アプリ、ターミナル、VS Code の\
                     会話が出ます。許可を待っているときも「作業中」と出ます",
             reads: "公式のコマンド codex app-server の答え。題名（なければ最初の頼み）、フォルダー、状態、\
                     会話を始めたアプリの名前、使用量だけで、続きの会話は読みません",
@@ -68,7 +68,7 @@ fn about(plugin: Plugin) -> About {
             note: "T3 Code の会話を「AI エージェント」に、Claude などの使用量を「AI の使用量」に出します。",
             needs: "T3 Code を動かしておき、タイルを置きます。片付けた会話は出ません",
             reads: "この PC の T3 Code の答え。題名、プロジェクトの名前、状態、使用量。読み取りだけの鍵を\
-                    「Skimado」の名前で作り、使い終わると消します",
+                    「Skimado」の名前で作り、使い終わると削除します",
             sends: "ありません",
         },
     }
@@ -125,7 +125,7 @@ impl Settings {
                 .iter()
                 .map(|&kind| format!("「{}」", items::about(kind).name));
             let names = names.collect::<Vec<_>>().join("か");
-            let note = format!("「＋ タイル」から{names}を足すと、ドックに出ます");
+            let note = format!("「＋ タイル」から{names}を追加すると、ドックに出ます");
             let page = Page::Board(Board::Dock);
             let label = format!("{} を出すタイルが、まだありません", about.name);
             self.guide(label, note, page, window, cx)

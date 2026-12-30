@@ -26,7 +26,10 @@ const TALL: Pixels = px(260.);
 const TINT: f32 = 0.18;
 
 /// カレンダーが1つもないときの文。
-const MISSING: [&str; 2] = ["押して、設定の「予定」でカレンダーを足す", "押して設定する"];
+const MISSING: [&str; 2] = [
+    "押して、設定の「予定」でカレンダーを追加する",
+    "押して設定する",
+];
 
 /// `location` は、場所を出すか。
 pub fn parts(

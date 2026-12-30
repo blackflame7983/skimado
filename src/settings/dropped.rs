@@ -134,9 +134,11 @@ impl Settings {
             }
             None => {
                 let problem = match over.count {
-                    1 => "空いているマスがありません。タイルを小さくするか、消してください".into(),
+                    1 => {
+                        "空いているマスがありません。タイルを小さくするか、削除してください".into()
+                    }
                     count => format!(
-                        "{count} 個を置けるだけの、空いているマスがありません。数を減らすか、タイルを消してください"
+                        "{count} 個を置けるだけの、空いているマスがありません。数を減らすか、タイルを削除してください"
                     ),
                 };
                 self.report(Field::Board, problem, cx);

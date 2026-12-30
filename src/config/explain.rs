@@ -12,7 +12,7 @@ const SYNTAX: [(&str, &str); 19] = [
     ),
     ("key with no value", "項目の名前のあとに、「=」がありません"),
     ("extra `=`", "「=」が多すぎます"),
-    ("unexpected leading zero", "数字の前の 0 を消してください"),
+    ("unexpected leading zero", "数字の前の 0 を削除してください"),
     ("invalid basic string", "文字を閉じる \" がありません"),
     ("invalid literal string", "文字を閉じる ' がありません"),
     ("missing escaped value", BACKSLASH),
@@ -103,13 +103,13 @@ fn wrong_value(message: &str) -> Option<String> {
 /// 項目が足りないか、多い。
 fn miscounted(message: &str) -> Option<String> {
     if message == "duplicate key" {
-        return Some("同じ項目が、2回書いてあります。どちらかを消してください".into());
+        return Some("同じ項目が、2回書いてあります。どちらかを削除してください".into());
     }
     if message.starts_with("wanted exactly 1 element") {
         return Some("{ } の中には、項目を1つだけ書いてください".into());
     }
     let name = message.strip_prefix("missing field `")?.strip_suffix('`')?;
-    Some(format!("「{name}」がありません。書き足してください"))
+    Some(format!("「{name}」がありません。追加してください"))
 }
 
 #[cfg(test)]

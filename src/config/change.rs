@@ -320,8 +320,8 @@ pos = [3, 1]
             ),
             (
                 Change::SwipePages(false),
-                "pages = true                        # 左右に払って、ページを変える",
-                "pages = false                        # 左右に払って、ページを変える",
+                "pages = true                        # 左右にスワイプして、ページを変える",
+                "pages = false                        # 左右にスワイプして、ページを変える",
             ),
             (
                 Change::Wheel(false),
@@ -330,8 +330,8 @@ pos = [3, 1]
             ),
             (
                 Change::SwipeDashboard(false),
-                "dashboard = true                    # ドックから上へ払って、ダッシュボードを開く。下へ払うと閉じる",
-                "dashboard = false                    # ドックから上へ払って、ダッシュボードを開く。下へ払うと閉じる",
+                "dashboard = true                    # ドックから上へスワイプして、ダッシュボードを開く。下へスワイプすると閉じる",
+                "dashboard = false                    # ドックから上へスワイプして、ダッシュボードを開く。下へスワイプすると閉じる",
             ),
             (
                 Change::Animation(Animation::Bounce),
@@ -360,8 +360,8 @@ pos = [3, 1]
             ),
             (
                 Change::Smooth(false),
-                "smooth = true                       # CPU などの棒を、なめらかに伸び縮みさせる。false なら、1秒ごとに変わる",
-                "smooth = false                       # CPU などの棒を、なめらかに伸び縮みさせる。false なら、1秒ごとに変わる",
+                "smooth = true                       # CPU などのバーを、なめらかに伸び縮みさせる。false なら、1秒ごとに変わる",
+                "smooth = false                       # CPU などのバーを、なめらかに伸び縮みさせる。false なら、1秒ごとに変わる",
             ),
             (
                 Change::Plugin(Plugin::AmazonMusic, true),

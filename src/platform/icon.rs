@@ -94,7 +94,7 @@ fn is_image(source: &str) -> bool {
 
 /// `bitmap` の画素。
 pub(super) fn pixels(bitmap: &HBITMAP) -> Result<Icon> {
-    let failed = || Error::new(E_FAIL, "絵の画素を読めませんでした");
+    let failed = || Error::new(E_FAIL, "画像の画素を読めませんでした");
     let mut shape = BITMAP::default();
     // SAFETY: 渡す大きさは、書き込み先の shape の大きさと同じ。
     let written = unsafe {

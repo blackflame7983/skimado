@@ -104,6 +104,8 @@ version = "0.62"
 embed-resource = "3"
 
 [dev-dependencies]
+# 画面に出す文を、ソースから集める試験に使う。
+proc-macro2 = "1"
 # 画面を出さないウィンドウに、マウスや指の知らせを送る試験に使う。
 gpui = { version = "=0.3.0", default-features = false, features = ["test-support"] }
 
