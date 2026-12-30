@@ -5,11 +5,12 @@ use std::{collections::HashMap, fs, io, path::PathBuf};
 use windows::{
     Win32::{
         Devices::Display::{
+            DISPLAYCONFIG_DEVICE_INFO_GET_ADVANCED_COLOR_INFO,
             DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME, DISPLAYCONFIG_DEVICE_INFO_GET_TARGET_NAME,
-            DISPLAYCONFIG_DEVICE_INFO_HEADER, DISPLAYCONFIG_MODE_INFO, DISPLAYCONFIG_PATH_INFO,
-            DISPLAYCONFIG_SOURCE_DEVICE_NAME, DISPLAYCONFIG_TARGET_DEVICE_NAME,
-            DisplayConfigGetDeviceInfo, GetDisplayConfigBufferSizes, QDC_ONLY_ACTIVE_PATHS,
-            QueryDisplayConfig,
+            DISPLAYCONFIG_DEVICE_INFO_HEADER, DISPLAYCONFIG_GET_ADVANCED_COLOR_INFO,
+            DISPLAYCONFIG_MODE_INFO, DISPLAYCONFIG_PATH_INFO, DISPLAYCONFIG_SOURCE_DEVICE_NAME,
+            DISPLAYCONFIG_TARGET_DEVICE_NAME, DisplayConfigGetDeviceInfo,
+            GetDisplayConfigBufferSizes, QDC_ONLY_ACTIVE_PATHS, QueryDisplayConfig,
         },
         Foundation::{ERROR_ACCESS_DENIED, LPARAM, RECT, WIN32_ERROR},
         Graphics::Gdi::{
@@ -46,24 +47,24 @@ pub fn use_physical_pixels() {
 const NAMELESS: &str = "?";
 
 pub fn topology() -> Result<Topology> {
-    let names = match display_names() {
+    let screens = match screens() {
         // リモート接続の間は取れない。名前がなくても、タッチの有無でモニターを選べる。
         Err(error) if error.code() == ERROR_ACCESS_DENIED.to_hresult() => None,
-        names => Some(names?),
+        screens => Some(screens?),
     };
     let touch = touch_monitors()?;
     let monitors = handles()?
         .into_iter()
         .map(|handle| {
             let info = monitor_info(handle)?;
+            let screen = screens.as_ref().map(|screens| {
+                let screen = screens.get(&string(&info.szDevice));
+                screen.cloned().unwrap_or_default()
+            });
             Ok(Monitor {
                 id: MonitorId(handle.0 as isize),
-                name: names.as_ref().map(|names| {
-                    names
-                        .get(&string(&info.szDevice))
-                        .cloned()
-                        .unwrap_or_default()
-                }),
+                is_hdr: screen.as_ref().is_some_and(|screen| screen.is_hdr),
+                name: screen.map(|screen| screen.name),
                 rect: info.monitorInfo.rcMonitor.into(),
                 dpi: dpi(handle)?,
                 primary: info.monitorInfo.dwFlags & MONITORINFOF_PRIMARY != 0,
@@ -185,8 +186,37 @@ fn dpi(handle: HMONITOR) -> Result<u32> {
     Ok(x)
 }
 
-/// `\\.\DISPLAY1` の形の名前から、EDID の表示名を引く表。
-fn display_names() -> Result<HashMap<String, String>> {
+/// 映している相手。
+#[derive(Clone, Default)]
+struct Screen {
+    /// EDID の表示名。
+    name: String,
+    is_hdr: bool,
+}
+
+/// HDR で映しているか。広色域で映しているだけのものは、含まない。
+fn is_hdr(path: &DISPLAYCONFIG_PATH_INFO) -> Result<bool> {
+    const ENABLED: u32 = 1 << 1;
+    const WIDE_COLOR: u32 = 1 << 2;
+    let mut color = DISPLAYCONFIG_GET_ADVANCED_COLOR_INFO {
+        header: DISPLAYCONFIG_DEVICE_INFO_HEADER {
+            r#type: DISPLAYCONFIG_DEVICE_INFO_GET_ADVANCED_COLOR_INFO,
+            size: size_of::<DISPLAYCONFIG_GET_ADVANCED_COLOR_INFO>() as u32,
+            adapterId: path.targetInfo.adapterId,
+            id: path.targetInfo.id,
+        },
+        ..Default::default()
+    };
+    // SAFETY: ヘッダーの種類と大きさが color の型と一致する。
+    let status = unsafe { DisplayConfigGetDeviceInfo((&raw mut color).cast()) };
+    WIN32_ERROR(status as u32).ok()?;
+    // SAFETY: どちらの読み方でも、同じ大きさの整数。
+    let bits = unsafe { color.Anonymous.value };
+    Ok(bits & (ENABLED | WIDE_COLOR) == ENABLED)
+}
+
+/// `\\.\DISPLAY1` の形の名前から、映している相手を引く表。
+fn screens() -> Result<HashMap<String, Screen>> {
     let (mut path_count, mut mode_count) = (0, 0);
     // SAFETY: 書き込み先は2つともローカル変数。
     unsafe { GetDisplayConfigBufferSizes(QDC_ONLY_ACTIVE_PATHS, &mut path_count, &mut mode_count) }
@@ -236,7 +266,13 @@ fn display_names() -> Result<HashMap<String, String>> {
             WIN32_ERROR(status as u32).ok()?;
             Ok((
                 string(&source.viewGdiDeviceName),
-                string(&target.monitorFriendlyDeviceName),
+                Screen {
+                    name: string(&target.monitorFriendlyDeviceName),
+                    is_hdr: is_hdr(path).unwrap_or_else(|error| {
+                        log::debug!("HDR かどうかを読めません: {error}");
+                        false
+                    }),
+                },
             ))
         })
         .collect()

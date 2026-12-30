@@ -17,6 +17,8 @@ use crate::{
 
 /// 音量のタイルで、見えていれば十分とみなす行の数。全体と、アプリ3つ。
 const LINES: usize = 4;
+/// 明るさのタイルに出したい、モニターの数。
+const SCREENS: usize = 2;
 /// エージェントのタイルで、見えていれば十分とみなす行の数。
 const ROWS: usize = 3;
 /// 使用量のタイルで、見えていれば十分とみなす枠の数。選んだ順に並ぶので、後ろのものは、なくても困らない。
@@ -83,6 +85,14 @@ pub fn sight(widget: &Widget, tile: Size<Pixels>, theme: &Theme) -> Sight {
             };
             let share = [0.35, 0.55, 0.8, 0.95, 1.][shown.min(LINES)];
             Sight::new(share, "アプリごとの音量", [320., 230.])
+        }
+        Widget::Brightness => {
+            let shown = match volume::Layout::rows(tile, SCREENS, theme) {
+                volume::Layout::Bars { bars, .. } => bars.len(),
+                volume::Layout::Whole | volume::Layout::Large { .. } => 0,
+            };
+            let share = [0.5, 0.75, 1.][shown.min(SCREENS)];
+            Sight::new(share, "2台目からのモニターの明るさ", [300., 150.])
         }
         Widget::Microphone => {
             let contents = Contents::fit(tile);

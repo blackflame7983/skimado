@@ -441,6 +441,7 @@ fn widget(
         Kind::System => Widget::View(View::System(system::metrics(source, show)?)),
         Kind::Volume => Widget::Volume,
         Kind::Microphone => Widget::Microphone,
+        Kind::Brightness => Widget::Brightness,
         Kind::Timer => Widget::Timer(timer::minutes(source, minutes)?),
         Kind::Agents => Widget::Agents {
             replies: is_on(replies, true),
@@ -1216,6 +1217,7 @@ action = { type = "page", to = "main" }
             ("media", "artwork = false", Widget::Media { artwork: false }),
             ("volume", "", Widget::Volume),
             ("microphone", "", Widget::Microphone),
+            ("brightness", "", Widget::Brightness),
             ("timer", "", Widget::Timer(vec![3, 5, 10, 25])),
             ("timer", "minutes = [90, 1]", Widget::Timer(vec![90, 1])),
             (

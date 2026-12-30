@@ -3,6 +3,7 @@
 mod agents;
 mod areas;
 mod backdrop;
+mod brightness;
 mod deck;
 pub mod icons;
 pub mod material;
@@ -54,15 +55,15 @@ use crate::{
     app::AppEvent,
     config::{Animation, Config, Edge, Material, Pages, Swipe, trace::Burst},
     platform::{
+        brightness::Target,
         media::{NowPlaying, Remote},
-        volume::Line,
         wallpaper::Mirror,
         wheel,
     },
     surface::PhysRect,
     theme::Theme,
     widgets::{
-        live::{Live, Needs},
+        live::{Dial, Live, Needs},
         media::Player,
         part::placed,
         playhead::SEEKING,
@@ -146,7 +147,7 @@ pub struct DockView {
 
 /// 左右になぞって値を変えるもの。どれも、最後の値は幅。
 enum Slider {
-    Volume(Line, Pixels),
+    Dial(Dial, Pixels),
     /// 再生位置。
     Track(TileId, Pixels),
 }
@@ -349,6 +350,12 @@ impl DockView {
             self.strip = (edge, thickness);
             cx.notify();
         }
+    }
+
+    /// 明るさを変えるモニターを決める。画面に並べる順。
+    pub fn set_targets(&mut self, targets: Vec<Target>, cx: &mut Context<Self>) {
+        self.live
+            .update(cx, |live, cx| live.set_targets(targets, cx));
     }
 
     /// ドックのあるモニターと、その中のドックの場所を決める。隠れたら `None`。
@@ -1081,7 +1088,7 @@ impl DockView {
             )
     }
 
-    /// `touch` で触れ始めた、音量の帯か再生位置のバー。
+    /// `touch` で触れ始めた、音量か明るさの帯か、再生位置のバー。
     fn find_slider(
         &self,
         touch: &TouchEvent,
@@ -1096,8 +1103,8 @@ impl DockView {
         if let Some((tile, width)) = deck.read(cx).track_at(position, area.size) {
             return Some(Slider::Track(tile, width));
         }
-        let (line, width) = deck.read(cx).slider_at(position, area.size, values)?;
-        Some(Slider::Volume(line, width))
+        let (dial, width) = deck.read(cx).slider_at(position, area.size, values)?;
+        Some(Slider::Dial(dial, width))
     }
 
     /// `touch` で触れ始めた、送れる一覧。
@@ -1183,9 +1190,9 @@ impl DockView {
             }
             (Axis::Dashboard, None) => {}
             (Axis::Slider, _) => match self.slider {
-                Some(Slider::Volume(ref line, width)) => self.live.update(cx, |live, cx| {
+                Some(Slider::Dial(ref dial, width)) => self.live.update(cx, |live, cx| {
                     if !live.is_sliding() {
-                        live.hold(line.clone());
+                        live.hold(dial.clone());
                     }
                     live.slide(swipe.travel / width, cx);
                 }),

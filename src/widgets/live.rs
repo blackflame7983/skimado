@@ -20,6 +20,7 @@ use crate::{
     platform::{
         alarm::Alarm,
         apps,
+        brightness::{Dimmer, Report, Screen, Target},
         clock::{self, LocalTime},
         system::{Meter, Reading},
         volume::{Line, Mixer, Sound, Volume},
@@ -28,6 +29,7 @@ use crate::{
         agents::{self, Agent, Board, Feed, Usage, Wants},
         process::Running,
     },
+    surface::MonitorId,
 };
 
 /// 読み始めてから、最初の値を読むまでの時間。使用率は、この間の値になる。
@@ -57,6 +59,8 @@ pub struct Values {
     pub schedule: Schedule,
     /// 音量。アプリは、画面に並べる順。隠れても、前に読めたものは残る。
     pub sound: Sound,
+    /// 明るさを変えられるモニター。まだ読んでいなければ `None`。隠れても、前に読めたものは残る。
+    pub screens: Option<Vec<Screen>>,
     pub timer: Timer,
     /// AI エージェント。画面に並べる順。隠れても、前に読めたものは残る。
     pub agents: Arc<[Agent]>,
@@ -105,6 +109,16 @@ impl Values {
             from: 0.,
             is_high: false,
         })
+    }
+
+    fn screen(&self, monitor: MonitorId) -> Option<&Screen> {
+        let mut screens = self.screens.iter().flatten();
+        screens.find(|screen| screen.monitor == monitor)
+    }
+
+    fn screen_mut(&mut self, monitor: MonitorId) -> Option<&mut Screen> {
+        let mut screens = self.screens.iter_mut().flatten();
+        screens.find(|screen| screen.monitor == monitor)
     }
 
     /// 棒を、今描くコマまで動かす。まだ動いていれば `true`。
@@ -192,6 +206,8 @@ pub struct Needs {
     pub events: bool,
     /// 音量を使うタイルが見えているか。
     pub sound: bool,
+    /// 明るさのタイルが見えているか。
+    pub brightness: bool,
     /// タイマーのタイルが見えているか。
     pub timer: bool,
     /// AI エージェントのタイルが見えているか。
@@ -223,12 +239,17 @@ pub struct Live {
     meter: Option<Task<()>>,
     events: Option<Task<()>>,
     mixer: Option<(Mixer, Task<()>)>,
-    /// 指かマウスが、音量の帯か、エージェントの一覧を押しているか。
+    dimmer: Option<(Dimmer, Task<()>)>,
+    /// 明るさを調べるモニター。
+    targets: Vec<Target>,
+    /// 指かマウスが、音量や明るさの帯か、エージェントの一覧を押しているか。
     is_pressed: bool,
-    /// 音量をなぞっている間だけある。
-    slide: Option<Slide>,
+    /// 音量か明るさをなぞっている間だけある。
+    slide: Option<Slide<Dial>>,
     /// 押している間に届いた音量。押した行が動かないように、離してから出す。
     waiting: Option<Sound>,
+    /// 押している間に届いた明るさ。
+    waiting_screens: Option<Report>,
     /// タイマーが動いている間だけある。タイルが見えていなくても、時間になるまで続ける。
     countdown: Option<Task<()>>,
     /// タイマーのボタンが入れ替わった時刻。
@@ -244,6 +265,13 @@ pub struct Live {
     sources: Vec<Source>,
     /// アイコンのあるアプリを探す処理。一度だけ行う。
     brands: Option<Task<()>>,
+}
+
+/// 左右になぞって変えるもの。
+#[derive(Debug, Clone, PartialEq)]
+pub enum Dial {
+    Volume(Line),
+    Brightness(MonitorId),
 }
 
 /// AI の製品と、それを動かすアプリの、アイコンを取り出すアプリの名前。前にあるものを優先する。
@@ -323,6 +351,9 @@ impl Live {
         }
         if self.needs.sound != last.sound {
             self.mixer = self.needs.sound.then(|| Self::listen(cx)).flatten();
+        }
+        if self.needs.brightness != last.brightness {
+            self.follow_screens(cx);
         }
         if self.needs.timer != last.timer {
             self.count_down(cx);
@@ -601,6 +632,57 @@ impl Live {
         cx.notify();
     }
 
+    /// 明るさを調べるモニターを変える。画面に並べる順。
+    pub fn set_targets(&mut self, targets: Vec<Target>, cx: &Context<Self>) {
+        if self.targets != targets {
+            self.targets = targets;
+            self.follow_screens(cx);
+        }
+    }
+
+    /// 見えていれば、今のモニターの明るさを読み始める。
+    fn follow_screens(&mut self, cx: &Context<Self>) {
+        // 前のものに頼んだ分は、済んでから終わる。
+        self.waiting_screens = None;
+        self.dimmer = (self.needs.brightness && !self.targets.is_empty())
+            .then(|| Self::watch_screens(self.targets.clone(), cx))
+            .flatten();
+    }
+
+    fn watch_screens(targets: Vec<Target>, cx: &Context<Self>) -> Option<(Dimmer, Task<()>)> {
+        let (sender, received) = async_channel::unbounded();
+        let dimmer = Dimmer::start(targets, move |report| {
+            // 受け手がなくなるのは、タイルが隠れたときだけ。
+            let _ = sender.try_send(report);
+        })
+        .inspect_err(|error| log::error!("明るさを読むスレッドを作れません: {error}"))
+        .ok()?;
+        let task = cx.spawn(async move |live, cx| {
+            while let Ok(report) = received.recv().await {
+                let updated = live.update(cx, |live, cx| live.light(report, cx));
+                if updated.is_err() {
+                    return;
+                }
+            }
+        });
+        Some((dimmer, task))
+    }
+
+    /// 届いた明るさに変える。
+    fn light(&mut self, report: Report, cx: &mut Context<Self>) {
+        // 頼んだばかりのものがあれば、そのあとの知らせを待つ。
+        let is_latest = |(dimmer, _): &(Dimmer, _)| dimmer.is_latest(&report);
+        if !self.dimmer.as_ref().is_some_and(is_latest) {
+            return;
+        }
+        if self.is_pressed {
+            self.waiting_screens = Some(report);
+            return;
+        }
+        self.values.screens = Some(report.screens);
+        cx.notify();
+    }
+
     /// 指かマウスで、画面のどこかが押された。`let_go` まで、並びを変えない。
     pub fn press(&mut self) {
         self.is_pressed = true;
@@ -615,11 +697,13 @@ impl Live {
         self.slide.is_some()
     }
 
-    /// `line` の音量を、なぞり始める。
-    pub fn hold(&mut self, line: Line) {
-        if let Some(Volume { level, .. }) = volume::volume(&self.values.sound, &line) {
-            self.slide = Some(Slide::new(line, level));
-        }
+    /// `dial` を、なぞり始める。
+    pub fn hold(&mut self, dial: Dial) {
+        let level = match &dial {
+            Dial::Volume(line) => volume::volume(&self.values.sound, line).map(|now| now.level),
+            Dial::Brightness(monitor) => self.values.screen(*monitor).map(|now| now.level),
+        };
+        self.slide = level.map(|level| Slide::new(dial, level));
     }
 
     /// なぞり始めてから、帯の幅の `share` だけ右へ動いた。
@@ -630,11 +714,24 @@ impl Live {
         if !slide.follow(share) {
             return;
         }
-        let (line, level) = (slide.line.clone(), slide.level);
-        let is_muted = false;
-        volume::set_volume(&mut self.values.sound, &line, Volume { level, is_muted });
-        if let Some((mixer, _)) = &self.mixer {
-            mixer.set_level(line, level);
+        let level = slide.level;
+        match slide.what.clone() {
+            Dial::Volume(line) => {
+                let is_muted = false;
+                volume::set_volume(&mut self.values.sound, &line, Volume { level, is_muted });
+                if let Some((mixer, _)) = &self.mixer {
+                    mixer.set_level(line, level);
+                }
+            }
+            Dial::Brightness(monitor) => {
+                if let Some(screen) = self.values.screen_mut(monitor) {
+                    screen.level = level;
+                    screen.is_fixed = false;
+                }
+                if let Some((dimmer, _)) = &mut self.dimmer {
+                    dimmer.set(monitor, level);
+                }
+            }
         }
         cx.notify();
     }
@@ -649,12 +746,18 @@ impl Live {
         let slide = self.slide.take();
         if let Some(mut sound) = self.waiting.take() {
             // 届いたのは、なぞり終える前のものかもしれない。
-            if let Some(Slide { line, .. }) = slide
+            if let Some(Slide {
+                what: Dial::Volume(line),
+                ..
+            }) = slide
                 && let Some(last) = volume::volume(&self.values.sound, &line)
             {
                 volume::set_volume(&mut sound, &line, last);
             }
             self.hear(sound, cx);
+        }
+        if let Some(report) = self.waiting_screens.take() {
+            self.light(report, cx);
         }
     }
 

@@ -6,6 +6,7 @@ pub mod alarm;
 pub mod appbar;
 pub mod apps;
 pub mod autostart;
+pub mod brightness;
 pub mod clock;
 mod com;
 pub mod foreground;
