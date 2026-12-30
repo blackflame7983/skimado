@@ -1,23 +1,28 @@
-//! 画面に重ねて出す、アプリの一覧と、絵の一覧。
+//! 画面に重ねて出す、タイルの中身の一覧、アプリの一覧、絵の一覧。
 
-use std::{iter, ops::Range};
+use std::{
+    iter,
+    ops::Range,
+    time::{Duration, Instant},
+};
 
 use gpui::{
-    AnyElement, App, AppContext as _, Context, Div, Entity, EventEmitter, FocusHandle,
-    InteractiveElement as _, IntoElement, MouseButton, ParentElement as _, Pixels, Render, Role,
-    ScrollHandle, ScrollStrategy, SharedString, Stateful, StatefulInteractiveElement as _,
+    AnyElement, App, AppContext as _, ClickEvent, Context, Div, Entity, EventEmitter, FocusHandle,
+    InteractiveElement as _, IntoElement, MouseButton, ParentElement as _, Pixels, Point, Render,
+    Role, ScrollHandle, ScrollStrategy, SharedString, Stateful, StatefulInteractiveElement as _,
     Styled as _, Subscription, UniformListScrollHandle, Window, div, font, img, point,
     prelude::FluentBuilder as _, px, rgba, uniform_list,
 };
 use gpui_kit::{
-    base::Dialog,
+    base::{Dialog, DialogChangeReason},
     component::{
-        input::{InputEvent, InputState, MoveDown, MoveLeft, MoveRight, MoveUp},
+        input::{Escape, InputEvent, InputState, MoveDown, MoveLeft, MoveRight, MoveUp},
         scroll::ScrollableElement as _,
     },
 };
 
 use super::{
+    board::Spot,
     parts,
     style::{self, TOUCHABLE},
     symbols::{SYMBOLS, Symbol},
@@ -33,6 +38,7 @@ use crate::{
         icons::{HasIcons, IconImage, Icons, snap},
         tile::glyph,
     },
+    widgets::items::{self, about},
 };
 
 const WIDTH: Pixels = px(620.);
@@ -40,10 +46,15 @@ const MAX_HEIGHT: Pixels = px(600.);
 /// 一覧の上下に残す、後ろの画面の高さ。
 const AROUND: Pixels = px(56.);
 const PADDING: Pixels = px(12.);
+/// 続けて2回押したとみなす、いちばん長い間。Windows の既定の値。
+const DOUBLE: Duration = Duration::from_millis(500);
 /// アプリの1行の高さ。
 const ROW: Pixels = px(44.);
 /// アプリのアイコンと、絵の大きさ。
 const PICTURE: Pixels = px(24.);
+/// タイルの種類の一覧の、1行の数。
+const KINDS: usize = 5;
+const KIND: Pixels = px(60.);
 /// 絵の一覧の、1行の数。
 const COLUMNS: usize = 6;
 const CELL: Pixels = px(68.);
@@ -51,8 +62,10 @@ const CELL: Pixels = px(68.);
 /// 一覧から選んだものの使い道。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Purpose {
-    /// アプリを開くボタンを足す。
-    Add,
+    /// ここにタイルを足す。
+    Add(Spot),
+    /// 選んだタイルの中身にする。
+    Swap,
     /// 選んだボタンの、開くものにする。
     Target,
     /// 選んだボタンの、アイコンにする。
@@ -62,7 +75,7 @@ pub enum Purpose {
 /// 一覧を出している間の状態。破棄すると、読んだアイコンも消える。
 pub struct Opened {
     chooser: Entity<Chooser>,
-    purpose: Purpose,
+    pub purpose: Purpose,
     /// 閉じたあとに、キーを受け取るもの。
     before: Option<FocusHandle>,
     _subscription: Subscription,
@@ -84,7 +97,7 @@ impl Settings {
             return;
         }
         let before = window.focused(cx);
-        let chooser = cx.new(|cx| Chooser::new(purpose == Purpose::Icon, window, cx));
+        let chooser = cx.new(|cx| Chooser::new(purpose, window, cx));
         let subscription = cx.subscribe_in(&chooser, window, |settings, _, closed, window, cx| {
             settings.close_chooser(closed, window, cx);
         });
@@ -106,17 +119,26 @@ impl Settings {
         if let Some(before) = opened.before {
             before.focus(window, cx);
         }
-        match closed {
-            Closed::Empty => {}
-            Closed::App(app) if opened.purpose == Purpose::Add => {
-                let action = Action::Launch {
-                    path: app.target.clone(),
-                    args: Vec::new(),
-                };
-                self.add(Kind::Button, &app.name, Some(&action), window, cx);
+        let (kind, label, action) = match closed {
+            Closed::Empty => return,
+            Closed::Kind(kind) => (*kind, about(*kind).name, None),
+            Closed::App(app) if opened.purpose == Purpose::Target => {
+                return self.set_target(app.target.clone(), &app.name, window, cx);
             }
-            Closed::App(app) => self.set_target(app.target.clone(), &app.name, window, cx),
-            Closed::Symbol(glyph) => self.set_icon(&Icon::Glyph(*glyph), window, cx),
+            Closed::App(app) => {
+                let path = app.target.clone();
+                let args = Vec::new();
+                let action = Action::Launch { path, args };
+                (Kind::Button, app.name.as_str(), Some(action))
+            }
+            Closed::Symbol(glyph) => {
+                return self.set_icon(&Icon::Glyph(*glyph), window, cx);
+            }
+        };
+        match opened.purpose {
+            Purpose::Add(spot) => self.add(spot, kind, label, action.as_ref(), window, cx),
+            Purpose::Swap => self.swap(kind, label, action.as_ref(), window, cx),
+            Purpose::Target | Purpose::Icon => {}
         }
     }
 
@@ -131,6 +153,7 @@ impl Settings {
 /// 一覧を閉じた知らせ。選んだものがあれば、それも伝える。
 enum Closed {
     Empty,
+    Kind(Kind),
     App(InstalledApp),
     Symbol(char),
 }
@@ -144,6 +167,8 @@ enum Apps {
 
 enum List {
     Apps {
+        /// 上に並べる、タイルの種類。アプリだけを選ぶときは `None`。
+        kinds: Option<Vec<Kind>>,
         all: Apps,
         /// 見つかったものの、`all` の中の番号。
         found: Vec<usize>,
@@ -169,6 +194,7 @@ pub struct Chooser {
     at: usize,
     icons: Icons,
     focus: FocusHandle,
+    opened: Instant,
     _subscription: Subscription,
 }
 
@@ -181,10 +207,11 @@ impl HasIcons for Chooser {
 }
 
 impl Chooser {
-    fn new(is_symbols: bool, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let hint = match is_symbols {
-            true => "アイコンを探す（E714 のような番号でも）",
-            false => "アプリを探す",
+    fn new(purpose: Purpose, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let hint = match purpose {
+            Purpose::Icon => "アイコンを探す（E714 のような番号でも）",
+            Purpose::Target => "アプリを探す",
+            Purpose::Add(_) | Purpose::Swap => "表示する内容かアプリを探す",
         };
         let input = cx.new(|cx| InputState::new(window, cx).placeholder(hint));
         input.update(cx, |input, cx| input.focus(window, cx));
@@ -194,14 +221,15 @@ impl Chooser {
                 InputEvent::PressEnter { .. } => chooser.choose(chooser.at, cx),
                 _ => {}
             });
-        let list = match is_symbols {
-            true => List::Symbols {
+        let list = match purpose {
+            Purpose::Icon => List::Symbols {
                 lines: symbol_lines("", |_| false),
                 scroll: ScrollHandle::new(),
             },
-            false => {
+            Purpose::Add(_) | Purpose::Swap | Purpose::Target => {
                 Self::read_apps(cx);
                 List::Apps {
+                    kinds: (purpose != Purpose::Target).then(|| items::ADDABLE.into()),
                     all: Apps::Reading,
                     found: Vec::new(),
                     scroll: UniformListScrollHandle::new(),
@@ -214,6 +242,7 @@ impl Chooser {
             at: 0,
             icons: Icons::default(),
             focus: cx.focus_handle(),
+            opened: Instant::now(),
             _subscription: subscription,
         }
     }
@@ -252,12 +281,21 @@ impl Chooser {
     fn search(&mut self, cx: &mut Context<Self>) {
         let query = self.input.read(cx).value();
         match &mut self.list {
-            List::Apps { all, found, scroll } => {
+            List::Apps {
+                kinds,
+                all,
+                found,
+                scroll,
+            } => {
                 let apps = match all {
                     Apps::Read(apps) => &apps[..],
                     Apps::Reading | Apps::Failed(_) => &[],
                 };
                 let words = words(&query);
+                if let Some(kinds) = kinds {
+                    *kinds = items::ADDABLE.into();
+                    kinds.retain(|&kind| has_words(&fold(&kind_words(kind)), &words));
+                }
                 *found = (0..apps.len())
                     .filter(|&index| has_words(&apps[index].1, &words))
                     .collect();
@@ -275,7 +313,13 @@ impl Chooser {
     /// 1行ごとの、選べるものの数。
     fn counts(&self) -> Vec<usize> {
         match &self.list {
-            List::Apps { found, .. } => vec![1; found.len()],
+            List::Apps { kinds, found, .. } => {
+                let kinds = kinds.iter().flat_map(|kinds| kinds.chunks(KINDS));
+                kinds
+                    .map(<[_]>::len)
+                    .chain(iter::repeat_n(1, found.len()))
+                    .collect()
+            }
             List::Symbols { lines, .. } => lines
                 .iter()
                 .map(|line| match line {
@@ -291,7 +335,14 @@ impl Chooser {
         self.at = stepped(&counts, self.at, step);
         if let Some((line, _)) = line_of(&counts, self.at) {
             match &self.list {
-                List::Apps { scroll, .. } => scroll.scroll_to_item(line, ScrollStrategy::Nearest),
+                List::Apps { kinds, scroll, .. } => {
+                    let above = kinds
+                        .as_ref()
+                        .map_or(0, |kinds| kinds.len().div_ceil(KINDS));
+                    if let Some(line) = line.checked_sub(above) {
+                        scroll.scroll_to_item(line, ScrollStrategy::Nearest);
+                    }
+                }
                 List::Symbols { scroll, .. } => scroll.scroll_to_item(line),
             }
         }
@@ -302,13 +353,17 @@ impl Chooser {
     fn choose(&self, at: usize, cx: &mut Context<Self>) {
         let chosen = match &self.list {
             List::Apps {
-                all: Apps::Read(apps),
-                found,
-                ..
-            } => found
-                .get(at)
-                .map(|&index| Closed::App(apps[index].0.clone())),
-            List::Apps { .. } => None,
+                kinds, all, found, ..
+            } => {
+                let kinds = kinds.as_deref().unwrap_or_default();
+                match (at.checked_sub(kinds.len()), all) {
+                    (None, _) => Some(Closed::Kind(kinds[at])),
+                    (Some(at), Apps::Read(apps)) => found
+                        .get(at)
+                        .map(|&index| Closed::App(apps[index].0.clone())),
+                    (Some(_), Apps::Reading | Apps::Failed(_)) => None,
+                }
+            }
             List::Symbols { lines, .. } => {
                 let mut symbols = lines.iter().flat_map(|line| match line {
                     Line::Heading(_) => &[][..],
@@ -356,6 +411,26 @@ fn stepped(counts: &[usize], at: usize, step: Step) -> usize {
         Step::Down => (line + 1..counts.len()).find(is_filled),
     };
     line.map_or(at, |line| first(line) + column.min(counts[line] - 1))
+}
+
+/// 種類を探すときに見る、名前と、ほかの言葉。
+fn kind_words(kind: Kind) -> String {
+    let words = match kind {
+        Kind::Button => "フォルダー ファイル web サイト url キー",
+        Kind::Media => "音楽 プレーヤー ジャケット",
+        Kind::Volume => "スピーカー 消音",
+        Kind::Microphone => "消音 通話",
+        Kind::Brightness => "明るさ 画面",
+        Kind::Clock => "時刻 日付",
+        Kind::Timer => "時間 アラーム",
+        Kind::Calendar => "日付 祝日",
+        Kind::Events => "スケジュール カレンダー",
+        Kind::System => "cpu gpu メモリ ディスク ネットワーク",
+        Kind::Agents => "claude codex",
+        Kind::Usage => "claude codex 残り",
+        Kind::Picture => "写真 スライドショー gif",
+    };
+    format!("{} {words}", about(kind).name)
 }
 
 fn words(query: &str) -> Vec<String> {
@@ -433,11 +508,18 @@ impl Chooser {
             .rounded(style::RADIUS)
             .hover(|option| option.bg(style::FIELD))
             .when(at == self.at, |option| option.bg(style::FAINT))
-            .on_click(cx.listener(move |chooser, _, _, cx| chooser.choose(at, cx)))
+            .on_click(cx.listener(move |chooser, event: &ClickEvent, _, cx| {
+                // 一覧を出した所での、続けての2回目で、下に来たものを選ばない。
+                if event.click_count() < 2 {
+                    chooser.choose(at, cx);
+                }
+            }))
     }
 
+    /// 見つかったアプリの、`row` 番目の行。`at` は、選ぶための番号。
     fn app_row(
         &mut self,
+        row: usize,
         at: usize,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -450,7 +532,7 @@ impl Chooser {
         else {
             return None;
         };
-        let app = &apps[*found.get(at)?].0;
+        let app = &apps[*found.get(row)?].0;
         let name = SharedString::from(&app.name);
         let (pixels, side) = snap(PICTURE, window.scale_factor());
         let picture = match self.icons.get(&app.target, pixels, cx) {
@@ -466,6 +548,29 @@ impl Chooser {
             .child(div().flex_none().size(side).children(picture))
             .child(div().flex_1().min_w_0().truncate().child(name));
         Some(row)
+    }
+
+    /// タイルの種類を、何行かに並べたもの。
+    fn kinds(&self, kinds: &[Kind], cx: &mut Context<Self>) -> Div {
+        let mut lines = Vec::new();
+        for (line, kinds) in kinds.chunks(KINDS).enumerate() {
+            let mut cells = Vec::with_capacity(KINDS);
+            for (column, &kind) in kinds.iter().enumerate() {
+                let about = about(kind);
+                let cell = self
+                    .option(line * KINDS + column, about.name.into(), cx)
+                    .flex_col()
+                    .justify_center()
+                    .gap(px(4.))
+                    .w((WIDTH - PADDING * 2.) / KINDS as f32)
+                    .h(KIND)
+                    .child(glyph(about.symbol, PICTURE))
+                    .child(about.name);
+                cells.push(cell);
+            }
+            lines.push(div().flex().children(cells));
+        }
+        div().flex_none().children(lines)
     }
 
     /// `first` は、行の最初のものの番号。
@@ -492,7 +597,39 @@ impl Chooser {
         }
     }
 
+    /// タイルの種類があれば、上に残して、下のアプリだけをスクロールする。
     fn list(&self, cx: &mut Context<Self>) -> AnyElement {
+        let kinds = match &self.list {
+            List::Apps {
+                kinds: Some(kinds), ..
+            } if !kinds.is_empty() => kinds,
+            _ => return self.rows(cx),
+        };
+        let heading = |text| parts::heading(text).flex_none().mt(px(4.)).px(px(6.));
+        let has_rows = !matches!(
+            &self.list,
+            List::Apps { all: Apps::Read(_), found, .. } if found.is_empty()
+        );
+        let apps = has_rows.then(|| {
+            div()
+                .flex()
+                .flex_col()
+                .flex_1()
+                .min_h_0()
+                .child(heading("アプリを開くボタン").mt(px(12.)))
+                .child(div().flex_1().min_h_0().child(self.rows(cx)))
+        });
+        div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .child(heading("表示する内容"))
+            .child(self.kinds(kinds, cx))
+            .children(apps)
+            .into_any_element()
+    }
+
+    fn rows(&self, cx: &mut Context<Self>) -> AnyElement {
         let message = |text: SharedString| {
             let message = parts::small(text).size_full().p(px(16.)).text_center();
             message.into_any_element()
@@ -506,10 +643,16 @@ impl Chooser {
                 ..
             } => message(problem.clone()),
             _ if self.counts().is_empty() => message("見つかりません".into()),
-            List::Apps { found, scroll, .. } => {
-                let rows = cx.processor(|chooser, range: Range<usize>, window, cx| {
+            List::Apps {
+                kinds,
+                found,
+                scroll,
+                ..
+            } => {
+                let above = kinds.as_ref().map_or(0, Vec::len);
+                let rows = cx.processor(move |chooser, range: Range<usize>, window, cx| {
                     range
-                        .filter_map(|at| chooser.app_row(at, window, cx))
+                        .filter_map(|row| chooser.app_row(row, above + row, window, cx))
                         .collect::<Vec<_>>()
                 });
                 let rows = uniform_list("apps", found.len(), rows)
@@ -550,8 +693,10 @@ impl Chooser {
 
 impl Render for Chooser {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let (label, is_symbols) = match &self.list {
-            List::Apps { .. } => ("アプリを探す", false),
+        // 横にも並ぶ一覧では、← と → でも選ぶ。
+        let (label, is_wide) = match &self.list {
+            List::Apps { kinds: Some(_), .. } => ("表示する内容を選ぶ", true),
+            List::Apps { kinds: None, .. } => ("アプリを探す", false),
             List::Symbols { .. } => ("アイコンを探す", true),
         };
         let close = div()
@@ -595,6 +740,8 @@ impl Render for Chooser {
             .font_family(style::FONT)
             .text_size(style::TEXT_SIZE)
             .shadow_lg()
+            // 後ろの画面に渡すと、書きかけの文字を戻す操作になり、一覧が閉じない。
+            .on_action(cx.listener(|_, _: &Escape, _, cx| cx.emit(Closed::Empty)))
             // 欄に打ちながら、一覧を動かす。
             .capture_action(cx.listener(|chooser, _: &MoveUp, _, cx| {
                 cx.stop_propagation();
@@ -604,7 +751,7 @@ impl Render for Chooser {
                 cx.stop_propagation();
                 chooser.step(Step::Down, cx);
             }))
-            .when(is_symbols, |popup| {
+            .when(is_wide, |popup| {
                 popup
                     // 書いた文字があれば、欄の中を動く。
                     .capture_action(cx.listener(|chooser, _: &MoveLeft, _, cx| {
@@ -628,13 +775,24 @@ impl Render for Chooser {
         Dialog::new(cx)
             .focus_handle(self.focus.clone())
             .accessibility_label(label)
-            .backdrop(div().size_full().bg(rgba(0x0000_0099)))
-            .popup(popup)
+            .backdrop(parts::enter(
+                "backdrop",
+                div().size_full().bg(rgba(0x0000_0099)),
+                Point::default(),
+            ))
+            .popup(parts::enter("popup", popup, parts::RISE))
             // Enter は、欄が受け取っている。
             .on_ok(|_, _, _| false)
-            .on_open_change(move |_, _, _, cx| {
+            .on_open_change(move |_, reason, _, cx| {
                 // 失敗するのは、もう閉じたときだけ。
-                let _ = chooser.update(cx, |_, cx| cx.emit(Closed::Empty));
+                let _ = chooser.update(cx, |chooser, cx| {
+                    // 見本を続けて2回押したときの2回目で、出したばかりの一覧を閉じない。
+                    let is_second = reason == DialogChangeReason::BackdropPress
+                        && chooser.opened.elapsed() < DOUBLE;
+                    if !is_second {
+                        cx.emit(Closed::Empty);
+                    }
+                });
             })
     }
 }

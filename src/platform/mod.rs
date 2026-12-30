@@ -22,6 +22,7 @@ pub mod launch;
 pub mod log_file;
 pub mod media;
 pub mod monitors;
+pub mod motion;
 mod network;
 pub mod package;
 pub mod picture;

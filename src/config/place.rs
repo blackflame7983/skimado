@@ -151,6 +151,32 @@ impl Page {
             .unwrap_or(place)
     }
 
+    /// 空いているマス `from` を角にして、`to` のマスのほうへ広げた場所。どちらも、列と行。
+    ///
+    /// タイルに当たれば、空いている中で、`to` にいちばん近づく大きさにする。
+    pub fn spread(&self, from: [u8; 2], to: [u8; 2]) -> Place {
+        let [width, height] = [0, 1].map(|side| from[side].abs_diff(to[side]) + 1);
+        let start = |side: usize, length: u8| match to[side] < from[side] {
+            true => from[side] + 1 - length,
+            false => from[side],
+        };
+        let at = |(width, height)| Place {
+            column: start(0, width),
+            row: start(1, height),
+            width,
+            height,
+        };
+        let far = |place: &Place| {
+            let [x, y] = [width - place.width, height - place.height].map(i32::from);
+            x * x + y * y
+        };
+        sizes(width, height)
+            .map(at)
+            .filter(|&place| self.is_free(place, None))
+            .min_by_key(far)
+            .unwrap_or(at((1, 1)))
+    }
+
     /// 幅 `width`、高さ `height` のタイルを置ける場所。入らなければ、縮めて試す。
     ///
     /// いちばん広く取れる大きさで、上の行から探す。
@@ -404,5 +430,22 @@ mod tests {
             self::page(3, 1, &[[1, 1, 3, 1]]).without(Line::Column),
             None
         );
+    }
+
+    #[test]
+    fn blank_area_grows_toward_the_pointer_and_stops_at_tiles() {
+        // 3 列目の下の段だけに、タイルがある。
+        let page = page(5, 3, &[[3, 2, 1, 1]]);
+        for (from, to, expected) in [
+            ([1, 1], [1, 1], [1, 1, 1, 1]),
+            ([1, 1], [5, 1], [1, 1, 5, 1]),
+            ([2, 3], [1, 1], [1, 1, 2, 3]),
+            ([5, 3], [4, 1], [4, 1, 2, 3]),
+            // 3 列目に当たる手前で止まる。
+            ([1, 2], [4, 2], [1, 2, 2, 1]),
+            ([5, 2], [1, 2], [4, 2, 2, 1]),
+        ] {
+            assert_eq!(page.spread(from, to), at(expected), "{from:?} {to:?}");
+        }
     }
 }

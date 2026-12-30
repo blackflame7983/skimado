@@ -25,7 +25,7 @@ use super::{
     Event,
     about::Reference,
     assistant::Client,
-    board::Boards,
+    board::{Boards, Turned},
     button,
     calendars::Calendars,
     changed,
@@ -46,7 +46,7 @@ use crate::{
     platform::{
         autostart,
         key_recorder::{KeyRecorder, Pressed},
-        launch, monitors,
+        launch, monitors, motion,
         settings_window::WindowEvent,
     },
     surface::Topology,
@@ -294,6 +294,7 @@ impl Settings {
                     settings.focus.focus(window, cx);
                 }),
                 cx.observe_window_activation(window, |settings, window, cx| {
+                    cx.set_reduce_motion(!motion::is_wanted());
                     if !window.is_window_active() {
                         settings.finish_recording(window, cx);
                     }
@@ -302,6 +303,7 @@ impl Settings {
             monitor,
             focus,
         };
+        cx.set_reduce_motion(!motion::is_wanted());
         settings.read_monitors();
         settings.show(loaded, window, cx);
         settings
@@ -738,6 +740,8 @@ impl Settings {
             self.scroll = ScrollHandle::new();
             // 前のページでの理由。
             self.problem = None;
+            // 中身は、ページの全体と一緒に動く。
+            self.boards.turned = Turned::default();
         }
         self.page = page;
         match page {
@@ -797,13 +801,18 @@ impl Settings {
             Page::Plugins => self.plugins_page(window, cx),
             Page::About => self.about(window, cx),
         };
-        let head = (self.page == Page::Look).then(|| self.look_head(window, cx));
+        let head = (self.page == Page::Look).then(|| {
+            let head = self.look_head(window, cx);
+            div().child(parts::enter("head", head, parts::RISE))
+        });
         // 低いウィンドウで残すと、下の設定が少ししか見えない。
         let stays = window.viewport_size().height >= px(640.);
         let (above, within) = match stays {
             true => (head, None),
             false => (None, head),
         };
+        let id = self.page.id();
+        let contents = parts::enter(id, div().child(contents), parts::RISE);
         let contents = div()
             .flex_none()
             .min_h_full()
@@ -813,7 +822,7 @@ impl Settings {
             .children(within.map(|head| head.mb(px(16.))))
             .child(match self.page {
                 Page::Board(_) => contents,
-                _ => contents.max_w(style::COLUMN),
+                _ => contents.map_element(|contents| contents.max_w(style::COLUMN)),
             });
         let area = div()
             .id(self.page.id())

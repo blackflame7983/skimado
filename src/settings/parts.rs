@@ -1,13 +1,14 @@
 //! 設定画面の部品。動きとキーボードの操作は `gpui-kit` に任せ、見た目をここで決める。
 
-use std::{ops::RangeInclusive, rc::Rc};
+use std::{ops::RangeInclusive, rc::Rc, time::Duration};
 
 use gpui::{
-    AccessibleAction, App, AppContext as _, Bounds, Context, Div, ElementId, Entity, FocusHandle,
-    Focusable as _, FontWeight, Hsla, InteractiveElement as _, IntoElement, ParentElement as _,
-    Pixels, Rgba, Role, SharedString, StatefulInteractiveElement as _, Styled as _, Subscription,
-    Text, Window, div, hsla, linear_color_stop, linear_gradient, point,
-    prelude::FluentBuilder as _, px, relative, size,
+    AccessibleAction, Animation, AnimationElement, AnimationExt as _, App, AppContext as _, Bounds,
+    Context, Div, ElementId, Entity, FocusHandle, Focusable as _, FontWeight, Hsla,
+    InteractiveElement as _, IntoElement, ParentElement as _, Pixels, Point, Rgba, Role,
+    SharedString, StatefulInteractiveElement as _, Styled, Subscription, Text, Window, div,
+    ease_out_quint, hsla, linear_color_stop, linear_gradient, point, prelude::FluentBuilder as _,
+    px, relative, size,
 };
 use gpui_kit::{
     base::{
@@ -33,6 +34,11 @@ pub const TRASH: char = '\u{E74D}';
 
 /// 高さ 34 px の部品を、`TOUCHABLE` まで広げる分。中に、一回り小さいものを入れるときの縁も、同じにする。
 const REACH: Pixels = px(3.);
+
+/// 出てきたものが、落ち着くまでの時間。
+const ENTER: Duration = Duration::from_millis(180);
+/// 下から少し上がって出てくるときの、始まりのずれ。
+pub const RISE: Point<Pixels> = Point::new(px(0.), px(8.));
 
 /// 2枚の板を横に並べる、最小の幅。
 const PAIR: Pixels = px(660.);
@@ -118,6 +124,25 @@ pub fn panel(heading: &'static str, rows: impl IntoIterator<Item = Div>) -> Div 
                 .font_weight(FontWeight::SEMIBOLD),
         )
         .child(card(rows))
+}
+
+/// `from` だけずれた所から、薄い状態で始まり、すぐに落ち着く。`id` が変わるたびに、始めからになる。
+///
+/// 並べ方は変えないので、動いている間も、押せる所は変わらない。Windows の「アニメーション効果」がオフなら、動かない。
+pub fn enter<E: Styled + IntoElement + 'static>(
+    id: impl Into<ElementId>,
+    element: E,
+    from: Point<Pixels>,
+) -> AnimationElement<E> {
+    let animation = Animation::new(ENTER).with_easing(ease_out_quint());
+    element.with_animation(id, animation, move |element, at| {
+        let rest = 1. - at;
+        element
+            .relative()
+            .left(from.x * rest)
+            .top(from.y * rest)
+            .opacity(at)
+    })
 }
 
 /// 2枚の板を横に並べる。`width` に並ばなければ、縦に並べる。
