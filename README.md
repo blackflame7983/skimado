@@ -13,12 +13,14 @@
 
 <sub>下のサブモニターは、実際のアプリを動かして撮影したものです。上の画面は説明用のイメージです。</sub>
 
+日本語 · [English](README.en.md) · [简体中文](README.zh-CN.md)
+
 </div>
 
 > [!NOTE]
 > インストーラーはまだありません。Microsoft Store で配布する予定で、今は[ソースからビルド](#はじめる)すると使えます。
 
-[できること](#できること) · [はじめる](#はじめる) · [プライバシー](#プライバシー) · [今の制限](#今の制限) · [English](#english)
+[できること](#できること) · [はじめる](#はじめる) · [プライバシー](#プライバシー) · [今の制限](#今の制限)
 
 ## なぜ作ったか
 
@@ -258,7 +260,7 @@ Skimado は [MCP](https://modelcontextprotocol.io/) サーバーとして動き�
 
 ## プライバシー
 
-使い方の記録は集めていません。更新の確認や広告のための通信もしません。
+使い方の記録は集めていません。更新の確認や広告のための通信もしません。詳しくは[プライバシーポリシー](docs/privacy.md)にあります。
 
 | データ | 保存先 |
 | --- | --- |
@@ -278,7 +280,7 @@ Amazon Music の追加機能には、Windows の通知を読む許可が必要�
 ## 今の制限
 
 - 画面の言語は、日本語、英語、中国語（簡体字）です。Windows の表示言語に合わせ、設定画面の「全般」でも選べます。英語と中国語は AI で訳したものです。不自然な所があれば、[Issue](https://github.com/blackflame7983/skimado/issues) で教えてください。
-- モニターが1台だけのときは、ドックの代わりに設定画面が開きます。「表示するモニター」で「メインモニター」を選ぶとドックが出ます。
+- モニターが1台だけのときは、ドックの代わりに設定画面が開きます。「表示モニター」で「メインモニター」を選ぶとドックが出ます。
 - 管理者として動いているアプリにはキーを送れません。ゲームによっては、送ったキーが無視されることがあります。
 - 画面のいちばん端からスワイプすると、Windows のスタートや通知が先に開きます。少し内側から始めてください。
 - Google カレンダーは非公開の iCal URL で読みます。変更が届くまで数時間かかることがあります。
@@ -315,9 +317,3 @@ Skimado（スキマド）は、「すき間」と「窓」に、ざっと目を�
 [MIT License](LICENSE) です。使っている部品とそれぞれのライセンスは [THIRD-PARTY-LICENSES.md](THIRD-PARTY-LICENSES.md) にまとめています。
 
 Skimado は個人で作っているアプリで、Microsoft、Google、Amazon、Anthropic、OpenAI など、ここに名前の出る会社とは関係ありません。製品名は各社の商標です。画像に写っているアプリのアイコン、曲、予定、会話は、見本用に作ったものです。
-
-## English
-
-Skimado is a dock and widget board for Windows 11 that sits at the edge of your second screen. You can tap it, swipe it, or open the full dashboard, and the window you are typing in stays in front, because the dock never takes focus. (An app you launch from it does come to the front.) It reserves its own strip of the screen so maximized windows do not overlap it, and gives that space back when it exits.
-
-It is written in Rust with GPUI, has no web view, and uses about 20 MB of memory at rest. It does not collect anything about how you use it. The interface is available in English, Japanese, and Simplified Chinese. There is no installer yet, so you need to [build it from source](#はじめる). MIT licensed.
