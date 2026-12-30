@@ -8,6 +8,7 @@ pub mod items;
 pub mod live;
 pub mod media;
 pub mod part;
+pub mod playhead;
 pub mod schedule;
 pub mod source;
 pub mod system;

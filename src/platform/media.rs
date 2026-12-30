@@ -16,12 +16,12 @@ use std::{
     },
     task::{Context, Poll, Wake, Waker},
     thread::{self, Thread},
-    time::Duration,
+    time::{Duration, SystemTime},
 };
 
 use log::Level;
 use windows::{
-    Foundation::TypedEventHandler,
+    Foundation::{TimeSpan, TypedEventHandler},
     Graphics::Imaging::{
         BitmapAlphaMode, BitmapDecoder, BitmapInterpolationMode, BitmapPixelFormat,
         BitmapTransform, ColorManagementMode, ExifOrientationMode,
@@ -43,6 +43,11 @@ use super::{apps, icon::Icon};
 const ARTWORK_SIZE: u32 = 256;
 
 const RETRY_DELAY: Duration = Duration::from_secs(1);
+
+/// これより長いものは、終わりのない放送とみなす。
+const LONGEST: Duration = Duration::from_secs(24 * 60 * 60);
+/// `windows` の時刻の始まり（1601 年）から、1970 年までの、100 ナノ秒の数。
+const EPOCH: i64 = 116_444_736_000_000_000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MediaCommand {
@@ -67,6 +72,54 @@ pub struct NowPlaying {
     pub can_next: bool,
     /// 一辺が `ARTWORK_SIZE` までの絵。縦横比は、元のまま。
     pub artwork: Option<Arc<Icon>>,
+    /// 長さを渡さないアプリと、終わりのない放送では `None`。
+    pub timeline: Option<Timeline>,
+}
+
+/// 曲の長さと、`updated` のときの位置。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Timeline {
+    pub length: Duration,
+    position: Duration,
+    updated: SystemTime,
+    /// 1秒に進む長さ。止まっていれば 0。
+    speed: Duration,
+    /// 位置を変えられるか。
+    pub can_seek: bool,
+}
+
+impl Timeline {
+    /// `now` の位置。アプリは、たまにしか位置を知らせないので、進んだ分を足す。
+    pub fn position(&self, now: SystemTime) -> Duration {
+        let passed = now.duration_since(self.updated).unwrap_or_default();
+        let moved = self.speed.as_secs_f64() * passed.min(LONGEST).as_secs_f64();
+        (self.position + Duration::from_secs_f64(moved)).min(self.length)
+    }
+
+    /// 1秒に進む長さ。
+    pub fn speed(&self) -> Duration {
+        self.speed
+    }
+
+    /// `at` に、`position` へ移ったもの。
+    pub fn moved_to(self, position: Duration, at: SystemTime) -> Self {
+        Self {
+            position,
+            updated: at,
+            ..self
+        }
+    }
+
+    #[cfg(test)]
+    pub fn new(length: u64, position: u64, updated: SystemTime, is_playing: bool) -> Self {
+        Self {
+            length: Duration::from_secs(length),
+            position: Duration::from_secs(position),
+            updated,
+            speed: Duration::from_secs(is_playing.into()),
+            can_seek: true,
+        }
+    }
 }
 
 /// イベントはログに書かれる。何を聴いているかを残さないように、曲の情報は出さない。
@@ -102,6 +155,16 @@ impl Remote {
         .join()?;
         if sent { Ok(()) } else { Err(refused()) }
     }
+
+    /// 曲の始めから数えた `position` へ移す。`send` と同じく、10 秒ほど戻らないことがある。
+    pub fn seek(&self, position: Duration) -> Result<()> {
+        let start = self.0.GetTimelineProperties()?.StartTime()?.Duration;
+        let position = start + TimeSpan::from(position).Duration;
+        match self.0.TryChangePlaybackPositionAsync(position)?.join()? {
+            true => Ok(()),
+            false => Err(Error::new(E_FAIL, "アプリが操作を受け付けていません")),
+        }
+    }
 }
 
 impl MediaCommand {
@@ -121,9 +184,19 @@ enum Event {
     Sessions,
     /// 見ているセッションの、曲か再生の状態が変わった。
     Changed,
+    /// 見ているセッションの、再生位置だけが変わった。
+    Moved,
     /// 待っている処理が進んだ。
     Woken,
     Stop,
+}
+
+/// 次に読み直すもの。後ろのものほど広い。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Stale {
+    Nothing,
+    Timeline,
+    Everything,
 }
 
 /// 再生中の曲を知らせる。破棄すると、知らせるのをやめる。
@@ -212,14 +285,15 @@ fn run(
             log::warn!("再生中のアプリがわかりません: {error}");
             None
         });
-        let changed = Cell::new(false);
+        let changed = Cell::new(Stale::Everything);
         // セッションを選び直すと、途中の読み取りもここで破棄される。遅れて終わっても、届く先がない。
         let mut watching = pin!(watch(session, &changed, events, &mut show));
         loop {
             let Poll::Pending = watching.as_mut().poll(&mut cx);
             match received.recv() {
                 Ok(Event::Sessions) => break,
-                Ok(Event::Changed) => changed.set(true),
+                Ok(Event::Changed) => changed.set(Stale::Everything),
+                Ok(Event::Moved) => changed.set(changed.get().max(Stale::Timeline)),
                 Ok(Event::Woken) => {}
                 Ok(Event::Stop) | Err(_) => return,
             }
@@ -275,7 +349,7 @@ async fn open(events: &Sender<Event>) -> Result<(Manager, [Subscription; 2])> {
 /// 読み終えるまで次を読まないので、続けて届いた通知は、1回の読み取りにまとまる。
 async fn watch(
     session: Option<Session>,
-    changed: &Cell<bool>,
+    changed: &Cell<Stale>,
     events: &Sender<Event>,
     show: &mut impl FnMut(Option<(NowPlaying, Remote)>),
 ) -> Infallible {
@@ -289,31 +363,40 @@ async fn watch(
         let id = session.SourceAppUserModelId().ok()?.to_string();
         apps::icon_source(&id).map(Arc::from)
     });
+    let mut last = None;
     loop {
-        changed.set(false);
-        show(match &session {
-            Some(session) => read(session, icon.clone())
+        let stale = changed.replace(Stale::Nothing);
+        last = match (&session, last) {
+            // 位置は何度も届くので、曲と絵は読み直さない。
+            (Some(session), Some((now, remote))) if stale == Stale::Timeline => {
+                let timeline = read_timeline(session);
+                Some((NowPlaying { timeline, ..now }, remote))
+            }
+            (Some(session), _) => read(session, icon.clone())
                 .await
                 .inspect_err(|error| log::warn!("再生の状態を読めません: {error}"))
                 .ok()
                 .map(|now| (now, Remote(session.clone()))),
-            None => None,
-        });
+            (None, _) => None,
+        };
+        show(last.clone());
         // run が、通知のたびに進めるので、起こしてもらう必要はない。
         poll_fn(|_| match changed.get() {
-            true => Poll::Ready(()),
-            false => Poll::Pending,
+            Stale::Nothing => Poll::Pending,
+            Stale::Timeline | Stale::Everything => Poll::Ready(()),
         })
         .await;
     }
 }
 
-fn subscribe(session: &Session, events: &Sender<Event>) -> Result<[Subscription; 2]> {
+fn subscribe(session: &Session, events: &Sender<Event>) -> Result<[Subscription; 3]> {
     let track = session.MediaPropertiesChanged(&forward(events, Event::Changed))?;
     let track = Subscription::new(session, track, Session::RemoveMediaPropertiesChanged);
     let playback = session.PlaybackInfoChanged(&forward(events, Event::Changed))?;
     let playback = Subscription::new(session, playback, Session::RemovePlaybackInfoChanged);
-    Ok([track, playback])
+    let moved = session.TimelinePropertiesChanged(&forward(events, Event::Moved))?;
+    let moved = Subscription::new(session, moved, Session::RemoveTimelinePropertiesChanged);
+    Ok([track, playback, moved])
 }
 
 /// 通知の登録。破棄すると外す。
@@ -361,12 +444,63 @@ async fn read(session: &Session, icon: Option<Arc<str>>) -> Result<NowPlaying> {
         can_toggle: MediaCommand::Toggle.is_enabled(&controls)?,
         can_next: MediaCommand::Next.is_enabled(&controls)?,
         artwork: None,
+        timeline: read_timeline(session),
     };
     // 曲がわからなくても操作はできるので、読めたところまでを使う。
     if let Err(error) = read_track(session, &mut now).await {
         log::warn!("{} の曲か絵を読めません: {error}", now.app_id);
     }
     Ok(now)
+}
+
+/// 今の長さと位置。読めなければ、渡さないアプリと同じにする。
+fn read_timeline(session: &Session) -> Option<Timeline> {
+    let read = || -> Result<_> {
+        let line = session.GetTimelineProperties()?;
+        let playback = session.GetPlaybackInfo()?;
+        let rate = match playback.PlaybackStatus()? {
+            PlaybackStatus::Playing => {
+                optional(playback.PlaybackRate())?.map_or(Ok(1.), |rate| rate.Value())?
+            }
+            _ => 0.,
+        };
+        Ok(timeline(
+            [line.StartTime()?, line.EndTime()?, line.Position()?].map(|time| time.Duration),
+            line.LastUpdatedTime()?.UniversalTime,
+            rate,
+            playback.Controls()?.IsPlaybackPositionEnabled()?,
+        ))
+    };
+    read()
+        .inspect_err(|error| log::debug!("再生位置を読めません: {error}"))
+        .ok()
+        .flatten()
+}
+
+/// `start`、`end`、`position` と `updated` は、100 ナノ秒の数。
+fn timeline(
+    [start, end, position]: [i64; 3],
+    updated: i64,
+    rate: f64,
+    can_seek: bool,
+) -> Option<Timeline> {
+    let span = |ticks: i64| Duration::from_nanos(ticks.max(0).unsigned_abs().saturating_mul(100));
+    let length = span(end.saturating_sub(start));
+    if length.is_zero() || length > LONGEST {
+        return None;
+    }
+    let speed = Duration::try_from_secs_f64(rate).unwrap_or_default();
+    Some(Timeline {
+        length,
+        position: span(position.saturating_sub(start)).min(length),
+        // 時刻を渡さないアプリでは、今の位置とみなす。
+        updated: match updated.saturating_sub(EPOCH) {
+            ..=0 => SystemTime::now(),
+            since => SystemTime::UNIX_EPOCH + span(since),
+        },
+        speed: speed.min(Duration::from_secs(16)),
+        can_seek,
+    })
 }
 
 /// `TryGetMediaPropertiesAsync` が返すのは、その時点の写しなので、題名と絵は必ず同じ曲のものになる。
@@ -470,9 +604,11 @@ mod tests {
     use windows::{
         Graphics::Imaging::BitmapEncoder,
         Media::{
-            MediaPlaybackStatus, MediaPlaybackType, SystemMediaTransportControls,
+            MediaPlaybackStatus, MediaPlaybackType,
+            PlaybackPositionChangeRequestedEventArgs as Requested, SystemMediaTransportControls,
             SystemMediaTransportControlsButton as Button,
             SystemMediaTransportControlsButtonPressedEventArgs as Pressed,
+            SystemMediaTransportControlsTimelineProperties as Line,
         },
         Storage::Streams::RandomAccessStreamReference,
         Win32::{
@@ -548,6 +684,16 @@ mod tests {
             music.SetArtist(h!("試験の歌手")).unwrap();
             display.SetThumbnail(picture).unwrap();
             display.Update().unwrap();
+        }
+
+        /// 秒で渡す。
+        fn set_timeline(&self, length: u64, position: u64) {
+            let line = Line::new().unwrap();
+            let span = |seconds| TimeSpan::from(Duration::from_secs(seconds));
+            line.SetEndTime(span(length)).unwrap();
+            line.SetMaxSeekTime(span(length)).unwrap();
+            line.SetPosition(span(position)).unwrap();
+            self.controls.UpdateTimelineProperties(&line).unwrap();
         }
 
         fn set_playing(&self, playing: bool) {
@@ -718,6 +864,43 @@ mod tests {
     }
 
     #[test]
+    fn position_advances_from_the_last_report_until_the_end() {
+        const SECOND: i64 = 10_000_000;
+        let at = |seconds| SystemTime::UNIX_EPOCH + Duration::from_secs(seconds);
+        let reported = EPOCH + 1000 * SECOND;
+        // 100 秒の所から始まる、200 秒の曲の、30 秒目。
+        let times = [100, 300, 130].map(|time| time * SECOND);
+        for (rate, passed, expected) in [
+            (1., 0, 30.),
+            (1., 5, 35.),
+            (1.5, 10, 45.),
+            (0., 50, 30.),
+            (1., 1000, 200.),
+            // 壊れた速さ。
+            (f64::NAN, 5, 30.),
+            (-1., 5, 30.),
+        ] {
+            let line = timeline(times, reported, rate, true).unwrap();
+            assert_eq!(line.length, Duration::from_secs(200));
+            let position = line.position(at(1000 + passed)).as_secs_f64();
+            assert_eq!(position, expected, "{rate} {passed}");
+        }
+        // PC の時計が戻った。
+        let line = timeline(times, reported, 1., true).unwrap();
+        assert_eq!(line.position(at(900)), Duration::from_secs(30));
+    }
+
+    #[test]
+    fn timeline_without_an_end_is_dropped() {
+        for times in [[0, 0, 0], [0, 0, 50], [50, 10, 0], [0, i64::MAX, 0]] {
+            assert_eq!(timeline(times, 0, 1., true), None, "{times:?}");
+        }
+        // 時刻を渡さないアプリでも、終わりまで飛ばない。
+        let line = timeline([0, 1_000_000_000, 0], 0, 1., true).unwrap();
+        assert!(line.position(SystemTime::now()) < Duration::from_secs(5));
+    }
+
+    #[test]
     fn log_shows_the_app_but_not_the_music() {
         let now = NowPlaying {
             app_id: "Some.App".into(),
@@ -729,6 +912,7 @@ mod tests {
             can_toggle: true,
             can_next: true,
             artwork: None,
+            timeline: None,
         };
         let log = format!("{now:?}");
         assert!(log.contains("Some.App"));
@@ -803,6 +987,55 @@ mod tests {
         player.show("破棄のあと", None);
         // スレッドが終わると、送り手が消えて誤りになる。
         assert!(received.recv().is_err(), "破棄したのに知らせが届いた");
+    }
+
+    /// 実行: 上の試験と同じ。
+    #[test]
+    #[ignore = "Windows の再生の一覧に、試験用のセッションを出す"]
+    fn position_is_followed_and_changed_without_reading_the_track_again() {
+        let player = Player::open();
+        let (request, requested) = mpsc::channel();
+        player
+            .controls
+            .PlaybackPositionChangeRequested(&TypedEventHandler::new(
+                move |_, args: Ref<Requested>| {
+                    let _ = request.send(args.ok()?.RequestedPlaybackPosition()?);
+                    Ok(())
+                },
+            ))
+            .unwrap();
+        player.show("曲", Some(&picture(300, 300, |_, _| [0, 0, 255, 255])));
+        let (_media, received) = watch_player();
+        let (first, _) = wait(&received, "曲と絵", |now| now.artwork.is_some());
+        assert_eq!(first.timeline, None, "長さを渡していない");
+
+        let seconds = Duration::from_secs;
+        let position = |now: &NowPlaying| {
+            let line = now.timeline?;
+            Some((line.position(SystemTime::now()), line.length))
+        };
+        // 初めは、位置を変えられるようになった知らせも届くので、曲も読み直す。
+        player.set_timeline(200, 50);
+        let at = |position| Some((seconds(position), seconds(200)));
+        let is_first = |now: &NowPlaying| position(now) == at(50);
+        let (first, _) = wait(&received, "位置", is_first);
+        thread::sleep(Duration::from_millis(300));
+        let last = received.try_iter().flatten().last();
+        let first = last.map_or(first, |(now, _)| now);
+        player.set_timeline(200, 60);
+        let (now, remote) = wait(&received, "次の位置", |now| position(now) == at(60));
+        let [before, after] = [&first, &now].map(|now| now.artwork.as_ref().unwrap());
+        assert!(Arc::ptr_eq(before, after), "絵を読み直した");
+        assert!(now.timeline.unwrap().can_seek);
+
+        remote.seek(seconds(120)).unwrap();
+        let asked = requested.recv_timeout(WAIT).unwrap();
+        assert_eq!(Duration::from(asked), seconds(120));
+
+        player.set_timeline(0, 0);
+        wait(&received, "長さのない曲", |now| {
+            now.timeline.is_none()
+        });
     }
 
     /// 実行: 上の試験と同じ。

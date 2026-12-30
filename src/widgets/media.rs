@@ -1,13 +1,16 @@
 //! 再生中の曲を出して、操作するタイル。
 
-use std::{slice, sync::Arc};
+use std::{slice, sync::Arc, time::SystemTime};
 
 use gpui::{
     Bounds, Div, FontWeight, ParentElement as _, Pixels, Point, SharedString, Size, Styled as _,
     div, point, prelude::FluentBuilder as _, px, size,
 };
 
-use super::part::{self, GROUP_GAP, MAX_NOTE, MIN_BUTTON};
+use super::{
+    part::{self, GROUP_GAP, MAX_NOTE, MIN_BUTTON},
+    playhead::{Playhead, clock},
+};
 use crate::{
     platform::{
         icon::Icon,
@@ -22,10 +25,16 @@ pub struct Player {
     now: Option<(NowPlaying, Remote)>,
     /// 曲が変わった直後は、前の曲の絵。
     artwork: Option<Arc<Icon>>,
+    pub playhead: Playhead,
 }
 
 impl Player {
     pub fn update(&mut self, now: Option<(NowPlaying, Remote)>) {
+        let song = |now: &NowPlaying| (now.app_id.clone(), now.title.clone(), now.artist.clone());
+        let next = now.as_ref().map(|(now, _)| now);
+        let line = next.and_then(|now| now.timeline);
+        let is_same = self.now().map(song) == next.map(song);
+        self.playhead.follow(line, is_same, SystemTime::now());
         let shown = self.artwork.take();
         self.now = now;
         self.artwork = next_artwork(self.now(), shown);
@@ -109,6 +118,10 @@ impl Player {
                 .text_color(theme.muted)
                 .children(phrases.map(|phrase| div().child(phrase)))
         };
+        // 時刻を出す所のない大きさでも、どこへ動かすかがわかるようにする。
+        let held = self.playhead.at(SystemTime::now());
+        let held = held.filter(|_| self.playhead.is_held());
+        let held = held.map(|(at, length)| format!("{} / {}", clock(at), clock(length)));
         match (failure, self.now().map(track)) {
             (Some(message), _) => words.child(headline().child(message)),
             (None, Some(Some((main, sub)))) => words
@@ -121,7 +134,7 @@ impl Player {
                         })
                         .child(SharedString::from(main)),
                 )
-                .children((!sub.is_empty()).then(|| {
+                .children((held.is_some() || !sub.is_empty()).then(|| {
                     div()
                         .w_full()
                         .h(line(artist))
@@ -129,7 +142,10 @@ impl Player {
                         .line_height(line(artist))
                         .text_color(theme.muted)
                         .truncate()
-                        .child(SharedString::from(sub))
+                        .child(match held {
+                            Some(held) => SharedString::from(held),
+                            None => SharedString::from(sub),
+                        })
                 })),
             (None, Some(None)) => words.child(notice(["楽曲情報が", "取得できません"])),
             (None, None) => words.child(notice(["再生中の曲は", "ありません"])),
@@ -172,6 +188,29 @@ const LARGE: Pixels = px(208.);
 const MIN_WORDS: Size<Pixels> = size(px(100.), px(40.));
 /// 曲名を約 10 文字書ける幅。これより狭くなるなら、絵を出さない。
 const ROOMY: Pixels = px(260.);
+
+/// 再生位置のバーの太さ。
+const BAR: Pixels = px(4.);
+/// バーと、曲名やボタンとの間。
+const BAR_GAP: Pixels = px(4.);
+/// バーの下に書く、時刻の行の高さ。
+const TIMES: Pixels = px(24.);
+/// 時刻の行を足しても、曲名と歌手をゆったり書ける高さ。
+const TALL_WORDS: Pixels = px(120.);
+/// 曲名と歌手を、いちばん小さい文字で書ける高さ。
+const LOW_WORDS: Pixels = px(34.);
+
+/// 再生位置の出し方。位置は、タイルの左上から数える。
+#[derive(Debug, PartialEq)]
+pub struct Track {
+    /// バーを置いて残った、曲名と歌手を書く場所。
+    pub words: Bounds<Pixels>,
+    pub bar: Bounds<Pixels>,
+    /// 経過した時間と、長さを書く行。大きなタイルだけにある。
+    pub times: Option<Bounds<Pixels>>,
+    /// なぞれる所。押しやすい高さを取れなければ `None`。
+    pub reach: Option<Bounds<Pixels>>,
+}
 
 /// 絵の置き方。どれも左上の隅に、正方形で置く。
 #[derive(Clone, Copy)]
@@ -286,6 +325,43 @@ impl Layout {
         })
     }
 
+    /// 再生位置のバーを、曲名の下に置く。絵とボタンは動かさない。置けなければ `None`。
+    pub fn track(&self) -> Option<Track> {
+        let Self::Parts {
+            words,
+            stacked,
+            buttons,
+            ..
+        } = self
+        else {
+            return None;
+        };
+        let bottom = words.bottom();
+        // 曲名とボタンの間が広ければ、その中央に置く。
+        let below = match stacked {
+            true => buttons.first()?.1.top(),
+            false => bottom,
+        };
+        let (bar_top, times) = match *stacked && words.size.height >= TALL_WORDS {
+            true => (bottom - TIMES - BAR, Some(bottom - TIMES)),
+            false if below - bottom >= BAR + BAR_GAP * 2. => ((bottom + below - BAR) / 2., None),
+            false if *stacked => (below - BAR_GAP - BAR, None),
+            false => (bottom - BAR, None),
+        };
+        let row = |top: Pixels, height: Pixels| {
+            Bounds::new(point(words.left(), top), size(words.size.width, height))
+        };
+        let height = words.size.height.min(bar_top - BAR_GAP - words.top());
+        // ボタンのすぐ上から、押しやすい高さまで。曲名の上のほうは、ページを払えるように残す。
+        let top = (below - MIN_BUTTON).max(words.top());
+        (height >= LOW_WORDS).then(|| Track {
+            words: row(words.top(), height),
+            bar: row(bar_top, BAR),
+            times: times.map(|top| row(top, TIMES)),
+            reach: (below - top >= MIN_BUTTON).then(|| row(top, below - top)),
+        })
+    }
+
     /// `position` にあるボタン。
     pub fn at(&self, position: Point<Pixels>) -> Option<MediaCommand> {
         match self {
@@ -330,6 +406,7 @@ mod tests {
             can_toggle: true,
             can_next: true,
             artwork,
+            timeline: None,
         }
     }
 
@@ -508,6 +585,61 @@ mod tests {
             }
         }
         assert!(arranged > 10_000, "{arranged}");
+    }
+
+    #[test]
+    fn bar_fits_under_the_words_without_moving_the_rest() {
+        let mut found = [0; 3];
+        for width in (10..2000).step_by(13) {
+            for height in (10..700).step_by(9) {
+                let tile = size(px(width as f32), px(height as f32));
+                let layout = fit(tile, true);
+                let Some(track) = layout.track() else {
+                    continue;
+                };
+                let Layout::Parts { words, buttons, .. } = &layout else {
+                    panic!("曲名のないタイルにバーがある");
+                };
+                let below = buttons.iter().map(|(_, button)| button);
+                let rows = [Some(track.words), Some(track.bar), track.times];
+                let rows: Vec<_> = rows.into_iter().flatten().collect();
+                for (index, row) in rows.iter().enumerate() {
+                    assert!(
+                        row.left() >= px(0.) && row.right() <= tile.width,
+                        "{tile:?}"
+                    );
+                    assert!(row.bottom() <= tile.height, "{tile:?}");
+                    let mut others = rows[..index].iter().chain(below.clone());
+                    assert!(
+                        others.all(|other| !row.intersects(other)),
+                        "{tile:?} {track:?}"
+                    );
+                }
+                assert_eq!(track.words.origin, words.origin);
+                if let Some(reach) = track.reach {
+                    assert!(reach.size.height >= MIN_BUTTON, "{tile:?}");
+                    assert!(reach.contains(&track.bar.center()), "{tile:?}");
+                    assert!(below.clone().all(|button| !reach.intersects(button)));
+                }
+                found[0] += 1;
+                found[1] += usize::from(track.times.is_some());
+                found[2] += usize::from(track.reach.is_none());
+            }
+        }
+        assert!(found.iter().all(|&count| count > 100), "{found:?}");
+        assert_eq!(fit(tile(1., 1.), true).track(), None);
+    }
+
+    /// 5×2 では、曲名の大きさを変えずに、ボタンとの間に入る。
+    #[test]
+    fn bar_of_the_usual_tile_goes_between_the_words_and_the_buttons() {
+        let layout = fit(tile(5., 2.), true);
+        let Layout::Parts { words, .. } = &layout else {
+            panic!("文字とボタンに分かれない");
+        };
+        let track = layout.track().unwrap();
+        assert_eq!((track.words, track.times), (*words, None));
+        assert_eq!(track.reach.unwrap().size.height, MIN_BUTTON);
     }
 
     #[test]

@@ -158,6 +158,7 @@ mod tests {
             can_toggle: true,
             can_next: true,
             artwork: None,
+            timeline: None,
         };
         Some((now, ()))
     }

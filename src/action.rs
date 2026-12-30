@@ -52,6 +52,16 @@ pub fn control(remote: Remote, command: MediaCommand, cx: &App) -> Task<Result<(
     })
 }
 
+/// 再生中の曲を、`position` へ移す。`control` と同じく、バックグラウンドで送る。
+pub fn seek(remote: Remote, position: Duration, cx: &App) -> Task<Result<(), &'static str>> {
+    cx.background_spawn(async move {
+        remote.seek(position).map_err(|error| {
+            log::warn!("再生位置を変えられません: {error}");
+            "操作できません"
+        })
+    })
+}
+
 /// `chords` を、順に押す。
 pub fn press(chords: &[KeyChord]) -> Result<(), &'static str> {
     chords.iter().try_for_each(|chord| {
