@@ -1,4 +1,4 @@
-//! ディスプレイ輝度のタイル。
+//! モニター輝度のタイル。
 
 use gpui::{
     Bounds, Div, InteractiveElement as _, ParentElement as _, Pixels, Stateful, Styled as _, point,
@@ -21,8 +21,8 @@ use crate::{
 };
 
 const SUN: char = '\u{E706}';
-/// 輝度を変えられるディスプレイがないときの文と、それが入らない幅で書く文。
-const NONE: [&str; 2] = ["輝度を変えられる", "ディスプレイがありません"];
+/// 輝度を変えられるモニターがないときの文と、それが入らない幅で書く文。
+const NONE: [&str; 2] = ["輝度を変えられる", "モニターがありません"];
 const NONE_SHORT: [&str; 2] = ["輝度", FIXED];
 /// 頼んでも変わらなかったときに、数字の代わりに書く文。
 const FIXED: &str = "変更不可";

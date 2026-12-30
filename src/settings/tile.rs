@@ -175,7 +175,7 @@ impl Settings {
                 });
                 let note = matches!(widget, Widget::Brightness).then(|| {
                     let note = "DDC/CI 対応の外付けのみ。HDR の間は変わらないものもあります";
-                    row("対応ディスプレイ", Some(note.into()), None, div())
+                    row("対応モニター", Some(note.into()), None, div())
                 });
                 let items = items::items(widget, &self.boards.drives);
                 let items = items.iter().enumerate();
