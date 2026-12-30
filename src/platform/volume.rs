@@ -299,7 +299,7 @@ fn newest(events: impl Iterator<Item = Event>) -> Vec<Event> {
 /// 調べた時点の、出力先とアプリ。通知の登録も持ち、破棄すると外す。
 struct Board {
     master: Option<Endpoint>,
-    /// 既定のマイク。先頭は通話用で、次はふつう用。同じものなら、2つとも同じものを指す。
+    /// 通話用とふつう用の、既定のマイク。同じものなら、2つとも同じものを指す。
     microphones: Vec<Endpoint>,
     outputs: Vec<Output>,
     /// 読めない出力があったか。出力先が1台もないときは含まない。
@@ -419,17 +419,13 @@ impl Board {
         }
     }
 
-    /// マイクの音量は、通話用のもの。どれか1つでも入っていれば、消音ではない。
+    /// 既定のマイクを合わせた音量。片方でも読めなければ `None`。
     fn microphone(&self) -> Option<Volume> {
         let all: Result<Vec<_>> = self.microphones.iter().map(Endpoint::read).collect();
-        let all = all.ok()?;
-        Some(Volume {
-            level: all.first()?.level,
-            is_muted: all.iter().all(|volume| volume.is_muted),
-        })
+        all.ok()?.into_iter().reduce(together)
     }
 
-    /// `line` の消音を切り替える、出力かマイク。アプリなら空。
+    /// `line` の、出力かマイク。アプリなら空。
     fn endpoints(&self, line: &Line) -> &[Endpoint] {
         match line {
             Line::Master => self.master.as_slice(),
@@ -440,10 +436,14 @@ impl Board {
 
     fn set_level(&self, line: &Line, level: f32) -> Result<()> {
         let endpoints = self.endpoints(line);
-        if let Some(Endpoint { volume, .. }) = endpoints.first() {
+        // どれかが失敗しても、残りを変える。
+        endpoints
+            .iter()
             // SAFETY: 渡す GUID は定数。
-            unsafe { volume.SetMasterVolumeLevelScalar(level, &OURS) }?;
-        }
+            .map(|Endpoint { volume, .. }| unsafe {
+                volume.SetMasterVolumeLevelScalar(level, &OURS)
+            })
+            .fold(Ok(()), Result::and)?;
         // なぞっている間に、ほかのアプリがマイクをオフにしたのかもしれない。解くのは、押したときだけ。
         if *line != Line::Microphone {
             for endpoint in endpoints {
@@ -480,7 +480,7 @@ impl Board {
     }
 }
 
-/// 1つのアプリの、2つの音の口を合わせた音量。どちらかが聞こえていれば、消音ではない。
+/// 1つのアプリの2つの音の口か、2つのマイクを合わせた音量。どちらかが聞こえていれば、消音ではない。
 fn together(a: Volume, b: Volume) -> Volume {
     match (a.is_muted, b.is_muted) {
         (true, false) => b,
@@ -1000,19 +1000,22 @@ mod tests {
         assert_eq!(apps::name_here(&store.target).unwrap(), store.name);
     }
 
-    /// 既定のマイクの消音を、すぐに元へ戻す。通話中には動かさない。
+    /// 既定のマイクの消音と音量を変えて、すぐに元へ戻す。通話中には動かさない。
     ///
     /// 実行: `cargo test microphone_is -- --ignored`
     #[test]
-    #[ignore = "マイクが要る。1秒ほど、本物のマイクの消音が変わる"]
+    #[ignore = "マイクが要る。1秒ほど、本物のマイクの消音と音量が変わる"]
     fn microphone_is_muted_and_followed() {
-        /// 途中で落ちても、元の消音に戻す。
-        struct Restore(Vec<(IAudioEndpointVolume, BOOL)>);
+        /// 途中で落ちても、元の消音と音量に戻す。
+        struct Restore(Vec<(IAudioEndpointVolume, BOOL, f32)>);
         impl Drop for Restore {
             fn drop(&mut self) {
-                for (volume, was_muted) in &self.0 {
+                for (volume, was_muted, level) in &self.0 {
                     // SAFETY: 印のない変更には、null を渡す。
-                    let _ = unsafe { volume.SetMute(was_muted.as_bool(), ptr::null()) };
+                    unsafe {
+                        let _ = volume.SetMasterVolumeLevelScalar(*level, ptr::null());
+                        let _ = volume.SetMute(was_muted.as_bool(), ptr::null());
+                    }
                 }
             }
         }
@@ -1025,13 +1028,11 @@ mod tests {
                 let device = devices.GetDefaultAudioEndpoint(eCapture, role).unwrap();
                 let volume: IAudioEndpointVolume = device.Activate(CLSCTX_ALL, None).unwrap();
                 let was_muted = volume.GetMute().unwrap();
-                (volume, was_muted)
+                let level = volume.GetMasterVolumeLevelScalar().unwrap();
+                (volume, was_muted, level)
             }
         };
         let all = Restore([eCommunications, eConsole].map(open).into());
-        // SAFETY: ポインターを渡さない。
-        let level = || unsafe { all.0[0].0.GetMasterVolumeLevelScalar() }.unwrap();
-        let first = level();
         let (sender, received) = mpsc::channel();
         let mixer = Mixer::start(move |sound: Sound| {
             let _ = sender.send(sound);
@@ -1048,11 +1049,11 @@ mod tests {
                 }
             }
         };
-        let was_muted = all.0.iter().all(|(_, was_muted)| was_muted.as_bool());
+        let was_muted = all.0.iter().all(|(_, was_muted, _)| was_muted.as_bool());
         wait("見つかる", was_muted);
         mixer.set_muted(Line::Microphone, !was_muted);
         wait("自分の変更", !was_muted);
-        for (volume, _) in &all.0 {
+        for (volume, ..) in &all.0 {
             // SAFETY: ポインターを渡さない。
             assert_eq!(unsafe { volume.GetMute() }.unwrap().as_bool(), !was_muted);
             // ほかのアプリが変えたときと同じ。
@@ -1060,15 +1061,19 @@ mod tests {
             unsafe { volume.SetMute(was_muted, ptr::null()) }.unwrap();
         }
         wait("ほかからの変更", was_muted);
-        assert_eq!(level(), first, "消音では、音量は変わらない");
-        // 音量を変えても、オフのまま。同じ音量にして確かめる。
+        // 音量を変えても、オフのまま。音量は、どちらのマイクにも効く。
         mixer.set_muted(Line::Microphone, true);
-        mixer.set_level(Line::Microphone, first);
+        mixer.set_level(Line::Microphone, 0.5);
         wait("オフのまま", true);
         thread::sleep(SETTLE * 3);
-        // SAFETY: ポインターを渡さない。
-        assert!(unsafe { all.0[0].0.GetMute() }.unwrap().as_bool());
-        assert!((level() - first).abs() < 0.001);
+        for (volume, ..) in &all.0 {
+            // SAFETY: ポインターを渡さない。
+            let (is_muted, level) = unsafe {
+                let is_muted = volume.GetMute().unwrap().as_bool();
+                (is_muted, volume.GetMasterVolumeLevelScalar().unwrap())
+            };
+            assert!(is_muted && (level - 0.5).abs() < 0.02, "{is_muted} {level}");
+        }
     }
 
     /// 自分のプロセスが開いた、音を出さない口だけを変える。
