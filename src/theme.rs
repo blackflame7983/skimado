@@ -322,6 +322,15 @@ impl Theme {
         if self.material != Material::Glass {
             return self.background.into();
         }
+        let [from, to] = self.board_colors();
+        linear_gradient(100., linear_color_stop(from, 0.), linear_color_stop(to, 1.))
+    }
+
+    /// `board` の両端の色。1色で塗る板なら、どちらも同じ。
+    fn board_colors(&self) -> [Rgba; 2] {
+        if self.material != Material::Glass {
+            return [self.background; 2];
+        }
         let colors = match self.has_own_board {
             true => [self.background, mix(self.background, self.accent, 0.3)],
             false => [0.18, 0.02].map(|turn| {
@@ -334,8 +343,15 @@ impl Theme {
                 color.into()
             }),
         };
-        let [from, to] = colors.map(|color| self.temper(color));
-        linear_gradient(100., linear_color_stop(from, 0.), linear_color_stop(to, 1.))
+        colors.map(|color| self.temper(color))
+    }
+
+    /// `color` を、`board` のどこに描いても見える明るさに寄せる。設定画面の見本に重ねる、枠の色に使う。
+    ///
+    /// 板の色は利用者が選ぶので、決まった色の枠は、似た色の板に溶ける。
+    pub fn visible_on_board(&self, color: Rgba) -> Rgba {
+        let grounds = self.board_colors().into_iter();
+        grounds.fold(color, |color, ground| away(color, ground, VISIBLE))
     }
 
     /// 壁紙に混ぜる色。板の色を、上の文字が十分に読める明るさまで寄せる。
@@ -703,7 +719,7 @@ fn dots(background: Rgba) -> [Rgba; 2] {
 }
 
 /// `color` の上に書く文字の色。黒に近い色か、それで読みにくければ白。
-fn on(color: Rgba) -> Rgba {
+pub fn on(color: Rgba) -> Rgba {
     [rgb(0x0b1220), rgb(0xffffff)]
         .into_iter()
         .find(|text| contrast(*text, color) >= READABLE)
@@ -824,6 +840,41 @@ mod tests {
                 assert!(found >= 3., "{colors:?} {index} は {found}");
             }
         }
+    }
+
+    /// 見本に重ねる枠は、どの色の板でも、ガラスの2色のどちらでも見える。
+    #[test]
+    fn frames_stand_out_on_any_board() {
+        const ACCENT: u32 = 0x5b9dff;
+        const PROBLEM: u32 = 0xf28b82;
+        let check = |look: Look| {
+            let theme = Theme::new(&look);
+            for color in [ACCENT, PROBLEM].map(rgb) {
+                let seen = theme.visible_on_board(color);
+                for ground in theme.board_colors() {
+                    let found = contrast(seen, ground);
+                    assert!(found >= VISIBLE, "{ground:?} に {seen:?} は {found}");
+                }
+            }
+        };
+        for material in [Material::Flat, Material::Soft, Material::Glass] {
+            for colors in Colors::ALL {
+                let look = Look {
+                    material,
+                    ..Look::default().preset(colors)
+                };
+                check(Look { material, ..look });
+                for background in every_color(51).chain([ACCENT, PROBLEM]) {
+                    check(Look {
+                        background: Some(Rgb(background)),
+                        ..look
+                    });
+                }
+            }
+        }
+        // 元の色で見えるなら、変えない。
+        let gray = theme(Colors::Gray, None);
+        assert_eq!(gray.visible_on_board(rgb(ACCENT)), rgb(ACCENT));
     }
 
     /// 台は、どの色のアイコンからも見分けられる。

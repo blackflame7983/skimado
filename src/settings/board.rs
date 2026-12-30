@@ -33,7 +33,7 @@ use crate::{
         PageEdit, Pages, Place, Setting, Tile, TileEdit, Widget,
     },
     platform::system,
-    theme::Theme,
+    theme::{self, Theme},
     ui::{
         icons::{HasIcons, Icons},
         material,
@@ -1418,22 +1418,27 @@ impl Settings {
             Some(Spot::Exact(place)) => Some(place),
             _ => held.and_then(|drag| mini.target(drag.held, drag.travel())),
         };
-        let drawn = drawn.map(|place| {
+        // 板の色は利用者が選ぶので、枠の色は、板に合わせて変える。
+        let [accent, problem, line] = [style::ACCENT, style::PROBLEM, theme.other_dot]
+            .map(|color| theme.visible_on_board(color));
+        let range = drawn.map(|place| {
             placed(mini.bounds(place))
                 .rounded(radius)
                 .border_2()
-                .border_color(style::ACCENT)
-                .bg(style::ACCENT.alpha(0.25))
+                .border_color(accent)
+                .bg(accent.alpha(0.25))
                 .flex()
                 .items_center()
                 .justify_center()
                 .child(
                     div()
-                        .px(px(6.))
+                        .px(px(8.))
                         .rounded(style::RADIUS)
-                        .bg(style::ACCENT)
-                        .text_color(style::ON_ACCENT)
-                        .text_size(style::SMALL)
+                        // 枠とも板とも関係のない、いつも同じ組み合わせ。どの板でも読める。
+                        .bg(style::SIDE)
+                        .text_color(style::WHITE)
+                        .text_size(style::TITLE)
+                        .font_weight(FontWeight::SEMIBOLD)
                         .child(format!("{}×{}", place.width, place.height)),
                 )
         });
@@ -1452,24 +1457,30 @@ impl Settings {
         let empty = cells
             .filter(|&cell| page.is_free(cell, lifted_tile))
             .enumerate()
+            // 足す範囲の中に線が残ると、大きさの数字と重なる。
+            .filter(|(_, cell)| drawn.is_none_or(|drawn| !drawn.overlaps(*cell)))
             .map(|(index, cell)| {
                 placed(mini.bounds(cell))
                     .id(("blank", index))
                     .cursor_crosshair()
-                    .hover(|cell| {
-                        cell.border_color(style::ACCENT)
-                            .bg(style::ACCENT.alpha(0.15))
-                    })
+                    .hover(|cell| cell.border_color(accent).bg(accent.alpha(0.15)))
                     .rounded(radius)
                     .border_1()
                     .border_dashed()
-                    .border_color(theme.other_dot)
+                    .border_color(line)
             });
+        // 板に合わせた色は、タイルに溶けることがある。内側に、枠と反対の明るさの線を添える。
         let outline = |bounds: Bounds<Pixels>, color| {
+            let line = div()
+                .size_full()
+                .rounded(radius + px(1.))
+                .border_1()
+                .border_color(theme::on(color));
             placed(bounds.dilate(OUTSET))
                 .rounded(radius + OUTSET)
                 .border_2()
                 .border_color(color)
+                .child(line)
         };
         // ほかのアプリから引いてきたファイルを、離すと置く場所。
         let aimed: Vec<_> = match self.aimed(shown, mini, cx) {
@@ -1479,7 +1490,7 @@ impl Settings {
         };
         let aimed = aimed
             .into_iter()
-            .map(|place| outline(mini.bounds(place), style::ACCENT));
+            .map(|place| outline(mini.bounds(place), accent));
         let aimed: Vec<_> = aimed.collect();
         let board = div()
             .track_focus(&self.boards.focus)
@@ -1534,8 +1545,8 @@ impl Settings {
                 // 見本の外まで引いても、ほかの部品の下に隠れないように、最後に描く。
                 let face = deferred(face.opacity(opacity));
                 let color = match page.landing(tile, place) {
-                    Landing::Blocked => style::PROBLEM,
-                    Landing::Free | Landing::Swap(_) => style::ACCENT,
+                    Landing::Blocked => problem,
+                    Landing::Free | Landing::Swap(_) => accent,
                 };
                 let frame = (!is_leaving).then(|| outline(mini.bounds(place), color));
                 (frame, None, Some(face))
@@ -1543,16 +1554,17 @@ impl Settings {
             None => {
                 let bounds = shown.tile.map(|tile| mini.bounds(page.tiles[tile].place));
                 let mark = bounds.map(|bounds| {
-                    outline(bounds, style::ACCENT).child(
+                    // つまみは、タイルの絵や写真に重なるので、縁を付ける。
+                    outline(bounds, accent).child(
                         div()
                             .absolute()
-                            .right(OUTSET)
-                            .bottom(OUTSET)
-                            .size(px(9.))
+                            .right(-OUTSET)
+                            .bottom(-OUTSET)
+                            .size(px(10.))
                             .rounded(px(2.))
-                            .border_r(px(3.))
-                            .border_b(px(3.))
-                            .border_color(style::ACCENT),
+                            .border_1()
+                            .border_color(theme::on(accent))
+                            .bg(accent),
                     )
                 });
                 (None, mark, None)
@@ -1572,7 +1584,7 @@ impl Settings {
             .children(mark)
             .children(lifted)
             .children(aimed)
-            .children(drawn)
+            .children(range)
             .child(drag::layer(find, cx))
             .children(menu)
     }
