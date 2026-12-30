@@ -228,7 +228,7 @@ For what each one needs and reads in detail, see "Add-ons" in the settings.
 
 ## Privacy
 
-Skimado does not collect anything about how you use it. It does not connect to check for updates or to show ads. See the [privacy policy](docs/privacy.md) (in Japanese) for details.
+Skimado does not collect anything about how you use it. It does not connect to check for updates or to show ads. See the [privacy policy](docs/privacy.en.md) for details.
 
 | Data | Where it is kept |
 | --- | --- |

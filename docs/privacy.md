@@ -1,5 +1,7 @@
 # Skimado プライバシーポリシー
 
+日本語 · [English](privacy.en.md) · [简体中文](privacy.zh-CN.md)
+
 最終更新日: 2026年12月30日
 
 Skimado（スキマド）は、kuro7983 が作っている Windows 11 用のアプリです。このページでは、Skimado が扱う情報と、その行き先を説明します。

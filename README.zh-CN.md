@@ -228,7 +228,7 @@ Skimado 作为 [MCP](https://modelcontextprotocol.io/) 服务器运行。停靠�
 
 ## 隐私
 
-不收集使用记录，也不会为了检查更新或显示广告而通信。详情请看[隐私政策](docs/privacy.md)（日语）。
+不收集使用记录，也不会为了检查更新或显示广告而通信。详情请看[隐私政策](docs/privacy.zh-CN.md)。
 
 | 数据 | 保存位置 |
 | --- | --- |
