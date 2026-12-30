@@ -370,6 +370,8 @@ pub enum Widget {
     },
     /// 全体とアプリごとの音量。
     Volume,
+    /// 既定のマイクの消音と音量。
+    Microphone,
     /// 始める前に並べる分数。1つ以上。
     Timer(Vec<u32>),
     /// AI エージェントの状態。
@@ -388,6 +390,7 @@ impl Widget {
             Self::Button(_) => Kind::Button,
             Self::Media { .. } => Kind::Media,
             Self::Volume => Kind::Volume,
+            Self::Microphone => Kind::Microphone,
             Self::Timer(_) => Kind::Timer,
             Self::Agents { .. } => Kind::Agents,
             Self::Picture(_) => Kind::Picture,

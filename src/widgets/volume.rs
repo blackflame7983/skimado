@@ -1,4 +1,4 @@
-//! 音量のタイルの、並べ方と、なぞる操作。描くのは `src/ui/volume.rs`。
+//! 音量とマイクのタイルの、並べ方と、なぞる操作。描くのは `src/ui/volume.rs` と `src/ui/microphone.rs`。
 
 use std::sync::Arc;
 
@@ -38,6 +38,21 @@ pub const MASTER: &str = "全体";
 /// 音量の代わりに出す文。狭ければ、文節の間で折り返す。
 pub const NO_OUTPUT: [&str; 2] = ["音の出力先が", "ありません"];
 pub const NO_APPS: [&str; 2] = ["音を出しているアプリは", "ありません"];
+
+pub const NO_MICROPHONE: [&str; 2] = ["マイクが", "ありません"];
+
+/// マイクが入っているかを書く文。`room` に入らなければ、短くする。
+pub fn microphone_label(is_muted: bool, font: Pixels, room: Pixels, face: Face) -> &'static str {
+    let (long, short) = match is_muted {
+        true => ("マイク オフ", "オフ"),
+        false => ("マイク オン", "オン"),
+    };
+    if face.width(long, font) <= room {
+        long
+    } else {
+        short
+    }
+}
 
 /// 音量の1行。
 #[derive(Clone)]
@@ -326,6 +341,7 @@ impl Slide {
 pub fn volume(sound: &Sound, line: &Line) -> Option<Volume> {
     match line {
         Line::Master => sound.master,
+        Line::Microphone => sound.microphone,
         Line::App(id) => {
             let app = sound.apps.iter().find(|app| app.id == *id)?;
             Some(app.volume)
@@ -337,6 +353,7 @@ pub fn volume(sound: &Sound, line: &Line) -> Option<Volume> {
 pub fn set_volume(sound: &mut Sound, line: &Line, new: Volume) {
     match line {
         Line::Master => sound.master = sound.master.map(|_| new),
+        Line::Microphone => sound.microphone = sound.microphone.map(|_| new),
         Line::App(id) => {
             for app in sound.apps.iter_mut().filter(|app| app.id == *id) {
                 app.volume = new;
@@ -514,6 +531,10 @@ mod tests {
     fn only_the_chosen_line_changes() {
         let mut sound = Sound {
             master: None,
+            microphone: Some(Volume {
+                level: 0.8,
+                is_muted: false,
+            }),
             apps: apps("a b"),
         };
         let quiet = Volume {
@@ -526,5 +547,24 @@ mod tests {
         assert_eq!(volume(&sound, &Line::App("a".into())).unwrap().level, 1.);
         assert_eq!(sound.master, None, "出力先がなければ、変えない");
         assert!(entries(&sound).is_empty());
+        assert_eq!(volume(&sound, &Line::Microphone).unwrap().level, 0.8);
+        set_volume(&mut sound, &Line::Microphone, quiet);
+        assert_eq!(volume(&sound, &Line::Microphone), Some(quiet));
+    }
+
+    /// 切れた文では、オンかオフかがわからない。
+    #[test]
+    fn microphone_always_says_whether_it_is_on() {
+        for theme in themes() {
+            for (room, font) in [(52., 12.), (134., 18.), (290., 24.)] {
+                let label = |is_muted| {
+                    let (font, room) = (px(font), px(room));
+                    let label = microphone_label(is_muted, font, room, theme.face);
+                    assert!(theme.face.width(label, font) <= room, "{label} {room}");
+                    label
+                };
+                assert!(label(false).ends_with("オン") && label(true).ends_with("オフ"));
+            }
+        }
     }
 }

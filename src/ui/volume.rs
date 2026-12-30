@@ -15,7 +15,7 @@ use super::{
     tile::{self, Contents, glyph},
 };
 use crate::{
-    platform::volume::{Sound, Volume},
+    platform::volume::{Line, Sound, Volume},
     theme::{Theme, over},
     widgets::{
         part::{self, Align, Part, placed},
@@ -52,13 +52,14 @@ impl Deck {
                 let contents = Contents::fit(bounds.size);
                 let symbol = glyph(symbol(master.volume), contents.icon);
                 let tile = self.frame(id, bounds, theme).bg(fill(
-                    master,
+                    master.volume,
+                    true,
                     theme.tile_fill(),
                     theme.tile_fill(),
                     theme,
                 ));
                 let tile = tile::fill(tile, &contents, Some(symbol), &value(master.volume));
-                self.mutes(tile, id, 0, master, theme, cx)
+                self.mutes(tile, id, 0, &master.line, theme, cx)
             }
             Layout::Large { number, label, bar } => {
                 let is_muted = master.volume.is_muted;
@@ -117,7 +118,7 @@ impl Deck {
             .id("mute")
             .rounded(theme.inner_radius)
             .child(picture);
-        let icon = self.mutes(icon, id, index, entry, theme, cx);
+        let icon = self.mutes(icon, id, index, &entry.line, theme, cx);
 
         let name = bar.name.map(|bounds| {
             let size = name_size(bar.scale);
@@ -137,24 +138,30 @@ impl Deck {
         placed(bar.bounds)
             .id(("bar", index))
             .rounded(theme.inner_radius)
-            .bg(fill(entry, theme.button, Rgba::default(), theme))
+            .bg(fill(
+                entry.volume,
+                entry.icon.is_none(),
+                theme.button,
+                Rgba::default(),
+                theme,
+            ))
             .map(|bar| material::groove(bar, theme))
             .child(icon)
             .children(name)
             .children(value)
     }
 
-    /// `element` を、`index` 行目の `entry` を消音にするボタンにする。
-    fn mutes(
+    /// `element` を、`index` 行目の `line` を消音にするボタンにする。
+    pub(super) fn mutes(
         &self,
         element: Stateful<Div>,
         id: TileId,
         index: usize,
-        entry: &Entry,
+        line: &Line,
         theme: &Theme,
         cx: &Context<Self>,
     ) -> Stateful<Div> {
-        let line = entry.line.clone();
+        let line = line.clone();
         self.pressable(element, id, Some(Piece::Mute(index)), theme)
             .on_click(cx.listener(move |_, _, _, cx| cx.emit(Control::Mute(line.clone()))))
     }
@@ -180,7 +187,7 @@ impl Deck {
 }
 
 /// `bounds` の中央に書く、1つの文。
-fn message(bounds: Bounds<Pixels>, phrases: [&'static str; 2], theme: &Theme) -> Div {
+pub(super) fn message(bounds: Bounds<Pixels>, phrases: [&'static str; 2], theme: &Theme) -> Div {
     placed(bounds)
         .flex_wrap()
         .content_center()
@@ -190,12 +197,19 @@ fn message(bounds: Bounds<Pixels>, phrases: [&'static str; 2], theme: &Theme) ->
         .children(phrases.map(|phrase| div().child(phrase)))
 }
 
-/// 左から今の音量までと、残りの `rest` を塗り分けた地。今の音量までは、`under` に重ねる。
-fn fill(entry: &Entry, rest: Rgba, under: Rgba, theme: &Theme) -> Background {
-    let Volume { level, is_muted } = entry.volume;
+/// 左から今の音量までと、残りの `rest` を塗り分けた地。今の音量までは、`under` に重ねる。アプリの音量で
+/// なければ、`is_main` にする。
+pub(super) fn fill(
+    volume: Volume,
+    is_main: bool,
+    rest: Rgba,
+    under: Rgba,
+    theme: &Theme,
+) -> Background {
+    let Volume { level, is_muted } = volume;
     let color: Rgba = match is_muted {
         true => theme.muted_level(),
-        false => theme.level(entry.icon.is_none()),
+        false => theme.level(is_main),
     };
     let color = over(color, under);
     match level {
