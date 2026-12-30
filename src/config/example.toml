@@ -11,15 +11,15 @@ edge = "bottom"                     # bottom / top / left / right
 thickness = 240                     # 画面の端からの厚さ。小さすぎるとエラーになります
 grid = { columns = 12, rows = 2 }   # 列と行の数。どちらも 24 まで
 
-# ダッシュボードを、どのアプリを使っているときでも開閉できるキーです。使うなら、次の2行の # を消します。
+# ダッシュボードを、どのアプリを使っているときでも開閉できるキーです。使うなら、次の2行の # を削除します。
 # [hotkeys]
 # dashboard = "Ctrl+Alt+D"
 
-# 指で払うか、マウスで引っぱる操作です。使わないものは false にします。
-# ドックを左右の辺に付けると、ページは上下に、ダッシュボードは左右に払います。
+# 指でスワイプするか、マウスでドラッグする操作です。使わないものは false にします。
+# ドックを左右の辺に付けると、ページは上下に、ダッシュボードは左右にスワイプします。
 [swipe]
-pages = true                        # 左右に払って、ページを変える
-dashboard = true                    # ドックから上へ払って、ダッシュボードを開く。下へ払うと閉じる
+pages = true                        # 左右にスワイプして、ページを変える
+dashboard = true                    # ドックから上へスワイプして、ダッシュボードを開く。下へスワイプすると閉じる
 wheel = true                        # マウスのホイールを回して、ページを変える
 
 # 見た目です。どの項目も省けます。
@@ -29,15 +29,15 @@ wheel = true                        # マウスのホイールを回して、ペ
 # 影で浮かせるもの: clay（明）/ slate（暗）　壁紙が透けるもの: dawn（朝）/ night（夜）
 colors = "gray"
 # background = "#17181A"            # ドックの色。省くと、colors の色。下の3つも同じ
-# tile = "#26282C"                  # タイルの色。棒の地や控えめな文字も、これに合わせて変わる
+# tile = "#26282C"                  # タイルの色。バーの地や控えめな文字も、これに合わせて変わる
 # text = "#F2F2F2"                  # 文字の色。tile だけを書けば、読める色になる
-# accent = "#5B9DFF"                # 強調の色。棒、今日の丸、押した色
+# accent = "#5B9DFF"                # 強調の色。バー、今日の丸、押した色
 # material = "flat"                 # 質感。flat（1色）/ soft（影で浮かせる）/ glass（壁紙が透ける）。省くと、colors に合うもの
 # font = "BIZ UDPゴシック"          # フォント。省くと、Yu Gothic UI
 icons = "plain"                     # ボタンのアイコン。plain（そのまま）/ plate（同じ形の台に載せる）
 radius = 8                          # 角の丸み。0 から 24 まで。省くと、colors に合う丸み
 gap = 12                            # タイルとタイルの間。4 から 24 まで
-smooth = true                       # CPU などの棒を、なめらかに伸び縮みさせる。false なら、1秒ごとに変わる
+smooth = true                       # CPU などのバーを、なめらかに伸び縮みさせる。false なら、1秒ごとに変わる
 
 # 追加機能です。必要な人だけが使うもので、オフのものは起動しません。
 [plugins]
@@ -63,7 +63,7 @@ id = "main"                         # ページを切り替えるボタンが使
 #   "clock"     時刻と日付
 #   "timer"     タイマー。どのタイルにも、同じ1本が映ります
 #   "calendar"  今月のカレンダー。日本の祝日も出します
-#   "events"    この先の予定。設定画面の「予定」でカレンダーを足すと出ます
+#   "events"    この先の予定。設定画面の「予定」でカレンダーを追加すると出ます
 #   "picture"   好きな画像。フォルダーなら、中の画像を順に出します。設定画面で選べます
 #   "system"    CPU、GPU、メモリなどの使用量
 #   "agents"    AI エージェントの状態。[plugins] で、使う製品をオンにすると出ます
@@ -77,7 +77,7 @@ id = "main"                         # ページを切り替えるボタンが使
 #   "calendar"  holidays = true     祝日の色と名前を出す
 #               events = true       予定のある日に、カレンダーの色の点を出す
 #   "events"    location = true     場所を出す
-#   "picture"   path = 'C:\絵\猫.png'   画像か、画像の入ったフォルダー。省くと、何も出ません
+#   "picture"   path = 'C:\画像\猫.png'   画像か、画像の入ったフォルダー。省くと、何も出ません
 #               fit = "cover"       cover（タイルを埋める）/ contain（全体を収める）/ repeat（模様のように並べる）
 #               align = [50, 50]    形が違う画像の、左右と上下の位置。0 が左と上、100 が右と下
 #               every = 10          フォルダーのとき、次の画像に替えるまでの分数。0.5 から 1440 まで
@@ -133,7 +133,7 @@ label = "ダッシュボード"
 icon = { glyph = "F246" }
 action = { type = "dashboard" }     # 下の [dashboard] を、画面いっぱいに開きます。もう一度押すと閉じます
 
-# 再生中の曲と、前、再生と一時停止、次のボタンです。小さくすると、絵、前と次の順に省きます。
+# 再生中の曲と、前、再生と一時停止、次のボタンです。小さくすると、ジャケット、前と次の順に省きます。
 [[pages.tiles]]
 widget = "media"
 pos = [8, 1]
@@ -161,7 +161,7 @@ action = { type = "keys", keys = "PlayPause" }
 [[pages.tiles]]
 widget = "button"
 pos = [4, 1]
-label = "ミュート"
+label = "消音"
 icon = { glyph = "E74F" }
 action = { type = "keys", keys = "Mute" }
 
@@ -204,7 +204,7 @@ span = [4, 3]
 widget = "button"
 pos = [9, 1]
 span = [2, 2]
-label = "ミュート"
+label = "消音"
 icon = { glyph = "E74F" }
 action = { type = "keys", keys = "Mute" }
 
@@ -228,7 +228,7 @@ action = { type = "keys", keys = "VolumeUp" }
 widget = "button"
 pos = [11, 3]
 span = [2, 2]
-label = "ディスプレイ"
+label = "モニター設定"
 icon = { glyph = "E7F4" }
 action = { type = "launch", path = "ms-settings:display" }
 
@@ -248,13 +248,13 @@ label = "タスク マネージャー"
 icon = { glyph = "E9D9" }
 action = { type = "keys", keys = "Ctrl+Shift+Esc" }
 
-# 予定を出すカレンダーです。設定画面の「予定」から足します。
-# URL は暗号化して書くので、このファイルに手で書くことはできません。足すと、[plugins] の後ろに次のように書かれます。
+# 予定を出すカレンダーです。設定画面の「予定」から追加します。
+# URL は暗号化して書くので、このファイルに手で書くことはできません。追加すると、[plugins] の後ろに次のように書かれます。
 #   [[calendars]]
 #   name = "仕事"                     # 設定画面で見分けるための名前。ドックには出ない
-#   color = "#5B9DFF"                 # 省くと、足した順に決まる色
+#   color = "#5B9DFF"                 # 省くと、追加した順に決まる色
 #   url = "protected:AQAAANCM..."     # この PC のこの利用者だけが戻せる形
-# 足したあとは、widget = "events" のタイルと、"calendar" のタイルの点に出ます。
+# 追加したあとは、widget = "events" のタイルと、"calendar" のタイルの点に出ます。
 
 # keys と [hotkeys] に書けるキー
 #   修飾: Ctrl、Shift、Alt、Win

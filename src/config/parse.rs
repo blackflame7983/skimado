@@ -129,13 +129,13 @@ fn hotkey_chord(source: Source, raw: &Spanned<String>) -> Result<KeyChord, Confi
     let chord: KeyChord = raw.get_ref().parse().map_err(error)?;
     match chord.key {
         Key::Function(key) if key.number() == 12 && !chord.has_modifier() => Err(error(format!(
-            "「{chord}」は、Windows がデバッガーのために使うので、ホットキーにできません。\
+            "「{chord}」は、Windows がデバッガーのために使うので、ショートカットキーにできません。\
              別のキーにしてください"
         ))),
         Key::Function(_) => Ok(chord),
         _ if chord.has_modifier() => Ok(chord),
         _ => Err(error(format!(
-            "「{chord}」をホットキーにすると、ふだんの入力ができなくなります。\
+            "「{chord}」をショートカットキーにすると、ふだんの入力ができなくなります。\
              Ctrl、Alt、Win のどれかを付けるか、F1〜F24 にしてください"
         ))),
     }
@@ -408,7 +408,7 @@ fn widget(
     if let Some((key, at, owner)) = keys.into_iter().chain([show_key]).find(unused) {
         return Err(source.error(
             at,
-            format!("{key} は {owner} のタイルだけに書けます。{kind_name} からは消してください"),
+            format!("{key} は {owner} のタイルだけに書けます。{kind_name} からは削除してください"),
         ));
     }
     let is_on = |value: Option<Spanned<bool>>, default| value.map_or(default, Spanned::into_inner);
@@ -685,7 +685,7 @@ action = { type = "keys", keys = "Ctrl+M" }
             [[pages.tiles]]
             widget = "button"
             pos = [1, 1]
-            label = "ミュート"
+            label = "消音"
             icon = { file = 'C:\icons\mute.png' }
             action = { type = "keys", keys = "Ctrl+Shift+M" }
             [[pages.tiles]]
@@ -773,7 +773,7 @@ action = { type = "keys", keys = "Ctrl+M" }
                         tile(
                             [1, 1],
                             [1, 1],
-                            "ミュート",
+                            "消音",
                             Icon::File(r"C:\icons\mute.png".into()),
                             Action::Keys(vec!["Ctrl+Shift+M".parse().unwrap()]),
                         ),

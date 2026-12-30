@@ -249,7 +249,7 @@ impl SavedTheme {
         match fs::remove_file(&self.path) {
             // ほかのアプリが、先に消していた。
             Err(error) if error.kind() != io::ErrorKind::NotFound => {
-                Err(failure(&self.path, "消せません", &error))
+                Err(failure(&self.path, "削除できません", &error))
             }
             _ => Ok(()),
         }

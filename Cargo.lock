@@ -6585,6 +6585,7 @@ dependencies = [
  "image",
  "log",
  "notify",
+ "proc-macro2",
  "raw-window-handle",
  "resvg",
  "rrule",

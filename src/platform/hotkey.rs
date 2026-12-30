@@ -32,7 +32,7 @@ impl Hotkey {
                 error.message()
             };
             format!(
-                "ホットキー「{chord}」を使えません: {reason}。[hotkeys] の dashboard を\
+                "ショートカットキー「{chord}」を使えません: {reason}。[hotkeys] の dashboard を\
                  別の組み合わせに変えて、保存してください"
             )
         })?;

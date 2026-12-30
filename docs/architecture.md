@@ -1396,7 +1396,7 @@ action = { type = "launch", path = 'C:\Program Files\Google\Chrome\Application\c
 [[pages.tiles]]
 widget = "button"
 pos = [3, 1]
-label = "ミュート"
+label = "消音"
 icon = { glyph = "E74F" }
 action = { type = "keys", keys = "Ctrl+Shift+M" }
 

@@ -78,7 +78,7 @@ const MEDIA_KEYS: [(&str, Key); 6] = [
     ("前の曲", Key::PreviousTrack),
     ("音量を上げる", Key::VolumeUp),
     ("音量を下げる", Key::VolumeDown),
-    ("ミュート", Key::Mute),
+    ("消音", Key::Mute),
 ];
 
 /// 付けたり外したりできる修飾キー。
@@ -797,12 +797,16 @@ impl Settings {
             parts::option(button, is_chosen)
         };
         let none = match does {
-            Does::Launch => "アプリの絵",
+            Does::Launch => "アプリのアイコン",
             _ => "なし",
         };
         let icon = &button.icon;
         let none = choice("icon-none", none, icon.setting().is_none());
-        let symbol = choice("icon-symbol", "絵の一覧", matches!(icon, Icon::Glyph(_)));
+        let symbol = choice(
+            "icon-symbol",
+            "アイコンの一覧",
+            matches!(icon, Icon::Glyph(_)),
+        );
         let file = choice("icon-file", "画像ファイル", matches!(icon, Icon::File(_)));
         chips()
             .child(none.on_click(cx.listener(|settings, _, window, cx| {
@@ -839,7 +843,7 @@ impl Settings {
         };
         let unsaved = name.is_none().then(|| UNSAVED.into());
         let args_note = match dropped_args {
-            Some(_) => "開くものを選び直したので、前の引数は消しました",
+            Some(_) => "開くものを選び直したので、前の引数は削除しました",
             None => "ふつうは空",
         };
         let mut pick = |id: &'static str, label: &'static str| {
@@ -1098,7 +1102,7 @@ mod tests {
         let text = |chord: &str| chord_text(chord.parse().unwrap());
         assert_eq!(text("win+shift+s"), "Shift + Win + S");
         assert_eq!(text("PlayPause"), "再生と一時停止");
-        assert_eq!(text("Ctrl+Mute"), "Ctrl + ミュート");
+        assert_eq!(text("Ctrl+Mute"), "Ctrl + 消音");
         assert_eq!(chord_text(plain(Key::Esc)), "Esc");
     }
 }

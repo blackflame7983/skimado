@@ -183,7 +183,7 @@ impl HasIcons for Chooser {
 impl Chooser {
     fn new(is_symbols: bool, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let hint = match is_symbols {
-            true => "絵を探す（E714 のような番号でも）",
+            true => "アイコンを探す（E714 のような番号でも）",
             false => "アプリを探す",
         };
         let input = cx.new(|cx| InputState::new(window, cx).placeholder(hint));
@@ -385,7 +385,7 @@ fn symbol_lines(query: &str, is_drawn: impl Fn(char) -> bool) -> Vec<Line> {
         let found = listed.or_else(|| {
             is_drawn(glyph).then_some(Symbol {
                 glyph,
-                name: "一覧にない絵",
+                name: "一覧にないアイコン",
                 words: "",
             })
         });
@@ -552,7 +552,7 @@ impl Render for Chooser {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let (label, is_symbols) = match &self.list {
             List::Apps { .. } => ("アプリを探す", false),
-            List::Symbols { .. } => ("絵を探す", true),
+            List::Symbols { .. } => ("アイコンを探す", true),
         };
         let close = div()
             .id("close")
@@ -667,11 +667,11 @@ mod tests {
 
     #[test]
     fn symbols_are_found_by_name_word_and_number() {
-        assert_eq!(names("消音"), ["ミュート", "マイクをミュート"]);
+        assert_eq!(names("消音"), ["消音", "マイクを消音"]);
         assert!(names("スピーカー").contains(&"音量"));
         assert_eq!(names("e714"), ["ビデオカメラ"]);
         assert_eq!(names(" Ｅ７１４ "), ["ビデオカメラ"]);
-        assert_eq!(names("F000"), ["一覧にない絵"]);
+        assert_eq!(names("F000"), ["一覧にないアイコン"]);
         assert!(names("E999").is_empty(), "空の絵");
         assert!(names("0041").is_empty(), "絵ではない文字");
         assert!(names("ないもの").is_empty());

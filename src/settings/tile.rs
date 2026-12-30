@@ -293,7 +293,7 @@ impl Settings {
             });
             let line = row(
                 choice.label.clone(),
-                is_last.then(|| "最後の1つは消せません".into()),
+                is_last.then(|| "最後の1つはオフにできません".into()),
                 None,
                 control,
             );

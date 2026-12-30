@@ -111,7 +111,7 @@ pub fn picture(
     {
         return Err(source.error(
             path.span(),
-            "path が空です。画像かフォルダーの場所を書くか、行ごと消してください",
+            "path が空です。画像かフォルダーの場所を書くか、行ごと削除してください",
         ));
     }
     let every = match &every {

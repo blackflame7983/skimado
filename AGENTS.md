@@ -1,6 +1,6 @@
 # Skimado
 
-タッチ対応サブモニターに常駐する、Windows 11 用のドック兼ウィジェットアプリです。Rust と GPUI で書きます。設計と判断の理由は [docs/architecture.md](docs/architecture.md) に、画面の決まりは [DESIGN.md](DESIGN.md) にあります。画面を足すか直すときは、先に `DESIGN.md` を読みます。
+タッチ対応サブモニターに常駐する、Windows 11 用のドック兼ウィジェットアプリです。Rust と GPUI で書きます。設計と判断の理由は [docs/architecture.md](docs/architecture.md) に、画面の決まりは [DESIGN.md](DESIGN.md) にあります。画面を足すか直すときは、先に `DESIGN.md` を読みます。利用者が読む文の言葉は、`DESIGN.md` の用語の表にそろえます。
 
 ## 絶対に守ること
 
