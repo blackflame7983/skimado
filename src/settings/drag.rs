@@ -95,11 +95,22 @@ pub fn layer(
                 }
             });
             window.on_mouse_event({
+                let settings = settings.clone();
                 let hold = hold.clone();
                 move |event: &MouseDownEvent, phase, window, cx| {
+                    if phase.capture() && event.click_count == 1 {
+                        settings.update(cx, |settings, _| settings.boards.tapped = None);
+                    }
                     let is_ours = phase.bubble() && event.button == MouseButton::Left;
                     if is_ours && hold(false, event.position, window, cx) {
                         cx.stop_propagation();
+                        settings.update(cx, |settings, cx| match event.click_count {
+                            1 => {
+                                settings.boards.tapped = settings.boards.drag.map(|drag| drag.held)
+                            }
+                            2 => settings.open_held(window, cx),
+                            _ => {}
+                        });
                     }
                 }
             });

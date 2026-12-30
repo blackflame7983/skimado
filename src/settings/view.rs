@@ -544,6 +544,7 @@ impl Settings {
     /// 欄で Esc を押した。書きかけの文字を捨てて、設定の値に戻す。
     fn restore(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.boards.name.restore(window, cx);
+        self.finish_renaming(window, cx);
         self.boards.button.restore(window, cx);
         self.themes.restore(window, cx);
         self.calendars.restore(window, cx);

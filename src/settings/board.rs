@@ -1,6 +1,6 @@
 //! 「ドック」と「ダッシュボード」のページ。見本を引いて、タイルを並べる。
 
-use std::{cell::Cell, rc::Rc, sync::Arc};
+use std::{cell::Cell, mem, rc::Rc, sync::Arc};
 
 use gpui::{
     Anchor, App, Bounds, Context, Div, DragMoveEvent, ExternalPaths, FocusHandle, FontWeight,
@@ -95,6 +95,8 @@ pub struct Boards {
     dock: Chosen,
     dashboard: Chosen,
     pub drag: Option<Drag>,
+    /// 続けて押したときの、1回目に押したもの。押している間に並びがずれると、別のものが下に来る。
+    pub tapped: Option<Held>,
     /// 見本の上に引いてきた、ほかのアプリのファイル。
     pub over: Option<Over>,
     /// 「＋ タイル」の一覧を出しているか。
@@ -106,6 +108,8 @@ pub struct Boards {
     pub advice: Option<SharedString>,
     /// ページの名前の欄。
     pub name: Entry,
+    /// 名前の欄を、ページの設定ではなく、タブの上に出しているか。
+    pub is_renaming: bool,
     pub button: ButtonPanel,
     pub tints: Tints,
     /// この PC に固定されたドライブ。
@@ -126,12 +130,14 @@ impl Boards {
             dock: Chosen::default(),
             dashboard: Chosen::default(),
             drag: None,
+            tapped: None,
             over: None,
             is_adding: false,
             is_sending: false,
             chooser: None,
             advice: None,
             name: Entry::new("", window, cx),
+            is_renaming: false,
             button: ButtonPanel::new(window, cx),
             tints: Tints::new(window, cx),
             drives: system::fixed_drives(),
@@ -259,7 +265,7 @@ fn landing_on(
         let name = &pages.get(page).id;
         // 同じ名前のページがあっても、別のページ。
         return Err(format!(
-            "「{name}」のページを開くボタンは、「{}」へは移せません。先に「押したとき」を変えてください",
+            "「{name}」のページを開くボタンは、「{}」へ移動できません。先に「動作」を変えてください",
             to_name(to)
         ));
     }
@@ -315,6 +321,36 @@ fn menu_row(id: &str) -> Div {
 impl Settings {
     /// 記録しているキーと、欄に書いた文字を、設定に書く。書けなければ、理由を出して `false`。
     pub fn commit(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let is_written = self.write_entries(window, cx);
+        // 書けなかった名前は、欄にいる間、直せるようにタブに残す。
+        if is_written || !self.boards.name.is_focused(window, cx) {
+            self.finish_renaming(window, cx);
+        }
+        is_written
+    }
+
+    /// タブの上の、名前の欄をしまう。
+    pub fn finish_renaming(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !mem::take(&mut self.boards.is_renaming) {
+            return;
+        }
+        if self.boards.name.is_focused(window, cx) {
+            self.boards.focus.focus(window, cx);
+        }
+        cx.notify();
+    }
+
+    /// `page` 番目のタブの上で、名前を書き換え始める。
+    pub fn rename_tab(&mut self, page: usize, window: &mut Window, cx: &mut Context<Self>) {
+        self.turn_to(page, window, cx);
+        if self.shown().is_some_and(|shown| shown.index == page) {
+            self.boards.is_renaming = true;
+            self.boards.name.enter(window, cx);
+            cx.notify();
+        }
+    }
+
+    fn write_entries(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         self.finish_recording(window, cx)
             && self.commit_name(window, cx)
             && self.commit_label(window, cx)
@@ -646,6 +682,17 @@ impl Settings {
         cx.notify();
     }
 
+    /// 押したものを、続けてもう一度押した。タブなら、名前を書き換え始める。
+    pub fn open_held(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let held = self.boards.drag.map(|drag| drag.held);
+        if let Some(Held::Tab(page)) = held
+            && self.boards.tapped == held
+        {
+            self.boards.drag = None;
+            self.rename_tab(page, window, cx);
+        }
+    }
+
     /// 引いているものを `position` へ動かす。`None` なら、引くのをやめて、元に戻す。
     pub fn pull(
         &mut self,
@@ -807,12 +854,12 @@ impl Settings {
         let hint = match self.problem(Field::Board) {
             Some(problem) => parts::problem(problem),
             None => parts::small(match (shown.tile, is_tall) {
-                (Some(_), _) => "引っぱると動き、右下の角で大きさが変わります。",
+                (Some(_), _) => "ドラッグで移動、右下の角でサイズ変更",
                 (None, true) => {
-                    "タイルを選ぶと、ここに設定が出ます。ファイルやフォルダーを見本に落とすと、ボタンになります。"
+                    "タイルを選ぶと、ここに設定が出ます。ファイルやフォルダーをドロップすると、ボタンになります"
                 }
                 (None, false) => {
-                    "タイルを選ぶと、下に設定が出ます。ファイルやフォルダーを見本に落とすと、ボタンになります。"
+                    "タイルを選ぶと、下に設定が出ます。ファイルやフォルダーをドロップすると、ボタンになります"
                 }
             }),
         };
@@ -832,9 +879,9 @@ impl Settings {
             return bar;
         }
         let copy = pressable(
-            "複製",
-            "タイルを複製",
-            parts::face("複製", "複製"),
+            "コピー",
+            "タイルをコピー",
+            parts::face("コピー", "コピー"),
             window,
             cx,
         );
@@ -846,8 +893,8 @@ impl Settings {
             cx,
         );
         let index = shown.index;
-        let face = parts::face("page-settings", "ページの設定へ");
-        let back = pressable("page-settings", "ページの設定へ", face, window, cx).on_click(
+        let face = parts::face("page-settings", "ページ設定");
+        let back = pressable("page-settings", "ページ設定", face, window, cx).on_click(
             cx.listener(move |settings, _, window, cx| settings.turn_to(index, window, cx)),
         );
         let send = self.send_menu(shown, window, cx);
@@ -871,7 +918,7 @@ impl Settings {
                 rows.push(text.into_any_element());
             }
             let id = format!("send-{board:?}-{index}");
-            let label = format!("{}の「{name}」へ移す", to_name(board));
+            let label = format!("{}の「{name}」へ移動", to_name(board));
             let row = pressable(id.clone(), label, menu_row(&id).child(name), window, cx);
             let row = row
                 .w_full()
@@ -885,19 +932,25 @@ impl Settings {
             .max_h(px(320.))
             .overflow_y_scroll()
             .children(rows);
-        let send = parts::face("send", "移す");
+        let send = parts::face("send", "別ページへ移動");
         Popover::new("send-menu")
             .anchor(Anchor::TopRight)
             .open(self.boards.is_sending)
             .on_open_change(cx.listener(move |settings, &is_open, _, cx| {
                 settings.boards.is_sending = is_open && !has_none;
                 if is_open && has_none {
-                    let reason = "ほかのページがありません。先に、「＋ ページ」で足してください";
+                    let reason = "ほかのページがありません。先に「＋ ページ」で追加してください";
                     settings.report(Field::Board, reason, cx);
                 }
                 cx.notify();
             }))
-            .trigger(pressable("send", "タイルを移す", send, window, cx))
+            .trigger(pressable(
+                "send",
+                "タイルを別ページへ移動",
+                send,
+                window,
+                cx,
+            ))
             .content(|_, _, _| menu)
     }
 
@@ -934,7 +987,7 @@ impl Settings {
 
     /// ダッシュボードに、ページが1つもないとき。
     fn no_pages(&self, window: &mut Window, cx: &mut Context<Self>) -> Div {
-        let add = parts::face("add-page", "ページを足す");
+        let add = parts::face("add-page", "ページを追加");
         div()
             .flex()
             .flex_col()
@@ -948,7 +1001,7 @@ impl Settings {
                 "ダッシュボードは、ドックを残したまま、モニターの残り全部に出る画面です。まだページがありません。",
             ))
             .child(
-                pressable("add-page", "ページを足す", add, window, cx)
+                pressable("add-page", "ページを追加", add, window, cx)
                     .on_click(cx.listener(|settings, _, window, cx| settings.add_page(window, cx))),
             )
             .children(self.problem(Field::Board).map(parts::problem))
@@ -968,6 +1021,10 @@ impl Settings {
             .enumerate()
             .map(|(index, page)| {
                 let is_shown = index == shown.index;
+                if is_shown && self.boards.is_renaming {
+                    let name = self.boards.name.draw("ページの名前", window, cx);
+                    return name.w(px(160.)).into_any_element();
+                }
                 let id = format!("page-{index}");
                 let face = div()
                     .relative()
@@ -995,6 +1052,7 @@ impl Settings {
                     .on_click(cx.listener(move |settings, _, window, cx| {
                         settings.turn_to(index, window, cx)
                     }))
+                    .into_any_element()
             })
             .collect();
         let strip = self.boards.tabs.bounds();
@@ -1043,9 +1101,12 @@ impl Settings {
                 return None;
             }
             let position = position + tabs.bounds().origin;
-            let last = settings.shown()?.pages.last();
-            let index = (0..=last).find(|&tab| settings.tab_bounds(tab).contains(&position));
-            index.map(Held::Tab)
+            let shown = settings.shown()?;
+            let mut tabs = 0..=shown.pages.last();
+            let index = tabs.find(|&tab| settings.tab_bounds(tab).contains(&position))?;
+            // 名前の欄の中では、文字を選ばせる。
+            let is_entry = settings.boards.is_renaming && index == shown.index;
+            (!is_entry).then_some(Held::Tab(index))
         };
         let tabs = div()
             .relative()
@@ -1065,7 +1126,7 @@ impl Settings {
             .children(mark.map(|mark| deferred(mark).with_priority(1)))
             .child(drag::layer(find, cx));
         let add_page = parts::face("add-page", "＋ ページ");
-        let add_page = pressable("add-page", "ページを足す", add_page, window, cx)
+        let add_page = pressable("add-page", "ページを追加", add_page, window, cx)
             .on_click(cx.listener(|settings, _, window, cx| settings.add_page(window, cx)));
         div()
             .flex()
@@ -1109,7 +1170,7 @@ impl Settings {
                 settings.boards.is_adding = is_open;
                 cx.notify();
             }))
-            .trigger(pressable("add", "タイルを足す", add, window, cx))
+            .trigger(pressable("add", "タイルを追加", add, window, cx))
             .content(|_, _, _| menu)
     }
 

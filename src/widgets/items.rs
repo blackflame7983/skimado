@@ -91,12 +91,12 @@ pub fn items(widget: &Widget, drives: &[char]) -> Vec<Item> {
         Widget::Button(_) | Widget::Volume => Vec::new(),
         Widget::Timer(ref minutes) => vec![Item {
             key: "minutes",
-            label: "並べる時間",
+            label: "表示する時間",
             value: ItemValue::List(lengths(minutes)),
         }],
-        Widget::Media { artwork } => vec![switch("artwork", "ジャケットを出す", artwork)],
+        Widget::Media { artwork } => vec![switch("artwork", "ジャケット", artwork)],
         Widget::Agents { replies } => {
-            vec![switch("replies", "最後の返答を出す", replies)]
+            vec![switch("replies", "最後の返答", replies)]
         }
         Widget::Picture(ref picture) => {
             let fits = [Fit::Cover, Fit::Contain, Fit::Repeat];
@@ -104,7 +104,7 @@ pub fn items(widget: &Widget, drives: &[char]) -> Vec<Item> {
             let names = fits.map(|fit| Setting::text(fit.name()));
             let mut items = vec![Item {
                 key: "fit",
-                label: "見せ方",
+                label: "表示方法",
                 value: ItemValue::One {
                     options: labels.into_iter().zip(names).collect(),
                     chosen: fits.iter().position(|fit| *fit == picture.fit),
@@ -114,35 +114,35 @@ pub fn items(widget: &Widget, drives: &[char]) -> Vec<Item> {
                 let options = TURNS.map(|(label, minutes)| (label, Setting::Number(minutes)));
                 items.push(Item {
                     key: "every",
-                    label: "替える間隔",
+                    label: "画像切替",
                     value: ItemValue::One {
                         options: options.into(),
                         chosen: TURNS.iter().position(|(_, every)| *every == picture.every),
                     },
                 });
-                items.push(switch("shuffle", "順番を混ぜる", picture.shuffle));
+                items.push(switch("shuffle", "シャッフル", picture.shuffle));
             }
             items
         }
         Widget::View(View::Clock { date, seconds }) => vec![
-            switch("date", "日付を出す", date),
-            switch("seconds", "秒を出す", seconds),
+            switch("date", "日付", date),
+            switch("seconds", "秒", seconds),
         ],
         Widget::View(View::Calendar { holidays, events }) => vec![
-            switch("holidays", "祝日を出す", holidays),
-            switch("events", "予定の点を出す", events),
+            switch("holidays", "祝日", holidays),
+            switch("events", "予定の印", events),
         ],
         Widget::View(View::Events { location }) => {
-            vec![switch("location", "場所を出す", location)]
+            vec![switch("location", "場所", location)]
         }
         Widget::View(View::System(ref metrics)) => vec![Item {
             key: "show",
-            label: "出すもの",
+            label: "表示項目",
             value: ItemValue::List(choices(metrics, drives)),
         }],
         Widget::View(View::Usage(ref products)) => vec![Item {
             key: "show",
-            label: "出す製品",
+            label: "表示する製品",
             value: ItemValue::List(brands(products)),
         }],
     }

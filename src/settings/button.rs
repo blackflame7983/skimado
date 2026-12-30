@@ -52,10 +52,10 @@ impl Does {
         ("何もしない", Self::Nothing),
         ("開く", Self::Launch),
         ("キーを送る", Self::Keys),
-        ("次のページへ進む", Self::NextPage),
-        ("決めたページを開く", Self::Page),
-        ("ダッシュボードの開閉", Self::Dashboard),
-        ("Skimado の設定を開く", Self::Settings),
+        ("次のページ", Self::NextPage),
+        ("ページを開く", Self::Page),
+        ("ダッシュボード開閉", Self::Dashboard),
+        ("Skimado の設定", Self::Settings),
     ];
 
     fn of(action: Option<&Action>) -> Self {
@@ -450,7 +450,7 @@ impl Settings {
             Does::Dashboard if self.config.pages_of(Board::Dashboard).is_none() => {
                 return self.report(
                     Field::Action,
-                    "ダッシュボードのページがありません。先に、「ダッシュボード」で足してください",
+                    "ダッシュボードのページがありません。先に「ダッシュボード」で追加してください",
                     cx,
                 );
             }
@@ -732,13 +732,8 @@ impl Settings {
             Some(_) => opened(inner(icon), [self.icon_choices(button, does, window, cx)]),
             None => icon,
         });
-        let select = parts::select(&self.boards.button.does, "押したとき", window, cx);
-        let action = row(
-            "押したとき",
-            None,
-            self.problem(Field::Action),
-            select.w(FIELD),
-        );
+        let select = parts::select(&self.boards.button.does, "動作", window, cx);
+        let action = row("動作", None, self.problem(Field::Action), select.w(FIELD));
         let rest = match does {
             Does::Nothing | Does::NextPage | Does::Dashboard | Does::Settings => Vec::new(),
             Does::Launch => self.launch_rows(button, window, cx),
@@ -894,7 +889,7 @@ impl Settings {
             _ => &[],
         });
         let note = match chords {
-            _ if is_recording => Some("押した順に入ります。最後に「終わる」を押します".to_owned()),
+            _ if is_recording => Some("押した順に入ります。最後に「完了」を押します".to_owned()),
             [] => None,
             [chord] => Some(chord_text(*chord)),
             chords => Some(format!("{} 個を順に押します", chords.len())),
@@ -903,8 +898,8 @@ impl Settings {
         // 押し始めたのと同じ部品でないと、押したことにならない。ID を変えて、終えたあとに始め直すのを防ぐ。
         let record = match is_recording {
             true => {
-                let face = parts::chosen("finish", parts::face("finish", "終わる"));
-                pressable("finish", "キーの記録を終わる", face, window, cx).on_click(cx.listener(
+                let face = parts::chosen("finish", parts::face("finish", "完了"));
+                pressable("finish", "キーの記録を完了", face, window, cx).on_click(cx.listener(
                     |settings, _, window, cx| {
                         settings.finish_recording(window, cx);
                     },
@@ -942,7 +937,7 @@ impl Settings {
                     let held = held(last);
                     *held = !*held;
                 }
-                pressable(name, format!("一緒に押す {name}"), face, window, cx)
+                pressable(name, format!("同時に押すキー {name}"), face, window, cx)
                     .aria_toggled(is_held.into())
                     .disabled(last.is_none())
                     .on_click(cx.listener(move |settings, _, window, cx| {
@@ -976,7 +971,7 @@ impl Settings {
         }
         rows.extend([
             row(
-                "一緒に押す",
+                "同時に押すキー",
                 (chords.len() > 1).then(|| "最後のキーに付けます".into()),
                 None,
                 div().flex().flex_none().gap(px(4.)).children(modifiers),
@@ -988,7 +983,7 @@ impl Settings {
 }
 
 /// ページを変えるボタンにしようとしたが、ページが1つしかないとき。
-const NO_OTHER_PAGE: &str = "ほかのページがありません。先に、「＋ ページ」で足してください";
+const NO_OTHER_PAGE: &str = "ほかのページがありません。先に「＋ ページ」で追加してください";
 
 /// 種類だけを選んで、中身がまだないとき。
 const UNSAVED: &str = "選ぶまで保存されません";

@@ -298,7 +298,7 @@ impl Settings {
             .max_w(style::COLUMN)
             .child(title("見た目"))
             .child(preview::draw(&self.shown_look(cx), width, cx))
-            .child(small("ドックの実物も、変えるとすぐに変わります。").mt(px(8.)));
+            .child(small("変更は、ドックにすぐ反映されます").mt(px(8.)));
         // 下の線は、幅いっぱいに引く。
         div().child(head)
     }
@@ -345,7 +345,7 @@ impl Settings {
                 cx,
             ),
         ));
-        let plate = "ボタンのアイコンを台に載せる";
+        let plate = "アイコンの背景";
         let set_icons =
             |settings: &mut Self, is_on, window: &mut Window, cx: &mut Context<Self>| {
                 let style = match is_on {
@@ -359,7 +359,7 @@ impl Settings {
             self.font_row(window, cx),
             row(
                 plate,
-                Some("アイコンの形と大きさがそろいます".into()),
+                Some("アプリのアイコンの形とサイズをそろえます".into()),
                 self.problem(Field::Icons),
                 switch(plate, has_plates, set_icons, window, cx),
             ),
@@ -376,7 +376,7 @@ impl Settings {
                 self.gap.draw("タイルの間隔", window, cx),
             ),
         ]);
-        let smooth = "リソースの棒をなめらかに動かす";
+        let smooth = "リソースのバー";
         let set_smooth =
             |settings: &mut Self, is_on, window: &mut Window, cx: &mut Context<Self>| {
                 settings.change(Field::Smooth, Change::Smooth(is_on), window, cx);
@@ -389,11 +389,11 @@ impl Settings {
         );
         div()
             .child(self.theme_cards(width, window, cx))
-            .child(heading("自分で決める"))
+            .child(heading("カスタマイズ"))
             .child(card(rows))
-            .child(heading("テーマを取っておく"))
+            .child(heading("テーマの保存"))
             .child(self.theme_rows(window, cx))
-            .child(heading("動き"))
+            .child(heading("アニメーション"))
             .child(card([motion]))
     }
 
