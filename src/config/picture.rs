@@ -11,9 +11,10 @@ use toml::Spanned;
 
 use super::{ConfigError, parse::Source};
 
-/// `every` を省いたときの、次の画像に替えるまでの分数。
-const DEFAULT_MINUTES: u32 = 10;
-const RANGE: RangeInclusive<u32> = 1..=1440;
+/// `every` を省いたときの、次の画像に替えるまでの秒数。
+const DEFAULT_SECONDS: u32 = 600;
+/// 30 秒から 24 時間まで。
+const RANGE: RangeInclusive<u32> = 30..=86400;
 
 /// 画像として開くファイルの拡張子。Windows が開けないものは、読むときに飛ばす。
 const EXTENSIONS: [&str; 13] = [
@@ -32,7 +33,7 @@ pub struct Picture {
     pub fit: Fit,
     /// 画像とタイルの形が違うときの、左右と上下の位置。0 が左と上、100 が右と下。
     pub align: [u8; 2],
-    /// フォルダーのとき、次の画像に替えるまでの分数。
+    /// フォルダーのとき、次の画像に替えるまでの秒数。設定ファイルには、分数で書く。
     pub every: u32,
     /// フォルダーのとき、名前の順でなく、混ぜて出すか。
     pub shuffle: bool,
@@ -101,7 +102,7 @@ pub fn picture(
     path: Option<Spanned<String>>,
     fit: Option<Spanned<Fit>>,
     align: Option<Spanned<Vec<u32>>>,
-    every: Option<Spanned<u32>>,
+    every: Option<Spanned<f64>>,
     shuffle: bool,
 ) -> Result<Picture, ConfigError> {
     if let Some(path) = path
@@ -113,16 +114,15 @@ pub fn picture(
             "path が空です。画像かフォルダーの場所を書くか、行ごと消してください",
         ));
     }
-    if let Some(every) = every
-        .as_ref()
-        .filter(|every| !RANGE.contains(every.get_ref()))
-    {
-        let (min, max) = RANGE.into_inner();
-        return Err(source.error(
-            every.span(),
-            format!("every は {min} から {max} の分数で書いてください"),
-        ));
-    }
+    let every = match &every {
+        Some(every) => seconds(*every.get_ref()).ok_or_else(|| {
+            source.error(
+                every.span(),
+                "every は 0.5 から 1440 の分数で書いてください",
+            )
+        })?,
+        None => DEFAULT_SECONDS,
+    };
     let align = match &align {
         Some(align) => aligned(align.get_ref()).ok_or_else(|| {
             source.error(
@@ -136,9 +136,15 @@ pub fn picture(
         path: path.map(|path| source.dir.join(path.into_inner())),
         fit: fit.map(Spanned::into_inner).unwrap_or_default(),
         align,
-        every: every.map_or(DEFAULT_MINUTES, Spanned::into_inner),
+        every,
         shuffle,
     })
+}
+
+/// 分数を、いちばん近い秒数に直す。
+fn seconds(minutes: f64) -> Option<u32> {
+    let seconds = (minutes * 60.).round() as u32;
+    RANGE.contains(&seconds).then_some(seconds)
 }
 
 fn aligned(align: &[u32]) -> Option<[u8; 2]> {
@@ -157,7 +163,7 @@ mod tests {
             path: Some(r"C:\ないしょ\推し.png".into()),
             fit: Fit::Cover,
             align: CENTER,
-            every: 10,
+            every: 600,
             shuffle: false,
         };
         let shown = format!("{picture:?}");

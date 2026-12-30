@@ -3,8 +3,8 @@
 use std::{cell::Cell, mem, rc::Rc, sync::Arc};
 
 use gpui::{
-    Anchor, App, Bounds, Context, Div, DragMoveEvent, ExternalPaths, FocusHandle, FontWeight,
-    InteractiveElement as _, IntoElement as _, KeyDownEvent, Keystroke, MouseButton,
+    Anchor, AnyElement, App, Bounds, Context, Div, DragMoveEvent, ExternalPaths, FocusHandle,
+    FontWeight, InteractiveElement as _, IntoElement as _, KeyDownEvent, Keystroke, MouseButton,
     ParentElement as _, Pixels, Point, Role, ScrollHandle, SharedString, Stateful,
     StatefulInteractiveElement as _, Styled as _, Window, canvas, deferred, div,
     prelude::FluentBuilder as _, px, size,
@@ -103,6 +103,8 @@ pub struct Boards {
     is_adding: bool,
     /// 「移す」の行き先を出しているか。
     is_sending: bool,
+    /// 右クリックのメニューを出している、見本の中の位置。相手は、選んだタイル。
+    menu: Option<Point<Pixels>>,
     pub chooser: Option<Opened>,
     /// 並べ直した結果を伝える文。ほかのことをすると、消える。
     pub advice: Option<SharedString>,
@@ -134,6 +136,7 @@ impl Boards {
             over: None,
             is_adding: false,
             is_sending: false,
+            menu: None,
             chooser: None,
             advice: None,
             name: Entry::new("", window, cx),
@@ -152,6 +155,7 @@ impl Boards {
     /// 設定が変わった。引いていたものは、もうないかもしれない。
     pub fn follow(&mut self, old: &Config, new: &Config) {
         self.drag = None;
+        self.menu = None;
         // 位置を変えるたびに、前の絵が残らないようにする。
         self.pictures.forget_unused();
         for (chosen, board) in [
@@ -548,6 +552,8 @@ impl Settings {
 
     /// 選んだタイルと同じものを、空いている所に置いて、選ぶ。
     pub fn copy(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.boards.menu = None;
+        cx.notify();
         let Some((shown, tile)) = self
             .shown()
             .and_then(|shown| shown.tile.map(|tile| (shown, tile)))
@@ -582,6 +588,7 @@ impl Settings {
     /// 選んだタイルを、`to` の `index` 番目のページへ移して、そこで選ぶ。
     fn send(&mut self, to: Board, index: usize, window: &mut Window, cx: &mut Context<Self>) {
         self.boards.is_sending = false;
+        self.boards.menu = None;
         cx.notify();
         // 書きかけの文字も、一緒に移す。
         if !self.commit(window, cx) {
@@ -610,6 +617,7 @@ impl Settings {
 
     /// 選んだタイルを消す。
     pub fn remove(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.boards.menu = None;
         self.edit_tile(TileEdit::Remove, window, cx);
         // 押したボタンも消えるので、フォーカスの行き先がなくなる。
         self.boards.focus.focus(window, cx);
@@ -682,6 +690,24 @@ impl Settings {
         cx.notify();
     }
 
+    /// 見本の中の `position` で、右クリックした。タイルなら、選んで、メニューを出す。
+    pub fn open_menu(
+        &mut self,
+        held: Held,
+        position: Point<Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let (Held::Tile(tile) | Held::Corner(tile)) = held else {
+            return;
+        };
+        if self.boards.drag.is_none() && self.choose(Some(tile), window, cx) {
+            // メニューを閉じたら、ここに戻る。
+            self.boards.focus.focus(window, cx);
+            self.boards.menu = Some(position);
+        }
+    }
+
     /// 押したものを、続けてもう一度押した。タブなら、名前を書き換え始める。
     pub fn open_held(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let held = self.boards.drag.map(|drag| drag.held);
@@ -714,6 +740,7 @@ impl Settings {
     /// 引いていたものを、今の場所に置く。
     pub fn release(&mut self, is_finger: bool, window: &mut Window, cx: &mut Context<Self>) {
         let is_trashed = self.is_over_trash();
+        let tab = self.tab_under_tile();
         let drag = self.boards.drag.take_if(|drag| drag.is_finger == is_finger);
         let (Some(drag), Some(shown)) = (drag, self.shown()) else {
             return;
@@ -722,6 +749,9 @@ impl Settings {
         if is_trashed {
             // 引いているタイルは、選んでもいる。
             return self.remove(window, cx);
+        }
+        if let Some(tab) = tab {
+            return self.send(shown.board, tab, window, cx);
         }
         let edit = match drag.held {
             Held::Tab(from) => {
@@ -763,6 +793,19 @@ impl Settings {
         self.boards.drag.is_some_and(|drag| {
             matches!(drag.held, Held::Tile(_)) && drag.travel() != Point::default()
         })
+    }
+
+    /// 今離すと、引いているタイルが移るページ。見ているページのタブなら `None`。
+    fn tab_under_tile(&self) -> Option<usize> {
+        let position = self.boards.drag.filter(|_| self.is_moving())?.position();
+        // はみ出して見えないタブは、数えない。
+        if !self.boards.tabs.bounds().contains(&position) {
+            return None;
+        }
+        let shown = self.shown()?;
+        let mut tabs = 0..=shown.pages.last();
+        let tab = tabs.find(|&tab| self.tab_bounds(tab).contains(&position))?;
+        (tab != shown.index).then_some(tab)
     }
 
     /// 今離すと、引いているタイルが消えるか。
@@ -854,6 +897,9 @@ impl Settings {
         let hint = match self.problem(Field::Board) {
             Some(problem) => parts::problem(problem),
             None => parts::small(match (shown.tile, is_tall) {
+                (Some(_), _) if self.is_moving() && shown.pages.last() > 0 => {
+                    "ページのタブで離すと、そのページへ移動"
+                }
                 (Some(_), _) => "ドラッグで移動、右下の角でサイズ変更",
                 (None, true) => {
                     "タイルを選ぶと、ここに設定が出ます。ファイルやフォルダーをドロップすると、ボタンになります"
@@ -906,18 +952,23 @@ impl Settings {
             )
     }
 
-    /// 「移す」と、行き先のページの一覧。
-    fn send_menu(&self, shown: &Shown, window: &mut Window, cx: &mut Context<Self>) -> Popover {
-        let destinations = self.destinations(shown);
-        let has_none = destinations.is_empty();
+    /// 選んだタイルを移せるページの一覧の行。`id` は、一覧ごとに変える。
+    fn destination_rows(
+        &self,
+        shown: &Shown,
+        id: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Vec<AnyElement> {
         let mut heading = None;
         let mut rows = Vec::new();
-        for (board, index, name) in destinations {
+        for (board, index, name) in self.destinations(shown) {
             if heading.replace(board) != Some(board) {
-                let text = parts::small(to_name(board)).px(px(12.)).py(px(4.));
+                let text = format!("{}へ移動", to_name(board));
+                let text = parts::small(text).px(px(12.)).py(px(4.));
                 rows.push(text.into_any_element());
             }
-            let id = format!("send-{board:?}-{index}");
+            let id = format!("{id}-{board:?}-{index}");
             let label = format!("{}の「{name}」へ移動", to_name(board));
             let row = pressable(id.clone(), label, menu_row(&id).child(name), window, cx);
             let row = row
@@ -927,6 +978,55 @@ impl Settings {
                 }));
             rows.push(row.into_any_element());
         }
+        rows
+    }
+
+    /// 見本の中の `position` に出す、選んだタイルのメニュー。
+    fn tile_menu(
+        &self,
+        shown: &Shown,
+        position: Point<Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let mut row = |id, symbol, text: &'static str, name| {
+            let row = menu_row(id).child(glyph(symbol, px(16.))).child(text);
+            pressable(id, name, row, window, cx).w_full()
+        };
+        let copy = row("menu-copy", '\u{E8C8}', "コピー", "タイルをコピー");
+        let remove = row("menu-remove", parts::TRASH, "削除", "タイルを削除");
+        let pages = self.destination_rows(shown, "menu-send", window, cx);
+        let line = || div().h(px(1.)).my(px(4.)).bg(style::FAINT);
+        let pages = (!pages.is_empty()).then(|| {
+            div()
+                .id("menu-pages")
+                .max_h(px(240.))
+                .overflow_y_scroll()
+                .children(pages)
+        });
+        let menu = menu(cx)
+            .child(copy.on_click(cx.listener(|settings, _, window, cx| settings.copy(window, cx))))
+            .children(pages.map(|pages| div().child(line()).child(pages)))
+            .child(line())
+            .child(
+                remove.on_click(cx.listener(|settings, _, window, cx| settings.remove(window, cx))),
+            );
+        let menu = Popover::new("tile-menu")
+            .open(true)
+            .on_open_change(cx.listener(|settings, _, _, cx| {
+                settings.boards.menu = None;
+                cx.notify();
+            }))
+            // 押すものはない。右クリックした所を、メニューの角にする。
+            .trigger_with(|_, _, _| div().into_any_element())
+            .content(|_, _, _| menu);
+        placed(Bounds::new(position, size(px(0.), px(0.)))).child(menu)
+    }
+
+    /// 「別ページへ移動」と、行き先のページの一覧。
+    fn send_menu(&self, shown: &Shown, window: &mut Window, cx: &mut Context<Self>) -> Popover {
+        let rows = self.destination_rows(shown, "send", window, cx);
+        let has_none = rows.is_empty();
         let menu = menu(cx)
             .id("destinations")
             .max_h(px(320.))
@@ -1094,6 +1194,20 @@ impl Settings {
                 .rounded_full()
                 .bg(style::ACCENT)
         });
+        // 引いているタイルの下に隠れないように、手前に描く。
+        let target = self.tab_under_tile().map(|index| {
+            placed(self.tab_bounds(index) - strip.origin).child(
+                div()
+                    .px(px(12.))
+                    .h(px(34.))
+                    .flex()
+                    .items_center()
+                    .rounded(style::RADIUS)
+                    .bg(style::ACCENT)
+                    .text_color(style::ON_ACCENT)
+                    .child(shown.pages.get(shown.pages.id(index)).id.clone()),
+            )
+        });
         let find = |settings: &Self, position, _: &Window, is_finger| {
             let tabs = &settings.boards.tabs;
             // 入りきらないタブは、指で送る。
@@ -1124,6 +1238,7 @@ impl Settings {
             .child(ScrollableMask::vertical_wheel(&self.boards.tabs))
             .children(copy.map(deferred))
             .children(mark.map(|mark| deferred(mark).with_priority(1)))
+            .children(target.map(|target| deferred(target).with_priority(1)))
             .child(drag::layer(find, cx));
         let add_page = parts::face("add-page", "＋ ページ");
         let add_page = pressable("add-page", "ページを追加", add_page, window, cx)
@@ -1200,7 +1315,8 @@ impl Settings {
             (travel != Point::default()).then_some((shown.tile?, drag.held, travel, place))
         });
         let lifted_tile = lifted.map(|(tile, ..)| tile);
-        let is_over_trash = self.is_over_trash();
+        // 見本の外の、離すと別のことが起きる所にいるか。
+        let is_leaving = self.is_over_trash() || self.tab_under_tile().is_some();
         let Grid { columns, rows } = page.grid;
         let cells = (1..=rows).flat_map(|row| {
             (1..=columns).map(move |column| Place {
@@ -1283,7 +1399,7 @@ impl Settings {
                     Held::Corner(_) => mini.bounds(place),
                     _ => mini.bounds(page.tiles[tile].place) + travel,
                 };
-                let opacity = if is_over_trash { 0.4 } else { 0.85 };
+                let opacity = if is_leaving { 0.4 } else { 0.85 };
                 let face = self.face(shown, tile, bounds, radius, window, cx);
                 // 見本の外まで引いても、ほかの部品の下に隠れないように、最後に描く。
                 let face = deferred(face.opacity(opacity));
@@ -1291,7 +1407,7 @@ impl Settings {
                     Landing::Blocked => style::PROBLEM,
                     Landing::Free | Landing::Swap(_) => style::ACCENT,
                 };
-                let frame = (!is_over_trash).then(|| outline(mini.bounds(place), color));
+                let frame = (!is_leaving).then(|| outline(mini.bounds(place), color));
                 (frame, None, Some(face))
             }
             None => {
@@ -1316,6 +1432,8 @@ impl Settings {
             let shown = settings.shown()?;
             settings.mini(&shown, window).at(position, shown.tile)
         };
+        let menu = self.boards.menu.filter(|_| shown.tile.is_some());
+        let menu = menu.map(|position| self.tile_menu(shown, position, window, cx));
         board
             .children(faces)
             .children(frame)
@@ -1323,6 +1441,7 @@ impl Settings {
             .children(lifted)
             .children(aimed)
             .child(drag::layer(find, cx))
+            .children(menu)
     }
 
     /// 見本の中の `bounds` に置いた、`index` 番目のタイル。

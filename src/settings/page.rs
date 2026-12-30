@@ -169,7 +169,14 @@ impl Settings {
                 let is_allowed = (1..=Grid::MAX).contains(&value);
                 is_allowed.then(|| resize(grid, value))
             });
-            stepper(label, value, grids, Self::set_grid, window, cx)
+            stepper(
+                label,
+                (value.to_string(), px(24.)),
+                grids,
+                Self::set_grid,
+                window,
+                cx,
+            )
         };
         let columns = side("列", grid.columns, |grid, columns| Grid {
             columns,

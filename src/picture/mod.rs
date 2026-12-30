@@ -4,14 +4,17 @@
 
 mod album;
 mod motion;
+mod reel;
 mod vector;
 
 use std::{
     hash::{DefaultHasher, Hash, Hasher as _},
     path::{Path, PathBuf},
+    time::{Duration, Instant},
 };
 
 use motion::Motion;
+use reel::Reel;
 
 use crate::{
     config::{Fit, Picture},
@@ -122,9 +125,9 @@ pub fn show(ask: &Ask) -> Result<Shown, Trouble> {
     }
     let mut files = files.into_iter().take(TRIES);
     let found = files.find_map(|file| {
-        let (pixels, motion) = render(&file, ask)?;
-        let moving = motion.map(|motion| Moving {
-            motion,
+        let (pixels, source) = render(&file, ask)?;
+        let moving = source.map(|source| Moving {
+            source,
             ask: ask.clone(),
         });
         Some(Shown {
@@ -137,33 +140,41 @@ pub fn show(ask: &Ask) -> Result<Shown, Trouble> {
     found.ok_or(Trouble::Unreadable)
 }
 
-fn render(file: &Path, ask: &Ask) -> Option<(Icon, Option<Motion>)> {
-    let fit = ask.picture.fit;
+fn render(file: &Path, ask: &Ask) -> Option<(Icon, Option<Source>)> {
     let is_vector = file
         .extension()
         .is_some_and(|extension| extension.eq_ignore_ascii_case("svg"));
-    let (pixels, motion) = match is_vector {
-        true => vector::read(file, |own| ask.plan_vector(own))?,
-        false => {
-            // 模様の大きさは、SVG と同じく、画面の倍率に合わせる。
-            let scale = if fit == Fit::Repeat { ask.scale } else { 1. };
-            let own = |own: [u32; 2]| {
-                let own = own.map(|side| side as f32 * scale);
-                plan(own, ask.size, fit, ask.picture.align, false)
-            };
-            // 理由の文に、場所や名前は入らない。
-            let pixels = picture::read(file, own)
-                .inspect_err(|error| log::warn!("画像を読めません: {}", error.code()));
-            (pixels.ok()?, None)
-        }
-    };
-    Some((ask.finish(pixels), motion))
+    if is_vector {
+        let (pixels, motion) = vector::read(file, |own| ask.plan_vector(own))?;
+        return Some((ask.finish(pixels), motion.map(Source::Vector)));
+    }
+    let own = ask.clone();
+    if let Some((pixels, reel)) = Reel::open(file, move |size| own.plan_photo(size)) {
+        return Some((ask.finish(pixels), Some(Source::Reel(reel))));
+    }
+    // 理由の文に、場所や名前は入らない。
+    let pixels = picture::read(file, |own| ask.plan_photo(own))
+        .inspect_err(|error| log::warn!("画像を読めません: {}", error.code()));
+    Some((ask.finish(pixels.ok()?), None))
 }
 
 impl Ask {
     fn plan_vector(&self, own: [f32; 2]) -> Plan {
         let own = own.map(|side| side * self.scale);
         plan(own, self.size, self.picture.fit, self.picture.align, true)
+    }
+
+    fn plan_photo(&self, own: [u32; 2]) -> Plan {
+        let Picture { fit, align, .. } = self.picture;
+        // 模様の大きさは、SVG と同じく、画面の倍率に合わせる。
+        let scale = if fit == Fit::Repeat { self.scale } else { 1. };
+        plan(
+            own.map(|side| side as f32 * scale),
+            self.size,
+            fit,
+            align,
+            false,
+        )
     }
 
     fn finish(&self, pixels: Icon) -> Icon {
@@ -174,23 +185,44 @@ impl Ask {
     }
 }
 
-/// 動く SVG と、その大きさ。
+/// 動く SVG を描き直す間隔。
+const FRAME: Duration = Duration::from_millis(33);
+
+/// SVG を描くのにかかった時間の、この倍は休む。重い SVG で、CPU を使い続けないようにする。
+const REST: u32 = 4;
+
+/// 動く画像と、その大きさ。
 pub struct Moving {
-    motion: Motion,
+    source: Source,
     ask: Ask,
 }
 
+enum Source {
+    Vector(Motion),
+    Reel(Reel),
+}
+
 impl Moving {
-    /// 動き始めてから `time` 秒の絵。
-    pub fn draw(&self, time: f64) -> Option<Icon> {
-        let svg = self.motion.write(Some(time));
-        let pixels = vector::draw(svg.as_bytes(), |own| self.ask.plan_vector(own))?;
-        Some(self.ask.finish(pixels))
+    /// 動き始めてから `time` 秒の絵と、次を描くまでの長さ。SVG でなければ、`time` によらず、次のコマ。
+    pub fn draw(&self, time: f64) -> Option<(Icon, Duration)> {
+        let start = Instant::now();
+        let (pixels, wait) = match &self.source {
+            Source::Vector(motion) => {
+                let svg = motion.write(Some(time));
+                let pixels = vector::draw(svg.as_bytes(), |own| self.ask.plan_vector(own))?;
+                (pixels, FRAME.max(start.elapsed() * (REST + 1)))
+            }
+            Source::Reel(reel) => reel.next()?,
+        };
+        Some((self.ask.finish(pixels), wait))
     }
 
     /// これより先は、もう変わらない時刻。秒。
     pub fn end(&self) -> f64 {
-        self.motion.end
+        match &self.source {
+            Source::Vector(motion) => motion.end,
+            Source::Reel(_) => f64::INFINITY,
+        }
     }
 }
 
@@ -251,7 +283,7 @@ mod tests {
                 path: Some(path.to_owned()),
                 fit,
                 align: CENTER,
-                every: 10,
+                every: 600,
                 shuffle: false,
             },
             last: None,
@@ -385,7 +417,7 @@ mod tests {
             let shown = show(&ask).ok().unwrap();
             let moving = shown.moving.unwrap();
             assert_eq!(moving.end(), 2.);
-            let icon = moving.draw(1.5).unwrap();
+            let (icon, _) = moving.draw(1.5).unwrap();
             assert_eq!(icon.width, shown.pixels.width, "{fit:?}");
             assert_eq!(icon.bgra.len(), shown.pixels.bgra.len(), "{fit:?}");
             // 右へ動いたので、左の端は空く。

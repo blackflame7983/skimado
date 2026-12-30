@@ -29,12 +29,6 @@ const SETTLE: Duration = Duration::from_millis(200);
 /// 読めなかったあと、もう一度試すまでの時間。サインインした直後は、つながっていない場所がある。
 const RETRY: Duration = Duration::from_secs(60);
 
-/// 動く SVG を描き直す間隔。
-const FRAME: Duration = Duration::from_millis(33);
-
-/// 描くのにかかった時間の、この倍は休む。重い SVG で、CPU を使い続けないようにする。
-const REST: u32 = 4;
-
 /// 見本が、ドックの出している画像を確かめる間隔。
 const GLANCE: Duration = Duration::from_secs(1);
 
@@ -323,7 +317,7 @@ impl Pictures {
                     if let Step::To(asked) = step {
                         show.asked = Some(asked);
                     }
-                    let every = Duration::from_secs(u64::from(key.0.every) * 60);
+                    let every = Duration::from_secs(key.0.every.into());
                     show.store(got, every, Instant::now());
                     show.work = None;
                     screen.pictures().work(&key, cx);
@@ -333,7 +327,7 @@ impl Pictures {
         }));
     }
 
-    /// `key` の画像が動く SVG なら、見えている間、描き直し続ける。
+    /// `key` の画像が動くものなら、見えている間、描き直し続ける。
     fn animate<T: HasPictures>(&mut self, key: &Key, cx: &Context<T>) {
         let show = self.shows.get_mut(key);
         let Some(show) = show.filter(|show| show.motion.is_none()) else {
@@ -350,9 +344,11 @@ impl Pictures {
                 let time = start.duration_since(began).as_secs_f64();
                 let moving = moving.clone();
                 let is_over = time > moving.end();
-                let pixels =
-                    cx.background_spawn(async move { moving.draw(time).map(icons::pixels) });
-                let pixels = pixels.await;
+                let drawn = cx.background_spawn(async move {
+                    let (pixels, wait) = moving.draw(time)?;
+                    Some((icons::pixels(pixels), wait))
+                });
+                let drawn = drawn.await;
                 let goes_on = screen.update(cx, |screen, cx| {
                     let is_seen = screen.shows_picture(&key.0);
                     let show = screen.pictures().shows.get_mut(&key)?;
@@ -361,18 +357,16 @@ impl Pictures {
                         show.motion = None;
                         return None;
                     }
-                    show.image = Some(icons::render_image(pixels?));
+                    let (pixels, wait) = drawn?;
+                    show.image = Some(icons::render_image(pixels));
                     if is_over {
                         show.moving = None;
                     }
                     cx.notify();
-                    (!is_over).then_some(())
+                    (!is_over).then_some(wait)
                 });
-                if !matches!(goes_on, Ok(Some(()))) {
-                    return;
-                }
-                let cost = start.elapsed();
-                let wait = (cost * REST).max(FRAME.saturating_sub(cost));
+                let Ok(Some(wait)) = goes_on else { return };
+                let wait = wait.saturating_sub(start.elapsed());
                 cx.background_executor().timer(wait).await;
             }
         }));
@@ -576,7 +570,7 @@ mod tests {
             path: Some(path),
             fit: Fit::Cover,
             align: crate::config::CENTER,
-            every: 10,
+            every: 600,
             shuffle: false,
         };
         let (viewer, cx) = cx.add_window_view(|_, _| Viewer {

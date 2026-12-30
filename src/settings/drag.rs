@@ -77,16 +77,23 @@ pub fn layer(
     canvas(
         |bounds, window, _| window.insert_hitbox(bounds, HitboxBehavior::Normal),
         move |bounds, hitbox, window, _| {
+            // 押した所にあるものと、層の左上から数えた位置。
+            let find = Rc::new({
+                let settings = settings.clone();
+                move |is_finger, position: Point<Pixels>, window: &Window, cx: &App| {
+                    let at = position - bounds.origin;
+                    let is_ours = hitbox.is_hovered(window);
+                    let held = is_ours.then(|| find(settings.read(cx), at, window, is_finger));
+                    Some((held.flatten()?, at))
+                }
+            });
             // 押したものを引き始める。何もなければ `false`。
             let hold = Rc::new({
                 let settings = settings.clone();
+                let find = find.clone();
                 move |is_finger, position: Point<Pixels>, window: &mut Window, cx: &mut App| {
-                    if !hitbox.is_hovered(window) {
-                        return false;
-                    }
-                    let at = position - bounds.origin;
-                    let found = find(settings.read(cx), at, window, is_finger);
-                    if let Some(held) = found {
+                    let found = find(is_finger, position, window, cx);
+                    if let Some((held, _)) = found {
                         settings.update(cx, |settings, cx| {
                             settings.hold(Drag::new(held, is_finger, position), window, cx);
                         });
@@ -100,6 +107,14 @@ pub fn layer(
                 move |event: &MouseDownEvent, phase, window, cx| {
                     if phase.capture() && event.click_count == 1 {
                         settings.update(cx, |settings, _| settings.boards.tapped = None);
+                    }
+                    if phase.bubble()
+                        && event.button == MouseButton::Right
+                        && let Some((held, at)) = find(false, event.position, window, cx)
+                    {
+                        cx.stop_propagation();
+                        settings
+                            .update(cx, |settings, cx| settings.open_menu(held, at, window, cx));
                     }
                     let is_ours = phase.bubble() && event.button == MouseButton::Left;
                     if is_ours && hold(false, event.position, window, cx) {

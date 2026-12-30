@@ -196,7 +196,7 @@ pub struct Tile {
     pub path: Option<Spanned<String>>,
     pub fit: Option<Spanned<Fit>>,
     pub align: Option<Spanned<Vec<u32>>>,
-    pub every: Option<Spanned<u32>>,
+    pub every: Option<Spanned<f64>>,
     pub shuffle: Option<Spanned<bool>>,
     /// このタイルだけの色。どの種類にも書ける。
     pub accent: Option<Spanned<String>>,
