@@ -64,10 +64,11 @@ fn words_follow_the_glossary() {
 fn verbs_are_found_in_every_form() {
     let terms = [Term {
         word: "削除".into(),
-        avoided: vec!["消す".into()],
+        avoided: vec!["消す".into(), "引っぱる".into()],
     }];
     let is_found = |text| !avoided(text, &terms).is_empty();
-    assert!(["消す", "消して", "消せません"].into_iter().all(is_found));
+    let forms = ["消す", "消して", "消せません", "引っぱって", "引っぱります"];
+    assert!(forms.into_iter().all(is_found));
     // 別の言葉、別の意味、ほかのアプリの画面の言葉。
     let others = ["消音", "消えました", "取り消し", "［消す］を押す"];
     assert!(!others.into_iter().any(is_found));
@@ -148,6 +149,7 @@ fn contains(text: &str, word: &str) -> bool {
         Some('す') => "さしすせそ",
         Some('く') => "かきくけこい",
         Some('う') => "わいうえおっ",
+        Some('る') => "らりるれろっ",
         _ => return text.contains(word),
     };
     let stem = &word[..word.len() - 'う'.len_utf8()];
