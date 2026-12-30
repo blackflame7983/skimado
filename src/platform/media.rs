@@ -86,6 +86,8 @@ pub struct Timeline {
     speed: Duration,
     /// 位置を変えられるか。
     pub can_seek: bool,
+    /// アプリが渡したままの、位置と時刻。
+    told: [i64; 2],
 }
 
 impl Timeline {
@@ -94,6 +96,21 @@ impl Timeline {
         let passed = now.duration_since(self.updated).unwrap_or_default();
         let moved = self.speed.as_secs_f64() * passed.min(LONGEST).as_secs_f64();
         (self.position + Duration::from_secs_f64(moved)).min(self.length)
+    }
+
+    /// 前に読んだ `last` から、アプリが位置を知らせ直していなければ、`now` の位置から続ける。
+    ///
+    /// 一時停止と再開だけを知らせるアプリがある。前の知らせから数え直すと、止めたときに戻り、再開した
+    /// ときに、止めていた分だけ飛ぶ。
+    fn following(self, last: Option<Self>, now: SystemTime) -> Self {
+        match last.filter(|last| (last.told, last.length) == (self.told, self.length)) {
+            Some(last) if last.speed == self.speed => Self {
+                can_seek: self.can_seek,
+                ..last
+            },
+            Some(last) => self.moved_to(last.position(now), now),
+            None => self,
+        }
     }
 
     /// 1秒に進む長さ。
@@ -118,6 +135,7 @@ impl Timeline {
             updated,
             speed: Duration::from_secs(is_playing.into()),
             can_seek: true,
+            told: [0; 2],
         }
     }
 }
@@ -280,6 +298,8 @@ fn run(
             shown = Some(now);
         }
     };
+    // 再生を始めたり止めたりしただけでも、セッションを選び直す知らせが届くので、ここで持つ。
+    let line = Cell::new(None);
     loop {
         let session = select(&manager).unwrap_or_else(|error| {
             log::warn!("再生中のアプリがわかりません: {error}");
@@ -287,7 +307,7 @@ fn run(
         });
         let changed = Cell::new(Stale::Everything);
         // セッションを選び直すと、途中の読み取りもここで破棄される。遅れて終わっても、届く先がない。
-        let mut watching = pin!(watch(session, &changed, events, &mut show));
+        let mut watching = pin!(watch(session, (&changed, &line), events, &mut show));
         loop {
             let Poll::Pending = watching.as_mut().poll(&mut cx);
             match received.recv() {
@@ -349,7 +369,7 @@ async fn open(events: &Sender<Event>) -> Result<(Manager, [Subscription; 2])> {
 /// 読み終えるまで次を読まないので、続けて届いた通知は、1回の読み取りにまとまる。
 async fn watch(
     session: Option<Session>,
-    changed: &Cell<Stale>,
+    (changed, line): (&Cell<Stale>, &Cell<Option<Timeline>>),
     events: &Sender<Event>,
     show: &mut impl FnMut(Option<(NowPlaying, Remote)>),
 ) -> Infallible {
@@ -363,22 +383,23 @@ async fn watch(
         let id = session.SourceAppUserModelId().ok()?.to_string();
         apps::icon_source(&id).map(Arc::from)
     });
-    let mut last = None;
+    let mut last: Option<(NowPlaying, Remote)> = None;
     loop {
         let stale = changed.replace(Stale::Nothing);
         last = match (&session, last) {
             // 位置は何度も届くので、曲と絵は読み直さない。
             (Some(session), Some((now, remote))) if stale == Stale::Timeline => {
-                let timeline = read_timeline(session);
+                let timeline = read_timeline(session, line.get());
                 Some((NowPlaying { timeline, ..now }, remote))
             }
-            (Some(session), _) => read(session, icon.clone())
+            (Some(session), _) => read(session, icon.clone(), line.get())
                 .await
                 .inspect_err(|error| log::warn!("再生の状態を読めません: {error}"))
                 .ok()
                 .map(|now| (now, Remote(session.clone()))),
             (None, _) => None,
         };
+        line.set(last.as_ref().and_then(|(now, _)| now.timeline));
         show(last.clone());
         // run が、通知のたびに進めるので、起こしてもらう必要はない。
         poll_fn(|_| match changed.get() {
@@ -431,7 +452,12 @@ where
     })
 }
 
-async fn read(session: &Session, icon: Option<Arc<str>>) -> Result<NowPlaying> {
+/// `last` は、前に読んだ位置。
+async fn read(
+    session: &Session,
+    icon: Option<Arc<str>>,
+    last: Option<Timeline>,
+) -> Result<NowPlaying> {
     let playback = session.GetPlaybackInfo()?;
     let controls = playback.Controls()?;
     let mut now = NowPlaying {
@@ -444,7 +470,7 @@ async fn read(session: &Session, icon: Option<Arc<str>>) -> Result<NowPlaying> {
         can_toggle: MediaCommand::Toggle.is_enabled(&controls)?,
         can_next: MediaCommand::Next.is_enabled(&controls)?,
         artwork: None,
-        timeline: read_timeline(session),
+        timeline: read_timeline(session, last),
     };
     // 曲がわからなくても操作はできるので、読めたところまでを使う。
     if let Err(error) = read_track(session, &mut now).await {
@@ -454,7 +480,7 @@ async fn read(session: &Session, icon: Option<Arc<str>>) -> Result<NowPlaying> {
 }
 
 /// 今の長さと位置。読めなければ、渡さないアプリと同じにする。
-fn read_timeline(session: &Session) -> Option<Timeline> {
+fn read_timeline(session: &Session, last: Option<Timeline>) -> Option<Timeline> {
     let read = || -> Result<_> {
         let line = session.GetTimelineProperties()?;
         let playback = session.GetPlaybackInfo()?;
@@ -475,6 +501,7 @@ fn read_timeline(session: &Session) -> Option<Timeline> {
         .inspect_err(|error| log::debug!("再生位置を読めません: {error}"))
         .ok()
         .flatten()
+        .map(|line| line.following(last, SystemTime::now()))
 }
 
 /// `start`、`end`、`position` と `updated` は、100 ナノ秒の数。
@@ -500,6 +527,7 @@ fn timeline(
         },
         speed: speed.min(Duration::from_secs(16)),
         can_seek,
+        told: [position, updated],
     })
 }
 
@@ -632,21 +660,24 @@ mod tests {
 
     type Shown = Option<(NowPlaying, Remote)>;
 
+    /// ほかの試験のセッションが見えないように、1つずつ動かす。セッションを出す試験は、始めに呼ぶ。
+    fn alone() -> MutexGuard<'static, ()> {
+        static ALONE: Mutex<()> = Mutex::new(());
+        ALONE.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
     /// 試験用の再生アプリ。音は出さない。破棄すると、セッションが消える。
     struct Player {
         controls: SystemMediaTransportControls,
         pressed: Receiver<Button>,
         thread_id: u32,
         thread: Option<JoinHandle<()>>,
-        _alone: MutexGuard<'static, ()>,
     }
 
     impl Player {
         /// 一時停止した状態で出す。再生中にすると、利用者が音楽を聴いていても、メディアキーの行き先が
         /// このアプリに変わる。
         fn open() -> Self {
-            static ALONE: Mutex<()> = Mutex::new(());
-            let alone = ALONE.lock().unwrap_or_else(PoisonError::into_inner);
             // SAFETY: 渡す文字列は、呼び出しのあとまで生きている。
             unsafe { SetCurrentProcessExplicitAppUserModelID(&HSTRING::from(APP_ID)) }.unwrap();
             let (opened, window) = mpsc::channel();
@@ -672,7 +703,6 @@ mod tests {
                 pressed,
                 thread_id,
                 thread: Some(thread),
-                _alone: alone,
             }
         }
 
@@ -890,6 +920,28 @@ mod tests {
         assert_eq!(line.position(at(900)), Duration::from_secs(30));
     }
 
+    /// 一時停止と再開を知らせても、位置を知らせ直さないアプリ。
+    #[test]
+    fn pause_and_resume_continue_from_where_the_bar_was() {
+        const SECOND: i64 = 10_000_000;
+        let at = |seconds| SystemTime::UNIX_EPOCH + Duration::from_secs(seconds);
+        let told = |position, time, rate| {
+            let times = [0, 200, position].map(|time| time * SECOND);
+            timeline(times, EPOCH + time * SECOND, rate, true).unwrap()
+        };
+        let seconds = |line: Timeline, time| line.position(at(time)).as_secs();
+        let playing = told(30, 1000, 1.);
+        let paused = told(30, 1000, 0.).following(Some(playing), at(1010));
+        assert_eq!([1010, 1050].map(|time| seconds(paused, time)), [40, 40]);
+        let again = told(30, 1000, 0.).following(Some(paused), at(1050));
+        assert_eq!(again, paused, "同じ知らせ");
+        let resumed = told(30, 1000, 1.).following(Some(paused), at(1060));
+        assert_eq!([1060, 1065].map(|time| seconds(resumed, time)), [40, 45]);
+        // 知らせ直したら、それに従う。
+        let moved = told(90, 1070, 1.).following(Some(resumed), at(1070));
+        assert_eq!(seconds(moved, 1071), 91);
+    }
+
     #[test]
     fn timeline_without_an_end_is_dropped() {
         for times in [[0, 0, 0], [0, 0, 50], [50, 10, 0], [0, i64::MAX, 0]] {
@@ -923,8 +975,10 @@ mod tests {
     #[test]
     #[ignore = "Windows の再生の一覧に、試験用のセッションを出す"]
     fn session_is_followed_and_controlled_until_it_closes() {
+        let _alone = alone();
         let (media, received) = watch_player();
-        assert_eq!(received.recv_timeout(WAIT).unwrap(), None, "始めの状態");
+        // 前の試験のセッションは、少し遅れて消える。
+        while received.recv_timeout(WAIT).expect("始めの状態").is_some() {}
 
         let player = Player::open();
         wait(&received, "曲のないセッション", |now| {
@@ -993,6 +1047,7 @@ mod tests {
     #[test]
     #[ignore = "Windows の再生の一覧に、試験用のセッションを出す"]
     fn position_is_followed_and_changed_without_reading_the_track_again() {
+        let _alone = alone();
         let player = Player::open();
         let (request, requested) = mpsc::channel();
         player
@@ -1032,6 +1087,14 @@ mod tests {
         let asked = requested.recv_timeout(WAIT).unwrap();
         assert_eq!(Duration::from(asked), seconds(120));
 
+        // 状態だけが変わっても、バーは戻らない。
+        player.set_playing(true);
+        wait(&received, "再生", |now| now.playing);
+        thread::sleep(Duration::from_millis(600));
+        player.set_playing(false);
+        let (now, _) = wait(&received, "一時停止", |now| !now.playing);
+        assert!(position(&now).unwrap().0 >= Duration::from_millis(60_500));
+
         player.set_timeline(0, 0);
         wait(&received, "長さのない曲", |now| {
             now.timeline.is_none()
@@ -1042,6 +1105,7 @@ mod tests {
     #[test]
     #[ignore = "Windows の再生の一覧に、試験用のセッションを出す"]
     fn rapid_changes_settle_on_the_last_one_and_never_mix() {
+        let _alone = alone();
         let color = |track: u8| [track * 10, 0, 255 - track * 10, 255];
         let pictures: Vec<_> = (0..20)
             .map(|track| picture(300, 300, |_, _| color(track)))
