@@ -14,7 +14,10 @@
     <Logo>Images\StoreLogo.png</Logo>
   </Properties>
   <Resources>
+    <!-- 最初のものが、ほかの言語の Windows で使われる。説明の文は、Strings にある。 -->
+    <Resource Language="en-US" />
     <Resource Language="ja-JP" />
+    <Resource Language="zh-Hans" />
   </Resources>
   <Dependencies>
     <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.22000.0" MaxVersionTested="10.0.26100.0" />
@@ -23,7 +26,7 @@
     <Application Id="Skimado" Executable="skimado.exe" EntryPoint="Windows.FullTrustApplication">
       <uap:VisualElements
         DisplayName="Skimado"
-        Description="タッチ対応のサブモニターに置く、ドックとダッシュボード"
+        Description="ms-resource:Description"
         BackgroundColor="transparent"
         Square150x150Logo="Images\Square150x150Logo.png"
         Square44x44Logo="Images\Square44x44Logo.png" />

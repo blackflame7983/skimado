@@ -191,9 +191,9 @@ Skimado/
 ├─ build/                実行ファイルに、アイコンと製品名を入れる。画面の文を Rust の関数にする（3.18）
 ├─ locales/              画面の文。言語ごとに1つのファイル（3.18）
 ├─ assets/               アイコンの絵と、そこから作った .ico と Store 用の画像。tests/icon.rs が作る
-├─ packaging/            MSIX の定義と、組み立てるスクリプト（5.6）
+├─ packaging/            MSIX の定義と、組み立てるスクリプト（5.6）。Strings/ は言語ごとの説明の文、store/ は Store に載せる文
 ├─ AGENTS.md / CLAUDE.md
-├─ README.md             使う人への紹介。設定の例は、読めることを config の試験で確かめる
+├─ README.md             使う人への紹介。README.en.md と README.zh-CN.md は、その訳。設定の例は、読めることを config の試験で確かめる
 ├─ DESIGN.md             画面の決まりと、余白、角の丸み、色の値
 ├─ LICENSE               MIT License
 ├─ THIRD-PARTY-LICENSES.md  使っている部品のライセンス。tests/licenses.rs が作る
@@ -1375,6 +1375,7 @@ AI が書くたびに、書く前の中身を、設定ファイルの隣の `con
 - ドックで `font` を省いたときの書体は、中国語だけ Microsoft YaHei UI に変える（`face::usual`）。Yu Gothic UI のままだと、足りない字だけが別の書体になる。
 - 動いている設定画面は、題名ではなく、ウィンドウに付けた印（`SetPropW`）で探す。題名は、言語で変わる。
 - タイルの試験（`part::tests::check`）は、すべての言語で、はみ出しと重なりを確かめる。英語は日本語より長くなりやすい。
+- README と Store の説明も、同じ3つの言語で書く（`README.en.md`、`packaging/store/listing.en.md` など）。日本語を直したら、ほかも直す。開発者向けの文書は、日本語だけにする。
 
 言語を足すときは、`locales/` のファイル、`build/main.rs` の `TEXTS`、`src/text.rs` の `Language`、`src/platform/language.rs` の決め方、`src/face.rs` と `src/settings/style.rs` の書体、設定ファイルの見本、`tests/words.rs` の `TRANSLATED` に足します。
 
@@ -1864,7 +1865,7 @@ Store の外で配るときは、オープンソース向けの無料の署名�
 
 #### 組み立て方
 
-`packaging/pack.ps1` が、release ビルド、画像の目録（`resources.pri`）、定義（`AppxManifest.xml`）の版と名前の書き込みを行い、`target\msix` に MSIX を作ります。署名はしません。Store が付けるためです。`LICENSE` と `THIRD-PARTY-LICENSES.md` も、設定画面の「このアプリについて」から開けるように、`skimado.exe` の隣に入れます。
+`packaging/pack.ps1` が、release ビルド、画像と、言語ごとの説明の文の目録（`resources.pri`）、定義（`AppxManifest.xml`）の版と名前の書き込みを行い、`target\msix` に MSIX を作ります。署名はしません。Store が付けるためです。`LICENSE` と `THIRD-PARTY-LICENSES.md` も、設定画面の「このアプリについて」から開けるように、`skimado.exe` の隣に入れます。
 
 ```powershell
 packaging\pack.ps1 -Name Skimado.Test -Publisher 'CN=Skimado Test'

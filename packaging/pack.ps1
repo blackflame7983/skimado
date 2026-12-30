@@ -41,14 +41,17 @@ $files = "$out\files"
 if (Test-Path $files) { Remove-Item $files -Recurse }
 $null = New-Item "$files\Images" -ItemType Directory
 
-# 目録には、大きさや明るさごとの画像だけを載せる。ほかのファイルを置く前に作る。
+# 目録には、大きさや明るさごとの画像と、言語ごとの説明の文だけを載せる。ほかのファイルを置く前に作る。
 Copy-Item 'assets\store\*.png' "$files\Images"
-& $makepri createconfig /cf "$out\priconfig.xml" /dq ja-JP /o | Out-Null
+Copy-Item 'packaging\Strings' $files -Recurse
+& $makepri createconfig /cf "$out\priconfig.xml" /dq en-US /o | Out-Null
 $config = [xml](Get-Content "$out\priconfig.xml")
 # 言語や拡大率ごとの別のパッケージには、分けない。
 $null = $config.resources.RemoveChild($config.resources['packaging'])
 $config.Save("$PWD\$out\priconfig.xml")
 & $makepri new /pr $files /cf "$out\priconfig.xml" /in $Name /of "$files\resources.pri" /o | Out-Null
+# 文は、目録の中に入った。
+Remove-Item "$files\Strings" -Recurse
 
 $programs | ForEach-Object { Copy-Item "target\release\$_.exe" $files }
 # 設定画面の「このアプリについて」が、実行ファイルの隣から開く。
