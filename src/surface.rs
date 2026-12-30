@@ -102,6 +102,28 @@ pub struct Topology {
 }
 
 impl Topology {
+    /// 画面に並べる順の、モニターと、その名前。`first` を先頭に、残りは左から。
+    pub fn named(&self, first: MonitorId) -> Vec<(MonitorId, String)> {
+        let mut monitors: Vec<_> = self.monitors.iter().collect();
+        monitors.sort_by_key(|monitor| (monitor.id != first, monitor.rect.left, monitor.rect.top));
+        let name = |monitor: &&Monitor| match monitor.name.as_deref().map(str::trim) {
+            None | Some("") => "モニター".to_owned(),
+            Some(name) => name.to_owned(),
+        };
+        let names: Vec<_> = monitors.iter().map(name).collect();
+        let count = |names: &[String], name| names.iter().filter(|other| *other == name).count();
+        let numbered = |(at, monitor): (usize, &&Monitor)| {
+            let name = &names[at];
+            // 同じ製品が何台もあれば、番号で見分ける。
+            let name = match count(&names, name) {
+                1 => name.clone(),
+                _ => format!("{name} ({})", count(&names[..=at], name)),
+            };
+            (monitor.id, name)
+        };
+        monitors.iter().enumerate().map(numbered).collect()
+    }
+
     /// タッチ対応のサブモニターの表示名。1台に決まらなければ `None`。
     pub fn touch_name(&self) -> Option<&str> {
         let mut found = self.subs().filter(|monitor| monitor.touch);
@@ -319,6 +341,33 @@ mod tests {
 
     const MAIN: MonitorId = MonitorId(1);
     const SUB: MonitorId = MonitorId(4);
+
+    #[test]
+    fn monitors_are_named_from_the_dock_and_then_from_the_left() {
+        let monitor = |id, name: Option<&str>, left| Monitor {
+            id: MonitorId(id),
+            name: name.map(Into::into),
+            rect: rect(left, 0, left + 1920, 1080),
+            dpi: 96,
+            primary: id == 1,
+            touch: false,
+        };
+        let topology = Topology {
+            monitors: vec![
+                monitor(1, Some("A"), 0),
+                monitor(2, Some(""), -1920),
+                monitor(3, Some("B"), 3840),
+                monitor(4, Some("A "), 1920),
+            ],
+            had_touch: false,
+        };
+        let named = topology.named(MonitorId(3));
+        let named: Vec<_> = named.iter().map(|(id, name)| (id.0, &**name)).collect();
+        assert_eq!(
+            named,
+            [(3, "B"), (2, "モニター"), (1, "A (1)"), (4, "A (2)")]
+        );
+    }
 
     fn rect(left: i32, top: i32, right: i32, bottom: i32) -> PhysRect {
         PhysRect {

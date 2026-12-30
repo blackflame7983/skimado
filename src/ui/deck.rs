@@ -40,7 +40,7 @@ use crate::{
     theme::Theme,
     widgets::{
         self, agents,
-        live::{Needs, Values},
+        live::{Dial, Needs, Values},
         media::{Layout, Player, Track},
         part::{self, Align, Part, placed},
         playhead::clock,
@@ -230,6 +230,7 @@ impl Deck {
                 match &tile.widget {
                     Widget::View(view) => widgets::add_needs(view, needs),
                     Widget::Volume | Widget::Microphone => needs.sound = true,
+                    Widget::Brightness => needs.brightness = true,
                     Widget::Timer(_) => needs.timer = true,
                     Widget::Agents { .. } => {
                         needs.time = true;
@@ -375,7 +376,9 @@ impl Deck {
                 action: Some(_), ..
             }) => None,
             Widget::Picture(picture) if self.pictures.can_turn(picture) => None,
-            Widget::Button(_) | Widget::Picture(_) | Widget::View(_) => return None,
+            Widget::Button(_) | Widget::Picture(_) | Widget::View(_) | Widget::Brightness => {
+                return None;
+            }
             &Widget::Media { artwork } => {
                 let has_artwork = artwork && self.player.now().is_some();
                 let layout = Layout::fit(bounds.size, has_artwork, &self.theme);
@@ -415,13 +418,13 @@ impl Deck {
         Some(Target { tile: index, piece })
     }
 
-    /// 大きさが `area` の今のページの、`position` にある、音量かマイクの帯。変える相手と、幅。
+    /// 大きさが `area` の今のページの、`position` にある、音量か明るさの帯。変える相手と、幅。
     pub fn slider_at(
         &self,
         position: Point<Pixels>,
         area: Size<Pixels>,
         values: &Values,
-    ) -> Option<(Line, Pixels)> {
+    ) -> Option<(Dial, Pixels)> {
         let page = self.pages.get(self.page());
         let index = tile::at(position, page, area, self.theme.tile_gap)?;
         let tile = &page.tiles[index];
@@ -430,7 +433,7 @@ impl Deck {
             Widget::Microphone => {
                 // オフの間は、払う操作にする。ページをめくる指で、音が入らないようにする。
                 let volume = values.sound.microphone?;
-                (!volume.is_muted).then_some((Line::Microphone, bounds.size.width))
+                (!volume.is_muted).then_some((Dial::Volume(Line::Microphone), bounds.size.width))
             }
             Widget::Volume => {
                 let entries = volume::entries(&values.sound);
@@ -438,7 +441,16 @@ impl Deck {
                 entries.first()?;
                 let (index, width) = volume::Layout::fit(bounds.size, entries.len(), &self.theme)
                     .bar_at(position - bounds.origin, bounds.size)?;
-                Some((entries.into_iter().nth(index)?.line, width))
+                let line = entries.into_iter().nth(index)?.line;
+                Some((Dial::Volume(line), width))
+            }
+            Widget::Brightness => {
+                let screens = values.screens.as_deref()?;
+                // 変えられるモニターがなければ、帯もない。
+                screens.first()?;
+                let (index, width) = volume::Layout::rows(bounds.size, screens.len(), &self.theme)
+                    .bar_at(position - bounds.origin, bounds.size)?;
+                Some((Dial::Brightness(screens.get(index)?.monitor), width))
             }
             _ => None,
         }
@@ -760,6 +772,7 @@ impl Deck {
             &Widget::Media { artwork } => self.media(id, artwork, bounds, scale, &theme, cx),
             Widget::Volume => self.volume(id, bounds, scale, &values.sound, &theme, cx),
             Widget::Microphone => self.microphone(id, bounds, values.sound.microphone, &theme, cx),
+            Widget::Brightness => self.brightness(id, bounds, values.screens.as_deref(), &theme),
             Widget::Timer(minutes) => self.timer(id, minutes, bounds, &values.timer, &theme, cx),
             &Widget::Agents { replies } => self.agents(id, replies, bounds, values, &theme, cx),
             Widget::Picture(picture) => {
@@ -1105,7 +1118,11 @@ mod tests {
     use super::{super::tile::tests::DOCK, *};
     use crate::{
         config::{self, Metric},
-        platform::volume::{App, Sound, Volume},
+        platform::{
+            brightness::Screen,
+            volume::{App, Sound, Volume},
+        },
+        surface::MonitorId,
         widgets::timer::Command,
     };
 
@@ -1268,6 +1285,7 @@ mod tests {
             "media",
             "volume",
             "microphone",
+            "brightness",
             "clock",
             "calendar",
             "system",
@@ -1319,14 +1337,15 @@ mod tests {
                 .target(position, DOCK, &values)
                 .and_then(|target| target.piece);
             let slider = deck.slider_at(position, DOCK, &values);
-            let slider = slider.map(|(line, _)| line);
+            let slider = slider.map(|(dial, _)| dial);
             (piece, slider)
         };
-        assert_eq!(at(200., 60.), (Some(Piece::Mute(0)), Some(Line::Master)));
-        assert_eq!(at(500., 60.), (None, Some(Line::Master)));
+        let dial = |line| Some(Dial::Volume(line));
+        assert_eq!(at(200., 60.), (Some(Piece::Mute(0)), dial(Line::Master)));
+        assert_eq!(at(500., 60.), (None, dial(Line::Master)));
         assert_eq!(
             at(200., 190.),
-            (Some(Piece::Mute(2)), Some(Line::App("1".into())))
+            (Some(Piece::Mute(2)), dial(Line::App("1".into())))
         );
         assert_eq!(at(100., 60.), (None, None), "左の空いた所");
         let mut needs = Needs::default();
@@ -1350,7 +1369,7 @@ mod tests {
             let target = deck.target(position, DOCK, &values).unwrap();
             assert_eq!(target.piece, Some(Piece::Mute(0)));
             let (line, width) = deck.slider_at(position, DOCK, &values).unwrap();
-            assert_eq!(line, Line::Microphone);
+            assert_eq!(line, Dial::Volume(Line::Microphone));
             assert!(width > px(140.) && width < px(150.), "{width}");
         }
         let mut needs = Needs::default();
@@ -1364,6 +1383,33 @@ mod tests {
         let position = point(px(240.), px(120.));
         assert!(deck.target(position, DOCK, &values).is_some());
         assert_eq!(deck.slider_at(position, DOCK, &values), None);
+    }
+
+    #[test]
+    fn brightness_is_slid_but_never_pressed() {
+        let deck = deck_of(
+            "version = 1\n[[pages]]\nid = \"main\"\n[[pages.tiles]]\n\
+             widget = \"brightness\"\npos = [1, 1]\nspan = [4, 2]",
+        );
+        let screen = |id| Screen {
+            monitor: MonitorId(id),
+            name: "モニター".into(),
+            level: 0.5,
+            is_fixed: false,
+        };
+        let mut values = Values::of(&[]);
+        values.screens = Some(vec![screen(7), screen(8)]);
+        for (y, id) in [(50., 7), (150., 8)] {
+            let position = point(px(60.), px(y));
+            assert_eq!(deck.target(position, DOCK, &values), None);
+            let (dial, _) = deck.slider_at(position, DOCK, &values).unwrap();
+            assert_eq!(dial, Dial::Brightness(MonitorId(id)));
+        }
+        values.screens = Some(Vec::new());
+        assert_eq!(deck.slider_at(point(px(60.), px(50.)), DOCK, &values), None);
+        let mut needs = Needs::default();
+        deck.add_needs(&mut needs);
+        assert!(needs.brightness && !needs.sound);
     }
 
     /// 2列2行のタイルには、分数のボタンが2×2に並ぶ。動いている間は、下に2つ。

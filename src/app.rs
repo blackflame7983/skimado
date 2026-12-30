@@ -18,6 +18,7 @@ use crate::{
     },
     platform::{
         appbar::Reservation,
+        brightness::Target,
         foreground::FrontWatch,
         fullscreen::{CoverHint, Layer},
         hotkey::Hotkey,
@@ -443,7 +444,7 @@ impl Dock {
         let topology = monitors::topology()?;
         log::debug!("{topology:?}");
         let request = surface::plan(&topology, &self.config);
-        let (edge, rect, screen) = match &request {
+        let (edge, rect, screen, monitor) = match &request {
             Plan::Keep => {
                 log::info!("モニターの名前を取得できないので、ドックをこのままにします");
                 return self.place();
@@ -454,8 +455,11 @@ impl Dock {
                 return Ok(());
             }
             Plan::Dock {
-                edge, rect, screen, ..
-            } => (*edge, *rect, *screen),
+                edge,
+                rect,
+                screen,
+                monitor,
+            } => (*edge, *rect, *screen, *monitor),
         };
         match &mut self.applied {
             Applied::Detached => {
@@ -488,6 +492,12 @@ impl Dock {
             self.view.update(cx, |view, window, cx| {
                 view.set_strip(edge, thickness, window, cx);
                 view.set_place(Some((screen, *granted)), cx);
+                let target = |(monitor, name): (_, String)| Target {
+                    monitor,
+                    name: name.into(),
+                };
+                let targets = topology.named(monitor).into_iter().map(target);
+                view.set_targets(targets.collect(), cx);
             })?;
         }
         self.report_thickness(&topology, cx);

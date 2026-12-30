@@ -179,12 +179,15 @@ impl Deck {
     }
 }
 
+/// `message` の文字の大きさ。
+pub(super) const NOTE: Pixels = px(16.);
+
 /// `bounds` の中央に書く、1つの文。
 pub(super) fn message(bounds: Bounds<Pixels>, phrases: [&'static str; 2], theme: &Theme) -> Div {
     placed(bounds)
         .flex_wrap()
         .content_center()
-        .text_size(px(16.))
+        .text_size(NOTE)
         .line_height(px(22.))
         .text_color(theme.muted)
         .children(phrases.map(|phrase| div().child(phrase)))
@@ -214,7 +217,7 @@ fn level_color(volume: Volume, is_main: bool, theme: &Theme) -> Rgba {
 }
 
 /// 左から `level` までを `color` で、残りを `rest` で塗り分けた地。
-fn fill(level: f32, color: Rgba, rest: Rgba) -> Background {
+pub(super) fn fill(level: f32, color: Rgba, rest: Rgba) -> Background {
     match level {
         ..=0. => rest.into(),
         1.0.. => color.into(),

@@ -1262,16 +1262,18 @@ impl Settings {
         };
         // 一番よく足すものを、一番上に置く。
         let app = row("add-app", '\u{E71D}', "アプリを開く");
-        let kinds = items::ADDABLE.map(|kind| {
+        // 配列のまま組み立てると、debug ビルドのスタックがあふれる。1行ずつ、ヒープに移す。
+        let mut kinds = Vec::with_capacity(items::ADDABLE.len());
+        for kind in items::ADDABLE {
             let about = about(kind);
             let label = match kind {
                 Kind::Button => "ほかのボタン",
                 _ => about.name,
             };
-            (kind, about.name, row(about.name, about.symbol, label))
-        });
+            kinds.push((kind, about.name, row(about.name, about.symbol, label)));
+        }
         let app = app.on_click(cx.listener(|settings, _, window, cx| settings.add_app(window, cx)));
-        let kinds = kinds.map(|(kind, name, row)| {
+        let kinds = kinds.into_iter().map(|(kind, name, row)| {
             row.on_click(cx.listener(move |settings, _, window, cx| {
                 settings.add(kind, name, None, window, cx);
             }))
@@ -1471,6 +1473,7 @@ impl Settings {
             | Widget::Picture(_)
             | Widget::Volume
             | Widget::Microphone
+            | Widget::Brightness
             | Widget::Timer(_)
             | Widget::Agents { .. }
             | Widget::View(_) => {

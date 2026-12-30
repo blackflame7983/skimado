@@ -552,6 +552,7 @@ mod tests {
                 shuffle: false,
             }),
             Widget::Microphone,
+            Widget::Brightness,
         ]
     }
 

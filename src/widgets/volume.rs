@@ -1,4 +1,4 @@
-//! 音量とマイクのタイルの、並べ方と、なぞる操作。描くのは `src/ui/volume.rs` と `src/ui/microphone.rs`。
+//! 音量、マイク、明るさのタイルの、並べ方と、なぞる操作。描くのは `src/ui/` の、同じ名前のファイル。
 
 use std::sync::Arc;
 
@@ -151,14 +151,24 @@ pub enum Layout {
 }
 
 impl Layout {
-    /// `count` 行を、大きさが `tile` のタイルに並べる。
+    /// 先頭が全体の音量の `count` 行を、大きさが `tile` のタイルに並べる。
     pub fn fit(tile: Size<Pixels>, count: usize, theme: &Theme) -> Self {
+        Self::arrange(tile, count, true, theme)
+    }
+
+    /// どれも同じ重さの `count` 行を、大きさが `tile` のタイルに並べる。
+    pub fn rows(tile: Size<Pixels>, count: usize, theme: &Theme) -> Self {
+        Self::arrange(tile, count, false, theme)
+    }
+
+    /// `has_head` なら、先頭の行だけを離す。
+    fn arrange(tile: Size<Pixels>, count: usize, has_head: bool, theme: &Theme) -> Self {
         let inner = part::inner(tile, theme);
         let Size { width, height } = inner.size;
         // 数字の広い書体では、名前の場所が足りなくなることがある。
         let bar = Bar::new(theme.face, Bounds::new(inner.origin, size(width, MIN_BAR)));
         if width >= NARROW_BAR && height >= MIN_BAR && bar.name.is_some() {
-            Self::bars(inner, count, theme)
+            Self::bars(inner, count, has_head, theme)
         } else if width >= px(90.) && height >= px(130.) {
             Self::large(inner, theme)
         } else {
@@ -190,7 +200,7 @@ impl Layout {
         }
     }
 
-    fn bars(inner: Bounds<Pixels>, count: usize, theme: &Theme) -> Self {
+    fn bars(inner: Bounds<Pixels>, count: usize, has_head: bool, theme: &Theme) -> Self {
         let Size { width, height } = inner.size;
         let fitting = |length: Pixels, each: Pixels, gap: Pixels| {
             (((length + gap) / (each + gap)).floor() as usize).max(1)
@@ -205,7 +215,7 @@ impl Layout {
 
         let gaps = theme.gap * (rows - 1) as f32;
         // 空いていれば、全体の音量だけを離す。
-        let lead = match columns == 1 && rows > 1 {
+        let lead = match has_head && columns == 1 && rows > 1 {
             true => (height - gaps - least * rows as f32).clamp(Pixels::ZERO, LEAD),
             false => Pixels::ZERO,
         };
@@ -214,7 +224,7 @@ impl Layout {
             ((height - gaps - lead) / rows as f32).min(MAX_BAR),
         );
         let used = bar.height * rows as f32 + gaps + lead;
-        let has_notice = count == 1 && height - used - theme.gap >= NOTICE;
+        let has_notice = has_head && count == 1 && height - used - theme.gap >= NOTICE;
         // 低いタイルでは、上下の中央にそろえる。
         let top = match height > LOW || has_notice {
             true => Pixels::ZERO,
@@ -306,20 +316,20 @@ pub fn percent(level: f32) -> u32 {
     (level * 100.).round() as u32
 }
 
-/// なぞっている帯。
+/// なぞっている帯。`what` は、変える相手。
 #[derive(Clone)]
-pub struct Slide {
-    pub line: Line,
-    /// なぞり始めたときの音量。
+pub struct Slide<T> {
+    pub what: T,
+    /// なぞり始めたときの値。
     from: f32,
-    /// 今の音量。
+    /// 今の値。0 から 1。
     pub level: f32,
 }
 
-impl Slide {
-    pub fn new(line: Line, from: f32) -> Self {
+impl<T> Slide<T> {
+    pub fn new(what: T, from: f32) -> Self {
         Self {
-            line,
+            what,
             from,
             level: from,
         }
@@ -428,6 +438,27 @@ mod tests {
         // 1×2 と 1×1。
         assert!(matches!(fit(146., 208., 6), Layout::Large { .. }));
         assert_eq!(fit(146., 98., 6), Layout::Whole);
+    }
+
+    #[test]
+    fn rows_of_equal_weight_are_not_led_by_the_first() {
+        let theme = Theme::default();
+        let steps = |layout: Layout| {
+            let Layout::Bars { bars, notice } = layout else {
+                panic!("{layout:?}");
+            };
+            assert!(notice.is_none());
+            let tops = bars
+                .windows(2)
+                .map(|pair| pair[1].bounds.top() - pair[0].bounds.top());
+            tops.collect::<Vec<_>>()
+        };
+        let tile = size(px(621.), px(458.));
+        let rows = steps(Layout::rows(tile, 3, &theme));
+        assert_eq!(rows[0], rows[1]);
+        let led = steps(Layout::fit(tile, 3, &theme));
+        assert!(led[0] > led[1]);
+        assert!(steps(Layout::rows(size(px(621.), px(208.)), 1, &theme)).is_empty());
     }
 
     #[test]

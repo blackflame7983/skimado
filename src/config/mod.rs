@@ -372,6 +372,8 @@ pub enum Widget {
     Volume,
     /// 既定のマイクの消音と音量。
     Microphone,
+    /// モニターごとの明るさ。
+    Brightness,
     /// 始める前に並べる分数。1つ以上。
     Timer(Vec<u32>),
     /// AI エージェントの状態。
@@ -391,6 +393,7 @@ impl Widget {
             Self::Media { .. } => Kind::Media,
             Self::Volume => Kind::Volume,
             Self::Microphone => Kind::Microphone,
+            Self::Brightness => Kind::Brightness,
             Self::Timer(_) => Kind::Timer,
             Self::Agents { .. } => Kind::Agents,
             Self::Picture(_) => Kind::Picture,
