@@ -22,7 +22,7 @@ use std::{
     time::{Duration, Instant, SystemTime},
 };
 
-use skimado_plugin::{Message, Track};
+use skimado_plugin::{Message, Problem, Track};
 
 use crate::{
     artwork::Picture,
@@ -65,9 +65,17 @@ fn main() -> ExitCode {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             // 失敗するのは、ドックがもう読んでいないときだけ。
-            let _ = Message::Problem(error.to_string()).send();
+            let _ = Message::Problem(problem(&*error)).send();
             ExitCode::FAILURE
         }
+    }
+}
+
+/// ドックに伝える理由。
+fn problem(error: &(dyn Error + 'static)) -> Problem {
+    match error.is::<toasts::Denied>() {
+        true => Problem::Denied,
+        false => Problem::Other(error.to_string()),
     }
 }
 
@@ -171,7 +179,7 @@ fn run(mut changed_at: Option<SystemTime>) -> Result<()> {
                     Ok(opened) => toasts = Some(opened),
                     Err(error) if !is_told => {
                         is_told = true;
-                        Message::Problem(error.to_string()).send()?;
+                        Message::Problem(problem(&*error)).send()?;
                     }
                     Err(_) => {}
                 }

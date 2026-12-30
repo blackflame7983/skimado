@@ -20,6 +20,7 @@ use super::{
 };
 use crate::{
     config::{Change, Colors, ConfigError, Look, SavedTheme, ThemeFolder},
+    text,
     theme::Theme,
     ui::{material, tile::glyph},
 };
@@ -144,14 +145,13 @@ pub struct Themes {
 
 impl Themes {
     pub fn new(window: &mut Window, cx: &mut Context<Settings>) -> Self {
-        let name = cx.new(|cx| InputState::new(window, cx).placeholder("テーマの名前"));
+        let name = cx.new(|cx| InputState::new(window, cx).placeholder(text::themes::name_hint()));
         let subscription = cx.subscribe_in(&name, window, |settings, _, event, window, cx| {
             match event {
                 InputEvent::PressEnter { .. } => {
                     // 前のものは戻せないので、うっかり置き換えない。
                     if settings.themes.has(&settings.themes.name.read(cx).value()) {
-                        let problem =
-                            "同じ名前のテーマがあります。置き換えるなら「上書き」を押してください";
+                        let problem = text::themes::overwrite_hint();
                         settings.report(Field::ThemeName, problem, cx);
                     } else {
                         settings.save_theme(window, cx);
@@ -389,12 +389,12 @@ impl Settings {
             .collect();
         let fold = has_more.then(|| {
             let text = match is_open {
-                true => "閉じる".to_owned(),
-                false => format!("すべて見る（{}）", order.keys.len()),
+                true => text::themes::show_less().to_owned(),
+                false => text::themes::show_all(order.keys.len()),
             };
             let face = parts::face("theme-fold", text.clone());
 
-            let button = pressable("theme-fold", format!("テーマ {text}"), face, window, cx);
+            let button = pressable("theme-fold", text::themes::theme(&text), face, window, cx);
             parts::unfold(
                 button,
                 *is_open,
@@ -408,7 +408,7 @@ impl Settings {
             .justify_between()
             .min_h(style::TOUCHABLE)
             .mb(px(4.))
-            .child(parts::heading("テーマ").my(px(0.)))
+            .child(parts::heading(text::themes::title()).my(px(0.)))
             .children(fold);
         let reason = self.problem(Field::Theme);
         let chosen = self.chosen_theme();
@@ -423,15 +423,19 @@ impl Settings {
     /// 今の見た目を取っておく行と、もらったものを足す行。
     pub fn theme_rows(&self, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let is_taken = self.themes.has(&self.themes.name.read(cx).value());
-        let label = if is_taken { "上書き" } else { "保存" };
+        let (label, title) = match is_taken {
+            true => (text::themes::overwrite(), text::themes::overwrite_title()),
+            false => (text::themes::save(), text::themes::save_title()),
+        };
         let save = parts::face("theme-save", label);
-        let save = pressable("theme-save", format!("テーマを{label}"), save, window, cx)
+        let save = pressable("theme-save", title, save, window, cx)
             .on_click(cx.listener(|settings, _, window, cx| settings.save_theme(window, cx)));
-        let name = parts::text_field(&self.themes.name, "テーマの名前", window, cx).w(px(180.));
-        let import = parts::face("theme-import", "ファイルから読み込む");
+        let name =
+            parts::text_field(&self.themes.name, text::themes::name(), window, cx).w(px(180.));
+        let import = parts::face("theme-import", text::themes::import());
         let import = pressable(
             "theme-import",
-            "テーマをファイルから読み込む",
+            text::themes::import_title(),
             import,
             window,
             cx,
@@ -444,52 +448,53 @@ impl Settings {
         let unread = self.problem(Field::ThemeFile).or(broken);
         card([
             row(
-                "今の見た目を保存",
-                Some("色、質感、フォントなどを、テーマとして保存します".into()),
+                text::themes::save_current(),
+                Some(text::themes::save_current_note().into()),
                 self.problem(Field::ThemeName),
                 buttons([name, div().child(save)]),
             ),
-            row("テーマを追加", None, unread, import),
+            row(text::themes::add(), None, unread, import),
         ])
     }
 
     /// 選んでいるテーマを、渡すか消す行。
     fn chosen_row(&self, theme: &SavedTheme, window: &mut Window, cx: &mut Context<Self>) -> Div {
-        let export = parts::face("theme-export", "ファイルに書き出す");
+        let export = parts::face("theme-export", text::themes::export());
         let export = pressable(
             "theme-export",
-            "テーマをファイルに書き出す",
+            text::themes::export_title(),
             export,
             window,
             cx,
         )
         .on_click(cx.listener(|settings, _, window, cx| settings.export_theme(window, cx)));
         let is_sure = self.themes.removing.as_ref() == Some(&theme.path);
-        let label = if is_sure { "本当に削除" } else { "削除" };
+        let (label, title) = match is_sure {
+            true => (
+                text::themes::delete_confirm(),
+                text::themes::delete_confirm_title(),
+            ),
+            false => (text::themes::delete(), text::themes::delete_title()),
+        };
         let remove = parts::danger("theme-remove", label);
-        let remove = pressable(
-            "theme-remove",
-            format!("テーマを{label}"),
-            remove,
-            window,
-            cx,
-        )
-        .on_click(cx.listener(|settings, event: &ClickEvent, window, cx| {
-            // 続けて2回押しただけでは、確かめたことにならない。
-            if event.click_count() == 1 {
-                settings.remove_theme(window, cx);
-            }
-        }));
+        let remove = pressable("theme-remove", title, remove, window, cx).on_click(cx.listener(
+            |settings, event: &ClickEvent, window, cx| {
+                // 続けて2回押しただけでは、確かめたことにならない。
+                if event.click_count() == 1 {
+                    settings.remove_theme(window, cx);
+                }
+            },
+        ));
         let note = match is_sure {
-            true => "削除したテーマは、元に戻せません。今の見た目は変わりません",
-            false => "名前は、書き換えると変わります",
+            true => text::themes::delete_note(),
+            false => text::themes::rename_note(),
         };
         let name = self
             .themes
             .renamed
-            .draw("使っているテーマの名前", window, cx);
+            .draw(text::themes::used_name(), window, cx);
         row(
-            "使っているテーマ",
+            text::themes::used(),
             Some(note.into()),
             self.themes
                 .renamed
@@ -540,7 +545,10 @@ impl Settings {
                 Ok(Ok(Some(path))) => theme.export(&path).map_err(|e| e.message().to_owned()),
                 // 選ばずに閉じた。
                 Ok(Ok(None)) | Err(_) => Ok(()),
-                Ok(Err(error)) => Err(format!("書き出す場所を選ぶ画面を出せません: {error:#}")),
+                Ok(Err(error)) => Err(text::themes::file_dialog_failed(format_args!(
+                    "{:#}",
+                    error
+                ))),
             };
             if let Err(problem) = written {
                 settings.report(Field::ChosenTheme, problem, cx);
@@ -640,7 +648,7 @@ fn star(
             face.text_color(style::TEXT)
         })
         .child(glyph(symbol, px(14.)));
-    pressable(id, format!("{name} お気に入り"), face, window, cx).aria_toggled(is_favorite.into())
+    pressable(id, text::themes::favorite(name), face, window, cx).aria_toggled(is_favorite.into())
 }
 
 /// 文字、棒、押した色が見える、小さなドック。

@@ -33,6 +33,7 @@ use crate::{
         PageEdit, Pages, Place, Setting, Tile, TileEdit, Widget,
     },
     platform::system,
+    text,
     theme::{self, Theme},
     ui::{
         icons::{HasIcons, Icons},
@@ -297,10 +298,7 @@ fn landing_on(
     {
         let name = &pages.get(page).id;
         // 同じ名前のページがあっても、別のページ。
-        return Err(format!(
-            "「{name}」のページを開くボタンは、「{}」へ移動できません。先に「動作」を変えてください",
-            to_name(to)
-        ));
+        return Err(text::board::page_in_use(name, to_name(to)));
     }
     let page = others.get(others.id(index));
     let Place { width, height, .. } = tile.place;
@@ -308,12 +306,7 @@ fn landing_on(
     // 縮めて置くと、見た目が変わる。
     place
         .filter(|place| (place.width, place.height) == (width, height))
-        .ok_or_else(|| {
-            format!(
-                "「{}」に、幅 {width}、高さ {height} の空きがありません。小さくするか、空けてください",
-                page.id
-            )
-        })
+        .ok_or_else(|| text::board::no_room(&page.id, width, height))
 }
 
 /// 足すボタンに書く項目。
@@ -692,11 +685,7 @@ impl Settings {
     }
 
     fn report_full(&mut self, cx: &mut Context<Self>) {
-        self.report(
-            Field::Board,
-            "空いているマスがありません。列か行を追加するか、タイルを小さくしてください",
-            cx,
-        );
+        self.report(Field::Board, text::board::no_empty_cell(), cx);
     }
 
     /// 見本の中で押したキー。`focused` は、枠のあるタイル。なければ、選んだタイルを動かすか消す。
@@ -916,8 +905,8 @@ impl Settings {
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         let page = div().id("board").child(title(match board {
-            Board::Dock => "ドック",
-            Board::Dashboard => "ダッシュボード",
+            Board::Dock => text::board::dock(),
+            Board::Dashboard => text::board::dashboard(),
         }));
         let Some(shown) = self.shown() else {
             return page.child(self.no_pages(window, cx));
@@ -1005,13 +994,9 @@ impl Settings {
                 .text_size(style::SMALL)
                 .child(parts::spoken(advice.clone())),
             None => parts::small(match shown.tile {
-                Some(_) if self.is_moving() && shown.pages.last() > 0 => {
-                    "ページのタブで離すと、そのページへ移動"
-                }
-                Some(_) => "ドラッグで移動、右下の角でサイズ変更",
-                None => {
-                    "空いている所をドラッグすると、タイルを追加できます。ファイルやフォルダーのドロップでも追加できます"
-                }
+                Some(_) if self.is_moving() && shown.pages.last() > 0 => text::board::drop_on_tab(),
+                Some(_) => text::board::tile_hint(),
+                None => text::board::add_hint(),
             }),
         };
         let bar = div()
@@ -1031,8 +1016,8 @@ impl Settings {
         }
         let swap = pressable(
             "swap",
-            "タイルの中身を変更",
-            parts::face("swap", "中身を変更"),
+            text::board::swap_title(),
+            parts::face("swap", text::board::swap()),
             window,
             cx,
         );
@@ -1040,24 +1025,29 @@ impl Settings {
             settings.open_chooser(Purpose::Swap, window, cx);
         }));
         let copy = pressable(
-            "コピー",
-            "タイルをコピー",
-            parts::face("コピー", "コピー"),
+            text::board::copy(),
+            text::board::copy_title(),
+            parts::face(text::board::copy(), text::board::copy()),
             window,
             cx,
         );
         let remove = pressable(
-            "削除",
-            "タイルを削除",
-            parts::danger("削除", "削除"),
+            text::board::delete(),
+            text::board::delete_title(),
+            parts::danger(text::board::delete(), text::board::delete()),
             window,
             cx,
         );
         let index = shown.index;
-        let face = parts::face("page-settings", "ページ設定");
-        let back = pressable("page-settings", "ページ設定", face, window, cx).on_click(
-            cx.listener(move |settings, _, window, cx| settings.turn_to(index, window, cx)),
-        );
+        let face = parts::face("page-settings", text::board::page_settings());
+        let back = pressable(
+            "page-settings",
+            text::board::page_settings(),
+            face,
+            window,
+            cx,
+        )
+        .on_click(cx.listener(move |settings, _, window, cx| settings.turn_to(index, window, cx)));
         let send = self.send_menu(shown, window, cx);
         bar.child(back)
             .child(swap)
@@ -1080,12 +1070,12 @@ impl Settings {
         let mut rows = Vec::new();
         for (board, index, name) in self.destinations(shown) {
             if heading.replace(board) != Some(board) {
-                let text = format!("{}へ移動", to_name(board));
+                let text = text::board::move_to(to_name(board));
                 let text = parts::small(text).px(px(12.)).py(px(4.));
                 rows.push(text.into_any_element());
             }
             let id = format!("{id}-{board:?}-{index}");
-            let label = format!("{}の「{name}」へ移動", to_name(board));
+            let label = text::board::move_to_other(to_name(board), &name);
             let row = pressable(id.clone(), label, menu_row(&id).child(name), window, cx);
             let row = row
                 .w_full()
@@ -1109,9 +1099,24 @@ impl Settings {
             let row = menu_row(id).child(glyph(symbol, px(16.))).child(text);
             pressable(id, name, row, window, cx).w_full()
         };
-        let swap = row("menu-swap", '\u{E70F}', "中身を変更", "タイルの中身を変更");
-        let copy = row("menu-copy", '\u{E8C8}', "コピー", "タイルをコピー");
-        let remove = row("menu-remove", parts::TRASH, "削除", "タイルを削除");
+        let swap = row(
+            "menu-swap",
+            '\u{E70F}',
+            text::board::swap(),
+            text::board::swap_title(),
+        );
+        let copy = row(
+            "menu-copy",
+            '\u{E8C8}',
+            text::board::copy(),
+            text::board::copy_title(),
+        );
+        let remove = row(
+            "menu-remove",
+            parts::TRASH,
+            text::board::delete(),
+            text::board::delete_title(),
+        );
         let pages = self.destination_rows(shown, "menu-send", window, cx);
         let line = || div().h(px(1.)).my(px(4.)).bg(style::FAINT);
         let pages = (!pages.is_empty()).then(|| {
@@ -1153,21 +1158,21 @@ impl Settings {
             .max_h(px(320.))
             .overflow_y_scroll()
             .children(rows);
-        let send = parts::face("send", "別ページへ移動");
+        let send = parts::face("send", text::board::move_away());
         Popover::new("send-menu")
             .anchor(Anchor::TopRight)
             .open(self.boards.is_sending)
             .on_open_change(cx.listener(move |settings, &is_open, _, cx| {
                 settings.boards.is_sending = is_open && !has_none;
                 if is_open && has_none {
-                    let reason = "ほかのページがありません。先に「＋ ページ」で追加してください";
+                    let reason = text::board::no_other_page();
                     settings.report(Field::Board, reason, cx);
                 }
                 cx.notify();
             }))
             .trigger(pressable(
                 "send",
-                "タイルを別ページへ移動",
+                text::board::move_title(),
                 send,
                 window,
                 cx,
@@ -1198,7 +1203,7 @@ impl Settings {
             .bg(background)
             .text_color(text)
             .child(glyph(parts::TRASH, px(16.)))
-            .child("ここで離すと削除")
+            .child(text::board::drop_to_delete())
             .child(
                 canvas(move |bounds, _, _| trash.set(bounds), |_, (), _, _| {})
                     .absolute()
@@ -1208,7 +1213,7 @@ impl Settings {
 
     /// ダッシュボードに、ページが1つもないとき。
     fn no_pages(&self, window: &mut Window, cx: &mut Context<Self>) -> Div {
-        let add = parts::face("add-page", "ページを追加");
+        let add = parts::face("add-page", text::board::add_page());
         div()
             .flex()
             .flex_col()
@@ -1218,11 +1223,9 @@ impl Settings {
             .rounded(style::CARD_RADIUS)
             .border_1()
             .border_color(style::LINE)
-            .child(parts::small(
-                "ダッシュボードは、ドックを残したまま、モニターの残り全部に出る画面です。まだページがありません。",
-            ))
+            .child(parts::small(text::board::dashboard_intro()))
             .child(
-                pressable("add-page", "ページを追加", add, window, cx)
+                pressable("add-page", text::board::add_page(), add, window, cx)
                     .on_click(cx.listener(|settings, _, window, cx| settings.add_page(window, cx))),
             )
             .children(self.problem(Field::Board).map(parts::problem))
@@ -1243,7 +1246,7 @@ impl Settings {
             .map(|(index, page)| {
                 let is_shown = index == shown.index;
                 if is_shown && self.boards.is_renaming {
-                    let name = self.boards.name.draw("ページの名前", window, cx);
+                    let name = self.boards.name.draw(text::board::page_name(), window, cx);
                     return name.w(px(160.)).into_any_element();
                 }
                 let id = format!("page-{index}");
@@ -1361,16 +1364,16 @@ impl Settings {
             .children(mark.map(|mark| deferred(mark).with_priority(1)))
             .children(target.map(|target| deferred(target).with_priority(1)))
             .child(drag::layer(find, cx));
-        let add_page = parts::face("add-page", "＋ ページ");
-        let add_page = pressable("add-page", "ページを追加", add_page, window, cx)
+        let add_page = parts::face("add-page", text::board::add_page_button());
+        let add_page = pressable("add-page", text::board::add_page(), add_page, window, cx)
             .on_click(cx.listener(|settings, _, window, cx| settings.add_page(window, cx)));
-        let add = parts::chosen("add", parts::face("add", "＋ タイル"));
-        let add = pressable("add", "タイルを追加", add, window, cx)
+        let add = parts::chosen("add", parts::face("add", text::board::add_tile_button()));
+        let add = pressable("add", text::board::add_tile(), add, window, cx)
             .on_click(cx.listener(|settings, _, window, cx| settings.start_adding(window, cx)));
         let is_empty = shown.page().tiles.is_empty();
-        let arrange =
-            parts::face("arrange", "自動整列").when(is_empty, |face| face.opacity(style::DISABLED));
-        let arrange = pressable("arrange", "タイルを自動整列", arrange, window, cx)
+        let arrange = parts::face("arrange", text::board::arrange())
+            .when(is_empty, |face| face.opacity(style::DISABLED));
+        let arrange = pressable("arrange", text::board::arrange_title(), arrange, window, cx)
             .disabled(is_empty)
             .on_click(cx.listener(|settings, _, window, cx| settings.arrange(window, cx)));
         div()

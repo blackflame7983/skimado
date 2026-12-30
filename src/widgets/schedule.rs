@@ -161,7 +161,7 @@ impl fmt::Debug for Step {
             Self::Build(feeds, from, until, token) => {
                 write!(
                     formatter,
-                    "Build({} 本, {from:?}..{until:?}, {token})",
+                    "Build({} feeds, {from:?}..{until:?}, {token})",
                     feeds.len()
                 )
             }
@@ -184,7 +184,7 @@ pub enum Got {
 impl fmt::Debug for Got {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Feed(feed) => write!(formatter, "Feed({} 件)", feed.len()),
+            Self::Feed(feed) => write!(formatter, "Feed({} events)", feed.len()),
             Self::Trouble(trouble) => write!(formatter, "Trouble({trouble:?})"),
             Self::Busy => formatter.write_str("Busy"),
         }

@@ -61,6 +61,7 @@ use crate::{
         wheel,
     },
     surface::PhysRect,
+    text,
     theme::Theme,
     widgets::{
         live::{Dial, Live, Needs},
@@ -1346,7 +1347,7 @@ fn error_screen(error: SharedString, theme: &Theme) -> Div {
             div()
                 .text_size(px(16.))
                 .text_color(theme.muted)
-                .child("直して保存すると、タイルが出ます"),
+                .child(text::app::fix_to_show()),
         )
 }
 

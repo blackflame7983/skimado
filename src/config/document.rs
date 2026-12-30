@@ -1,5 +1,7 @@
 //! 設定ファイルの中身を、コメントと並びを残したまま書き換える、共通の部品。
 
+use crate::text;
+
 use std::mem;
 
 use toml_edit::{Document, DocumentMut, Item, TableLike, TomlError, Value};
@@ -31,7 +33,7 @@ pub fn find_mut<'a>(root: &'a mut Item, path: &[Step]) -> Result<&'a mut Item, C
 
 /// 書き換える前に、ほかのアプリがファイルを変えたときの誤り。
 pub fn missing() -> ConfigError {
-    ConfigError::new("書き換える所が見つかりません。設定ファイルが、ほかのアプリで変わったようです")
+    ConfigError::new(text::config::place_lost())
 }
 
 pub fn unreadable(error: TomlError) -> ConfigError {

@@ -1,5 +1,7 @@
 //! GPU の使用率、温度、専用メモリ。タスク マネージャーと同じ所から読む。
 
+use crate::text;
+
 use std::time::Instant;
 
 use windows::{
@@ -70,7 +72,7 @@ fn find() -> Result<DXGI_ADAPTER_DESC1> {
         .into_iter()
         .filter(|adapter| adapter.Flags & DXGI_ADAPTER_FLAG_SOFTWARE.0 as u32 == 0)
         .max_by_key(|adapter| adapter.DedicatedVideoMemory)
-        .ok_or_else(|| Error::new(DXGI_ERROR_NOT_FOUND, "GPU がありません"))
+        .ok_or_else(|| Error::new(DXGI_ERROR_NOT_FOUND, text::platform::no_gpu()))
 }
 
 /// エンジンとメモリの区画の数。

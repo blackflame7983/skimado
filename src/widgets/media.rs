@@ -16,6 +16,7 @@ use crate::{
         icon::Icon,
         media::{MediaCommand, NowPlaying, Remote},
     },
+    text,
     theme::Theme,
 };
 
@@ -147,8 +148,8 @@ impl Player {
                             None => SharedString::from(sub),
                         })
                 })),
-            (None, Some(None)) => words.child(notice(["曲の情報を", "読めません"])),
-            (None, None) => words.child(notice(["再生中の曲は", "ありません"])),
+            (None, Some(None)) => words.child(notice(text::media::unreadable())),
+            (None, None) => words.child(notice(text::media::nothing())),
         }
     }
 }

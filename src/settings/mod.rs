@@ -49,6 +49,7 @@ use crate::{
         settings_window::{self, WindowEvent},
         single_instance,
     },
+    text,
     widgets::source::Source,
 };
 
@@ -73,7 +74,7 @@ pub fn run(config_path: Result<PathBuf, ConfigError>, source: Option<Source>) ->
             return ExitCode::SUCCESS;
         }
         Err(error) => {
-            eprintln!("二重起動を確認できませんでした: {error}");
+            eprintln!("{}", text::app::single_instance_unknown(&error));
             return ExitCode::FAILURE;
         }
     }
@@ -181,7 +182,7 @@ fn window_options(cx: &App) -> WindowOptions {
         window_bounds: Some(WindowBounds::centered(None, size(px(1040.), px(760.)), cx)),
         window_min_size: Some(size(px(760.), px(560.))),
         titlebar: Some(TitlebarOptions {
-            title: Some(settings_window::TITLE.into()),
+            title: Some(text::app::settings_title().into()),
             ..Default::default()
         }),
         ..Default::default()

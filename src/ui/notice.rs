@@ -5,6 +5,7 @@ use gpui::{Bounds, Div, ParentElement as _, Pixels, Point, Styled as _, point, p
 use super::{material, tile::MARGIN, tile::glyph, timer};
 use crate::{
     config::trace::Burst,
+    text,
     theme::Theme,
     widgets::part::{Part, placed},
 };
@@ -109,7 +110,10 @@ pub fn draw(layout: &Layout, burst: Burst, pressed: Option<Zone>, theme: &Theme)
     let button = timer::fitting(
         theme.face,
         label,
-        &["元に戻す".to_owned(), "戻す".to_owned()],
+        &[
+            text::notice::undo().to_owned(),
+            text::notice::undo_short().to_owned(),
+        ],
         px(18.),
         theme.on_accent,
     );
@@ -126,16 +130,12 @@ pub fn draw(layout: &Layout, burst: Burst, pressed: Option<Zone>, theme: &Theme)
 /// 何が変わったか。何回分もまとめて戻すときは、2行目にそう書く。
 fn words(layout: &Layout, burst: Burst, theme: &Theme) -> Vec<Part> {
     const NOTE: Pixels = px(15.);
-    let what = match (burst.layout, burst.look) {
-        (true, true) => "並びと見た目",
-        (false, true) => "見た目",
-        (_, false) => "並び",
+    let titles = match (burst.layout, burst.look) {
+        (true, true) => text::notice::changed_both(),
+        (false, true) => text::notice::changed_look(),
+        (_, false) => text::notice::changed_order(),
     };
-    let titles = [
-        format!("AI が{what}を変えました"),
-        "AI が変えました".to_owned(),
-        "AI 変更".to_owned(),
-    ];
+    let titles = titles.map(str::to_owned);
     let room = layout.text;
     let (line, below) = (px(28.), NOTE * 1.5);
     let has_note = burst.count > 1 && room.size.height >= line + below;
@@ -151,8 +151,8 @@ fn words(layout: &Layout, burst: Burst, theme: &Theme) -> Vec<Part> {
     };
     let title = timer::fitting(theme.face, row(top, line), &titles, font, theme.text);
     let notes = [
-        format!("続けて変えた {} 回分を戻せます", burst.count),
-        format!("{} 回分", burst.count),
+        text::notice::undo_count(burst.count),
+        text::notice::undo_count_short(burst.count),
     ];
     let note = has_note.then(|| {
         timer::fitting(

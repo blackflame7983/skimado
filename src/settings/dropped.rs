@@ -6,11 +6,14 @@ use gpui::{App, AppContext as _, Context, Pixels, Point, Window};
 
 use super::{
     board::{Shown, button_fields},
-    button::{UNWRITABLE, place_name},
+    button::place_name,
     mini::Mini,
     view::{Field, Settings},
 };
-use crate::config::{Action, Change, Kind, Page, PageChange, PageEdit, Place, Widget};
+use crate::{
+    config::{Action, Change, Kind, Page, PageChange, PageEdit, Place, Widget},
+    text,
+};
 
 /// 見本の上に引いてきたファイル。
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -82,7 +85,7 @@ impl Settings {
         }
         let paths = files.iter().map(|path| path.to_str().map(str::to_owned));
         let Some(paths) = paths.collect::<Option<Vec<_>>>() else {
-            return self.report(Field::Board, UNWRITABLE, cx);
+            return self.report(Field::Board, text::button::label_unusable(), cx);
         };
         let naming = cx.background_spawn(async move {
             let named = paths.into_iter().map(|path| (place_name(&path), path));
@@ -134,13 +137,8 @@ impl Settings {
             }
             None => {
                 let problem = match over.count {
-                    1 => {
-                        "空いているマスがありません。列か行を追加するか、タイルを小さくしてください"
-                            .into()
-                    }
-                    count => format!(
-                        "{count} 個を置けるだけの、空いているマスがありません。数を減らすか、タイルを削除してください"
-                    ),
+                    1 => text::board::no_empty_cell().into(),
+                    count => text::board::no_room_for_files(count),
                 };
                 self.report(Field::Board, problem, cx);
             }

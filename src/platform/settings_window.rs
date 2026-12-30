@@ -1,5 +1,7 @@
 //! 設定画面のウィンドウ。タイトルバーと枠は、Windows に任せる。
 
+use crate::text;
+
 use std::cell::RefCell;
 
 use raw_window_handle::HasWindowHandle;
@@ -29,8 +31,6 @@ use super::{
     touch::{self, TouchSample},
     tray, window_hook,
 };
-
-pub const TITLE: &str = "Skimado の設定";
 
 const SUBCLASS_ID: usize = 1;
 /// ページを求めるメッセージの名前。番号は、`WPARAM` に入れる。
@@ -88,7 +88,10 @@ pub fn install(
 pub fn show_running(page: Option<usize>) {
     // SAFETY: クラス名とタイトルは NUL で終わる。ほかは、無効な HWND を渡してもよい関数。
     unsafe {
-        let Ok(hwnd) = FindWindowW(w!("Zed::Window"), &HSTRING::from(TITLE)) else {
+        let Ok(hwnd) = FindWindowW(
+            w!("Zed::Window"),
+            &HSTRING::from(text::app::settings_title()),
+        ) else {
             return;
         };
         if IsIconic(hwnd).as_bool() {

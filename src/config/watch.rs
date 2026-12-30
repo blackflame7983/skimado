@@ -1,5 +1,7 @@
 //! 設定ファイルを読み、保存されたら読み直す。
 
+use crate::text;
+
 use std::{
     env,
     ffi::OsStr,
@@ -105,10 +107,7 @@ impl ConfigFile {
     fn parse(&mut self, text: io::Result<String>) -> Result<Config, ConfigError> {
         self.text = text.as_ref().ok().cloned();
         let text = text.map_err(|error| {
-            ConfigError::new(format!(
-                "設定ファイル {} を読めません: {error}",
-                self.path.display()
-            ))
+            ConfigError::new(text::config::read_failed(self.path.display(), &error))
         })?;
         parse(&text, folder(&self.path))
     }

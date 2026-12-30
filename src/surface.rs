@@ -2,7 +2,10 @@
 
 use std::{error::Error, fmt, ops::RangeInclusive};
 
-use crate::config::{Config, Edge, MonitorSelector};
+use crate::{
+    config::{Config, Edge, MonitorSelector},
+    text,
+};
 
 /// 仮想スクリーン上の矩形。物理ピクセル。Win32 に渡す座標はこの型だけを使う。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -109,7 +112,7 @@ impl Topology {
         let mut monitors: Vec<_> = self.monitors.iter().collect();
         monitors.sort_by_key(|monitor| (monitor.id != first, monitor.rect.left, monitor.rect.top));
         let name = |monitor: &&Monitor| match monitor.name.as_deref().map(str::trim) {
-            None | Some("") => "モニター".to_owned(),
+            None | Some("") => text::surface::monitor().to_owned(),
             Some(name) => name.to_owned(),
         };
         let names: Vec<_> = monitors.iter().map(name).collect();
@@ -250,12 +253,10 @@ pub enum SelectError {
 impl fmt::Display for SelectError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::NotFound => write!(f, "条件に合うモニターがありません"),
-            Self::Ambiguous { candidates } => write!(
-                f,
-                "条件に合うモニターが複数あります: {}",
-                candidates.join("、")
-            ),
+            Self::NotFound => write!(f, "{}", text::surface::no_match()),
+            Self::Ambiguous { candidates } => {
+                write!(f, "{}", text::surface::many_match(text::listed(candidates)))
+            }
         }
     }
 }

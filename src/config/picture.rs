@@ -1,5 +1,7 @@
 //! `picture` の設定。
 
+use crate::text;
+
 use std::{
     fmt,
     ops::RangeInclusive,
@@ -109,27 +111,16 @@ pub fn picture(
         .as_ref()
         .filter(|path| path.get_ref().trim().is_empty())
     {
-        return Err(source.error(
-            path.span(),
-            "path が空です。画像かフォルダーの場所を書くか、行ごと削除してください",
-        ));
+        return Err(source.error(path.span(), text::config::picture_path_empty()));
     }
     let every = match &every {
-        Some(every) => seconds(*every.get_ref()).ok_or_else(|| {
-            source.error(
-                every.span(),
-                "every は 0.5 から 1440 の分数で書いてください",
-            )
-        })?,
+        Some(every) => seconds(*every.get_ref())
+            .ok_or_else(|| source.error(every.span(), text::config::picture_every()))?,
         None => DEFAULT_SECONDS,
     };
     let align = match &align {
-        Some(align) => aligned(align.get_ref()).ok_or_else(|| {
-            source.error(
-                align.span(),
-                "align は [左右, 上下] の順に、0 から 100 で書いてください",
-            )
-        })?,
+        Some(align) => aligned(align.get_ref())
+            .ok_or_else(|| source.error(align.span(), text::config::picture_align()))?,
         None => CENTER,
     };
     Ok(Picture {

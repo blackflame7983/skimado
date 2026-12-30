@@ -147,6 +147,9 @@ impl Thread {
         let title = self.name.as_deref().and_then(filled);
         let title = title.or_else(|| filled(&self.preview));
         let host = self.originator.as_deref().and_then(host);
+        // 端末や VS Code の会話は、そこにしかないので開けない。
+        let is_app = matches!(&host, Some(Host::Named(name)) if name == APP);
+        let opens = is_app.then(|| format!("codex://threads/{}", self.id));
         Agent {
             product: "codex".into(),
             title: title.unwrap_or_else(|| place.clone()),
@@ -154,9 +157,8 @@ impl Thread {
             state,
             since: Some(since * 1000),
             said: String::new(),
-            host: host.map(|name| Host::Named(name.into())),
-            // 端末や VS Code の会話は、そこにしかないので開けない。
-            opens: (host == Some(APP)).then(|| format!("codex://threads/{}", self.id)),
+            host,
+            opens,
             id: self.id,
         }
     }
@@ -165,16 +167,19 @@ impl Thread {
 const APP: &str = "Codex";
 
 /// 会話を始めたアプリの名前。知らないものなら `None`。
-fn host(originator: &str) -> Option<&'static str> {
+fn host(originator: &str) -> Option<Host> {
     let originator = originator.to_lowercase();
-    Some(match originator.as_str() {
+    let name = match originator.as_str() {
         "codex desktop" => APP,
         name if name.contains("orca") => "Orca",
         name if name.contains("t3") => "T3 Code",
         name if name.contains("vscode") => "VS Code",
-        name if name.starts_with("codex_cli") || name.starts_with("codex-tui") => "ターミナル",
+        name if name.starts_with("codex_cli") || name.starts_with("codex-tui") => {
+            return Some(Host::Terminal);
+        }
         _ => return None,
-    })
+    };
+    Some(Host::Named(name.into()))
 }
 
 #[cfg(test)]
@@ -300,15 +305,15 @@ mod tests {
         let app = agent("Codex Desktop");
         assert_eq!(app.opens.as_deref(), Some("codex://threads/t1"));
         assert_eq!(app.since, Some(50_000));
-        for (originator, name) in [
-            ("orca_desktop", Some("Orca")),
-            ("codex_vscode", Some("VS Code")),
-            ("codex_cli_rs", Some("ターミナル")),
+        let named = |name: &str| Some(Host::Named(name.into()));
+        for (originator, expected) in [
+            ("orca_desktop", named("Orca")),
+            ("codex_vscode", named("VS Code")),
+            ("codex_cli_rs", Some(Host::Terminal)),
             ("other", None),
         ] {
             let agent = agent(originator);
             assert!(agent.opens.is_none());
-            let expected = name.map(|name| Host::Named(name.into()));
             assert!(agent.host == expected, "{originator}");
         }
     }

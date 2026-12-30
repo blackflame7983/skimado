@@ -275,10 +275,7 @@ pub enum Action {
 
 /// 1つのキーか、順に押すキーの並び。
 #[derive(Deserialize)]
-#[serde(
-    untagged,
-    expecting = "keys は \"Ctrl+M\" か、[\"Ctrl+K\", \"Ctrl+S\"] のように書いてください"
-)]
+#[serde(untagged, expecting = "wanted keys")]
 pub enum Keys {
     One(String),
     Several(Vec<String>),

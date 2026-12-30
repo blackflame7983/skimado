@@ -6,12 +6,7 @@ use super::{
     part::{self, Align, MIN_TEXT, Part},
     schedule::Schedule,
 };
-use crate::{
-    date::{Date, WEEKDAYS},
-    holidays,
-    platform::clock::LocalTime,
-    theme::Theme,
-};
+use crate::{date::Date, holidays, platform::clock::LocalTime, text, theme::Theme};
 
 const DAYS: u8 = 7;
 /// 日付を並べる行の数の上限。
@@ -106,7 +101,7 @@ fn month(
     let spill = ((step.width - number) / 2.).min(inner.left());
     let shown = size(number + spill * 2., step.height);
 
-    let name = format!("{}年{}月", date.year, date.month);
+    let name = text::date::year_month(date.year, date.month_name());
     let title = (head.height * 0.62)
         .min(head.width / theme.face.width(&name, px(1.)).as_f32())
         .clamp(MIN_TEXT, px(30.));
@@ -142,7 +137,7 @@ fn month(
             6 => theme.saturday,
             _ => theme.muted,
         };
-        let name = WEEKDAYS[usize::from(weekday)];
+        let name = text::date::weekdays()[usize::from(weekday)];
         let size = (text * 0.85).max(MIN_TEXT);
         Part::text(place(column, 0), Align::Center, name, size, color)
     }));
@@ -216,15 +211,15 @@ fn marks(
 /// 月を並べられないほど小さいときの、今日だけの見せ方。
 fn today(date: Date, holidays: bool, inner: Bounds<Pixels>, theme: &Theme) -> Vec<Part> {
     let area = inner.size;
-    let weekday = format!("{}曜日", WEEKDAYS[usize::from(date.weekday())]);
+    let weekday = date.long_weekday_name();
     let size_of = |caption: &str| {
         let fit = area.width / theme.face.width(caption, px(1.));
         (area.height * 0.2).clamp(MIN_TEXT, px(24.)).min(px(fit))
     };
-    let with_month = format!("{}月 {weekday}", date.month);
+    let with_month = text::date::month_weekday(date.month_name(), weekday);
     let caption = match size_of(&with_month) >= MIN_TEXT {
         true => with_month,
-        false => weekday,
+        false => weekday.to_owned(),
     };
     let small = size_of(&caption);
     let line = small * 1.35;

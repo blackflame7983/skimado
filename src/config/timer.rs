@@ -1,5 +1,7 @@
 //! `timer` の設定。
 
+use crate::text;
+
 use std::ops::RangeInclusive;
 
 use toml::Spanned;
@@ -19,23 +21,17 @@ pub fn minutes(
         return Ok(DEFAULT.to_vec());
     };
     if minutes.get_ref().is_empty() {
-        return Err(source.error(
-            minutes.span(),
-            "minutes が空です。[3, 5, 10] のように、分数を1つ以上書いてください",
-        ));
+        return Err(source.error(minutes.span(), text::config::minutes_empty()));
     }
     let mut found = Vec::new();
     for minute in minutes.into_inner() {
         let (at, minute) = (minute.span(), minute.into_inner());
         if !RANGE.contains(&minute) {
             let (min, max) = RANGE.into_inner();
-            return Err(source.error(
-                at,
-                format!("minutes は {min} から {max} の分数で書いてください"),
-            ));
+            return Err(source.error(at, text::config::minutes_outside(min, max)));
         }
         if found.contains(&minute) {
-            return Err(source.error(at, format!("minutes の {minute} が重複しています")));
+            return Err(source.error(at, text::config::minutes_twice(minute)));
         }
         found.push(minute);
     }

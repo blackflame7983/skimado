@@ -25,8 +25,24 @@ pub enum Message {
     Agents(Option<Vec<Agent>>),
     /// 今の使用量の全部。前に送ったものは、これに置き換わる。読めなければ `None`。
     Usage(Option<Vec<Usage>>),
-    /// うまくいかなかったことを、利用者に伝える文。曲の名前や、会話の文を入れない。
-    Problem(String),
+    /// うまくいかなかったこと。
+    Problem(Problem),
+}
+
+/// うまくいかなかった理由。利用者に見せる文は、ドックが選ぶ。
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Problem {
+    /// アプリか、そのコマンドが見つからない。
+    Missing,
+    /// アプリが動いていない。
+    Stopped,
+    /// 返ってきたものを読めない。
+    Unreadable,
+    /// Windows で許可されていない。
+    Denied,
+    /// ほかの理由。曲の名前や、会話の文を入れない。
+    Other(String),
 }
 
 /// ドックが追加機能に頼むこと。
@@ -66,6 +82,8 @@ pub struct Agent {
 pub enum Host {
     /// アプリの名前。
     Named(String),
+    /// どれかのターミナル。
+    Terminal,
     /// エージェントのプロセスの番号。どのアプリの中で動いているかを、ドックが調べる。
     Process(u32),
 }
@@ -163,7 +181,8 @@ impl<T: Clone + PartialEq> Latest<T> {
             return Ok(());
         };
         if let Some(reason) = reason {
-            Message::Problem(format!("{what}を読めません: {reason:?}")).send()?;
+            let problem = Problem::Other(format!("{what}を読めません: {reason:?}"));
+            Message::Problem(problem).send()?;
         }
         message(next).send()
     }
@@ -254,7 +273,8 @@ mod tests {
             Message::Usage(Some(vec![usage])),
             Message::Track(Some(track)),
             Message::Track(None),
-            Message::Problem("理由".into()),
+            Message::Problem(Problem::Missing),
+            Message::Problem(Problem::Other("理由".into())),
         ] {
             let mut line = Vec::new();
             write_line(&mut line, &message).unwrap();

@@ -22,6 +22,7 @@ use crate::{
         icon::Icon,
         picture::{self, Plan},
     },
+    text,
 };
 
 /// 1回で試すファイルの数。壊れた画像ばかりのフォルダーで、読み続けないようにする。
@@ -76,10 +77,13 @@ impl Trouble {
     /// タイルに書く文。長い順。
     pub fn lines(self) -> [&'static str; 2] {
         match self {
-            Self::Missing => ["画像が見つかりません", "画像なし"],
-            Self::Empty => ["フォルダーに画像がありません", "画像なし"],
-            Self::Remote => ["画像が、この PC にまだありません", "画像なし"],
-            Self::Unreadable => ["画像を読めません", "読めません"],
+            Self::Missing => [text::picture::not_found(), text::picture::none()],
+            Self::Empty => [text::picture::folder_empty(), text::picture::none()],
+            Self::Remote => [text::picture::not_downloaded(), text::picture::none()],
+            Self::Unreadable => [
+                text::picture::unreadable_picture(),
+                text::picture::unreadable(),
+            ],
         }
     }
 }

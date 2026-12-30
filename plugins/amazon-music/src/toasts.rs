@@ -4,7 +4,11 @@
 //! 番号は、どのアプリの通知でも、出た順に1つずつ増える【実測】。公開された決まりではないので、
 //! たどれなければ一覧を読む。
 
-use std::time::{Duration, SystemTime};
+use std::{
+    error::Error,
+    fmt,
+    time::{Duration, SystemTime},
+};
 
 use windows::{
     Foundation::DateTime,
@@ -21,9 +25,17 @@ use crate::song::{Moment, Song};
 /// 消された通知の番号は、飛ばして読む。続けてこれだけなければ、まだ出ていないとみなす。
 const GAP: u32 = 5;
 
-/// 許可がないときの文。
-const DENIED: &str = "通知を読めません。Windows の［設定］の［プライバシーとセキュリティ］にある［通知］で、\
-     アプリが通知にアクセスすることを許可してください";
+/// 通知を読む許可がない。
+#[derive(Debug)]
+pub struct Denied;
+
+impl fmt::Display for Denied {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("通知を読む許可がありません")
+    }
+}
+
+impl Error for Denied {}
 
 pub struct Toasts {
     listener: Listener,
@@ -40,7 +52,7 @@ pub fn ask_access() -> crate::Result<()> {
 fn allowed(access: UserNotificationListenerAccessStatus) -> crate::Result<()> {
     match access == UserNotificationListenerAccessStatus::Allowed {
         true => Ok(()),
-        false => Err(DENIED.into()),
+        false => Err(Denied.into()),
     }
 }
 

@@ -15,6 +15,7 @@ use super::{
 use crate::{
     advice::{self, Sheet},
     config::{Action, Board, Change, Grid, Line, PageChange, PageEdit, Pages, TileEdit, Widget},
+    text,
     theme::Theme,
 };
 
@@ -43,8 +44,8 @@ impl Settings {
         };
         let Some(page) = find(&name) else { return true };
         let problem = match find(&written) {
-            Some(_) => Some("同じ名前のページがあります"),
-            None => written.is_empty().then_some("名前を入れてください"),
+            Some(_) => Some(text::page::name_taken()),
+            None => written.is_empty().then_some(text::page::name_missing()),
         };
         if let Some(problem) = problem {
             self.boards.name.refuse(Some(problem.into()), window, cx);
@@ -69,8 +70,7 @@ impl Settings {
         let grid = shown.page().grid;
         let grid = grid.with(line, grid.count(line) + 1);
         if shown.board == Board::Dock && !self.config.holds(grid) {
-            let problem =
-                "指で押しにくい細かさになります。先に「ドック全体」の「厚さ」を増やしてください";
+            let problem = text::page::too_fine();
             self.report(Field::Board, problem, cx);
         } else {
             self.edit(Field::Board, PageEdit::Grid(grid), window, cx);
@@ -85,10 +85,8 @@ impl Settings {
         let page = shown.page();
         let Some(moved) = page.without(line) else {
             let problem = match line {
-                Line::Column => {
-                    "空いている列がありません。先にタイルを小さくするか、削除してください"
-                }
-                Line::Row => "空いている行がありません。先にタイルを小さくするか、削除してください",
+                Line::Column => text::page::no_empty_column(),
+                Line::Row => text::page::no_empty_row(),
             };
             return self.report(Field::Board, problem, cx);
         };
@@ -111,28 +109,38 @@ impl Settings {
         cx: &mut Context<Self>,
     ) -> Div {
         let count = shown.page().grid.count(line);
-        let name = match line {
-            Line::Column => "列",
-            Line::Row => "行",
+        let (id, shown, add, delete) = match line {
+            Line::Column => (
+                "column",
+                text::page::columns(count),
+                text::page::add_column(),
+                text::page::delete_column(),
+            ),
+            Line::Row => (
+                "row",
+                text::page::rows(count),
+                text::page::add_row(),
+                text::page::delete_row(),
+            ),
         };
-        let mut button = |sign: &'static str, act: &str, is_disabled| {
-            let id = format!("{name}{sign}");
+        let mut button = |sign: &'static str, title: &'static str, is_disabled| {
+            let id = format!("{id}{sign}");
             let face = parts::face(id.clone(), sign)
                 .w(px(34.))
                 .px_0()
                 .justify_center()
                 .when(is_disabled, |face| face.opacity(style::DISABLED));
-            pressable(id, format!("{name}を{act}"), face, window, cx).disabled(is_disabled)
+            pressable(id, title, face, window, cx).disabled(is_disabled)
         };
-        let more = button("＋", "追加", count == Grid::MAX);
-        let less = button("−", "削除", count == 1);
+        let more = button("＋", add, count == Grid::MAX);
+        let less = button("−", delete, count == 1);
         let more = more.on_click(
             cx.listener(move |settings, _, window, cx| settings.add_line(line, window, cx)),
         );
         let less = less.on_click(
             cx.listener(move |settings, _, window, cx| settings.remove_line(line, window, cx)),
         );
-        let label = parts::small(format!("{count} {name}")).text_center();
+        let label = parts::small(shown).text_center();
         let control = div().flex().flex_none().items_center();
         match line {
             Line::Column => control
@@ -165,17 +173,15 @@ impl Settings {
         let tiles: Vec<_> = page.tiles.iter().map(|tile| &tile.widget).collect();
         let places: Vec<_> = page.tiles.iter().map(|tile| tile.place).collect();
         let Some(plan) = sheet.improve(&tiles, &places) else {
-            self.boards.advice = Some("すでに整列済みです".into());
+            self.boards.advice = Some(text::page::already_arranged().into());
             cx.notify();
             return;
         };
         let names = advice::new_names(shown.pages.iter().map(|page| &*page.id), plan.added());
         let moved = plan.places.iter().filter(|(page, _)| *page > 0).count();
         let note = match names.first() {
-            Some(name) => {
-                format!("整列しました。入りきらない {moved} 枚は「{name}」へ移動しました")
-            }
-            None => "整列しました".into(),
+            Some(name) => text::page::arranged_moved(moved, name),
+            None => text::page::arranged().into(),
         };
         let edit = PageEdit::Arrange {
             places: plan.places,
@@ -209,9 +215,7 @@ impl Settings {
     fn remove_page(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(shown) = self.shown() else { return };
         if let Some((page, button)) = opener(&shown.pages, shown.index) {
-            let problem = format!(
-                "「{page}」の「{button}」が、このページを開きます。先に、その行き先を変えてください"
-            );
+            let problem = text::page::page_in_use(page, button);
             self.report(Field::RemovePage, problem, cx);
         } else {
             self.edit(Field::RemovePage, PageEdit::Remove, window, cx);
@@ -226,17 +230,28 @@ impl Settings {
         cx: &mut Context<Self>,
     ) -> Div {
         let (index, last) = (shown.index, shown.pages.last());
-        let mut button = |label: &'static str, is_disabled| {
+        let mut button = |label: &'static str, title: &'static str, is_disabled| {
             let face =
                 parts::face(label, label).when(is_disabled, |face| face.opacity(style::DISABLED));
-            pressable(label, format!("ページを{label}"), face, window, cx).disabled(is_disabled)
+            pressable(label, title, face, window, cx).disabled(is_disabled)
         };
-        let left = button("左へ", index == 0);
-        let right = button("右へ", index == last);
+        let left = button(text::page::left(), text::page::left_title(), index == 0);
+        let right = button(
+            text::page::right(),
+            text::page::right_title(),
+            index == last,
+        );
         let is_last = last == 0;
-        let remove =
-            parts::danger("削除", "削除").when(is_last, |face| face.opacity(style::DISABLED));
-        let remove = pressable("削除", "ページを削除", remove, window, cx).disabled(is_last);
+        let remove = parts::danger(text::page::delete(), text::page::delete())
+            .when(is_last, |face| face.opacity(style::DISABLED));
+        let remove = pressable(
+            text::page::delete(),
+            text::page::delete_title(),
+            remove,
+            window,
+            cx,
+        )
+        .disabled(is_last);
         let buttons = div()
             .flex()
             .flex_none()
@@ -255,7 +270,7 @@ impl Settings {
             false => self
                 .boards
                 .name
-                .draw("ページの名前", window, cx)
+                .draw(text::page::name(), window, cx)
                 .w(px(220.)),
         };
         // 理由は、説明の代わりに出す。両方を出すと、行が高くなって、下のボタンが動く。
@@ -265,20 +280,25 @@ impl Settings {
             row(label, note, reason, control)
         };
         panel(
-            "ページ",
+            text::page::title(),
             [
                 row(
-                    "名前",
-                    Some("タブのダブルクリックでも可".into()),
+                    text::page::name_short(),
+                    Some(text::page::name_note().into()),
                     self.boards.name.refusal(cx),
                     name,
                 ),
-                row("順番", None, self.problem(Field::PageOrder), buttons),
+                row(
+                    text::page::order(),
+                    None,
+                    self.problem(Field::PageOrder),
+                    buttons,
+                ),
                 either(
-                    "ページの削除",
+                    text::page::delete_page(),
                     match is_last {
-                        true => "最後の1ページは削除できません".into(),
-                        false => "中のタイルも削除されます".into(),
+                        true => text::page::last_page().into(),
+                        false => text::page::delete_note().into(),
                     },
                     Field::RemovePage,
                     remove,

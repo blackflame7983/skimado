@@ -10,10 +10,11 @@ use super::{
 };
 use crate::{
     config::{Kind, Product},
-    date::{Date, WEEKDAYS},
+    date::Date,
     face::Face,
     platform::clock::LocalTime,
     plugin::agents::{Feed, Usage},
+    text,
     theme::Theme,
 };
 
@@ -27,15 +28,6 @@ const HIGH: f32 = 80.;
 const MARK_GAP: Pixels = px(7.);
 /// 名前、数字、戻る時刻の間。
 const SPACE: Pixels = px(8.);
-
-const OFF: [&str; 3] = [
-    "押して、設定の「追加機能」で製品をオンにする",
-    "押して設定する",
-    "オフです",
-];
-const NONE: [&str; 2] = ["選んだ製品の使用量は、ありません", "なし"];
-const FAILED: [&str; 2] = ["使用量を読めません", "読めません"];
-const TIGHT: [&str; 2] = ["タイルを広げると出ます", "狭いです"];
 
 pub fn label(product: Product) -> &'static str {
     match product {
@@ -62,11 +54,11 @@ pub fn parts(
     let inner = part::inner(tile, theme);
     let Some(table) = Table::fit(products, values, time, inner, theme.face) else {
         let line = match values.usage_feed {
-            _ if !windows(products, &values.usage).is_empty() => TIGHT,
-            Feed::Off => return part::setup(Kind::Usage, &OFF, inner, theme),
-            Feed::Loading => super::agents::LOADING,
-            Feed::Ready => NONE,
-            Feed::Failed => FAILED,
+            _ if !windows(products, &values.usage).is_empty() => text::usage::tight(),
+            Feed::Off => return part::setup(Kind::Usage, &text::usage::off(), inner, theme),
+            Feed::Loading => text::agents::loading(),
+            Feed::Ready => text::usage::none(),
+            Feed::Failed => text::usage::failed(),
         };
         return part::note(&line, inner, theme);
     };
@@ -363,10 +355,10 @@ impl Columns {
 fn window(minutes: u32) -> String {
     const DAY: u32 = 24 * 60;
     match minutes / DAY {
-        0 => format!("{} 時間", (minutes / 60).max(1)),
-        7 => "週".into(),
-        28..=31 => "月".into(),
-        days => format!("{days} 日"),
+        0 => text::usage::hours((minutes / 60).max(1)),
+        7 => text::usage::week().into(),
+        28..=31 => text::usage::month().into(),
+        days => text::usage::days(days),
     }
 }
 
@@ -394,7 +386,10 @@ fn reset(at: u64, now: SystemTime, time: LocalTime) -> Option<String> {
     let minutes = start + left.as_secs().div_ceil(60);
     let (days, minute) = (minutes / (24 * 60), minutes % (24 * 60));
     if left < Duration::from_secs(24 * 60 * 60) {
-        return Some(format!("{}:{:02} にリセット", minute / 60, minute % 60));
+        return Some(text::usage::reset_at(
+            &minute / 60,
+            format_args!("{:02}", minute % 60),
+        ));
     }
     let mut date: Date = time.date;
     // 月の枠でも、30 回ほどで着く。
@@ -402,8 +397,8 @@ fn reset(at: u64, now: SystemTime, time: LocalTime) -> Option<String> {
         date = date.next();
     }
     Some(match days {
-        ..7 => format!("{}曜にリセット", WEEKDAYS[usize::from(date.weekday())]),
-        _ => format!("{}/{} にリセット", date.month, date.day),
+        ..7 => text::usage::reset_weekday(date.weekday_name()),
+        _ => text::usage::reset_date(date.month, date.day),
     })
 }
 

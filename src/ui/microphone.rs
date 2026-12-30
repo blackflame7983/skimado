@@ -12,10 +12,11 @@ use super::{
 };
 use crate::{
     platform::volume::{Line, Volume},
+    text,
     theme::Theme,
     widgets::{
         part,
-        volume::{NO_MICROPHONE, microphone_label, percent},
+        volume::{microphone_label, percent},
     },
 };
 
@@ -36,9 +37,11 @@ impl Deck {
     ) -> Stateful<Div> {
         let Some(volume) = microphone else {
             let inner = part::inner(bounds.size, theme);
-            return self
-                .frame(id, bounds, theme)
-                .child(message(inner, NO_MICROPHONE, theme));
+            return self.frame(id, bounds, theme).child(message(
+                inner,
+                text::volume::no_microphone(),
+                theme,
+            ));
         };
         let Volume { level, is_muted } = volume;
         let contents = Contents::fit(bounds.size);

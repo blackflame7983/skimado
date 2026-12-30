@@ -37,6 +37,7 @@ use crate::{
         volume::Line,
     },
     plugin::agents::Agent,
+    text,
     theme::Theme,
     widgets::{
         self, agents,
@@ -62,13 +63,6 @@ const ICON_SHARE: f32 = 0.57;
 /// 実際の指では、画面の左右の端の近くをタップすると、触れた通知と離れた通知がほぼ同時に届く。
 /// 残さないと、押した色が一度も描かれない。
 const TAP_TIME: Duration = Duration::from_millis(150);
-
-/// 画像をまだ選んでいないタイルに書く文。長い順。
-const NO_PICTURE: [&str; 3] = [
-    "押して、設定で画像を選びます",
-    "設定で画像を選びます",
-    "未設定",
-];
 
 /// 失敗の文を出しておく時間。
 const FAILURE_TIME: Duration = Duration::from_secs(4);
@@ -836,7 +830,12 @@ impl Deck {
         let inner = part::inner(bounds.size, theme);
         let words = |parts: Vec<Part>| parts.into_iter().map(Part::draw);
         if picture.path.is_none() {
-            return tile.children(words(part::setup(Kind::Picture, &NO_PICTURE, inner, theme)));
+            return tile.children(words(part::setup(
+                Kind::Picture,
+                &text::picture::unset(),
+                inner,
+                theme,
+            )));
         }
         let show = self.pictures.get(picture, size, cx);
         let Some(image) = show.image.clone() else {

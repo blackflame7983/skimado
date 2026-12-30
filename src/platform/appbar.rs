@@ -25,7 +25,7 @@ use super::{
     package,
     window_hook::{DockWindow, WM_APPBAR},
 };
-use crate::{config::Edge, surface::PhysRect};
+use crate::{config::Edge, surface::PhysRect, text};
 
 /// 予約しているウィンドウの `HWND`。予約がなければ 0。
 static REGISTERED: AtomicIsize = AtomicIsize::new(0);
@@ -51,7 +51,7 @@ impl Reservation {
             ..data(hwnd)
         };
         if send(ABM_NEW, &mut data) == 0 {
-            return Err(Error::new(E_FAIL, "AppBar を登録できませんでした"));
+            return Err(Error::new(E_FAIL, text::platform::appbar()));
         }
         Ok(reservation)
     }

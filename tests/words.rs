@@ -1,6 +1,6 @@
-//! 利用者が読む文の言葉が、`DESIGN.md` の用語の表とそろっているかを確かめる。
+//! 利用者が読む文が、言語ごとのファイルにあり、`DESIGN.md` の用語の表とそろっているかを確かめる。
 
-use std::{fs, path::Path};
+use std::{fs, path::Path, slice};
 
 use proc_macro2::{Delimiter, TokenStream, TokenTree};
 
@@ -14,8 +14,10 @@ const PAGES: [&str; 4] = [
     "packaging/store/listing.md",
     "src/config/example.toml",
 ];
-/// 利用者が読まない文だけのもの。AI に渡す説明。
-const HIDDEN: [&str; 2] = ["src/mcp", "src/advice"];
+/// 画面の文。
+const TEXT: &str = "locales/ja.toml";
+/// 利用者が読まない文だけのもの。AI に渡す説明と、試験。
+const HIDDEN: [&str; 3] = ["src/mcp", "src/advice", "src/design.rs"];
 /// 使わない言葉を含むが、別の意味の言葉。
 const OTHERS: [&str; 1] = ["取り消"];
 
@@ -43,19 +45,31 @@ fn words_follow_the_glossary() {
             check(&format!("{page}:{}", index + 1), line);
         }
     }
-    for dir in ["src", "plugins"] {
-        sources(&Path::new(ROOT).join(dir), &mut |place, source| {
-            let tokens = source.parse().unwrap_or_else(|error| {
-                panic!("{place} を読めません: {error}");
-            });
-            let mut texts = Vec::new();
-            collect(tokens, &mut texts);
-            texts.iter().for_each(|text| check(place, text));
-        });
+    for (key, text) in texts() {
+        check(&key, &text);
     }
     assert!(
         found.is_empty(),
         "DESIGN.md の用語とそろっていません:\n{}",
+        found.join("\n")
+    );
+}
+
+/// 直に書いた文は、訳せない。
+#[test]
+fn texts_are_kept_in_the_file_of_the_language() {
+    let mut found = Vec::new();
+    sources(&Path::new(ROOT).join("src"), &mut |place, source| {
+        let tokens = source.parse().unwrap_or_else(|error| {
+            panic!("{place} を読めません: {error}");
+        });
+        let mut texts = Vec::new();
+        collect(tokens, &mut texts);
+        found.extend(texts.iter().map(|text| format!("{place}: {text}")));
+    });
+    assert!(
+        found.is_empty(),
+        "{TEXT} に移してください:\n{}",
         found.join("\n")
     );
 }
@@ -84,16 +98,36 @@ fn only_texts_for_users_are_collected() {
         fn f() { log::warn!("ログ"); g(r#"生"#, 'あ', "ascii").expect("ない"); }
         #[cfg(test)]
         mod tests { const B: &str = "試験"; }
-        const C: Symbol = symbol('a', "名前", "別の 言葉");
     "##;
     let mut texts = Vec::new();
     collect(source.parse().unwrap(), &mut texts);
-    assert_eq!(texts, ["画面", "生", "名前"]);
+    assert_eq!(texts, ["画面", "生"]);
 }
 
 fn read(path: &Path) -> String {
     let text = fs::read_to_string(path);
     text.unwrap_or_else(|error| panic!("{} を読めません: {error}", path.display()))
+}
+
+/// 画面の文と、その場所。
+fn texts() -> Vec<(String, String)> {
+    let sections: toml::Table = read(&Path::new(ROOT).join(TEXT)).parse().unwrap();
+    let mut texts = Vec::new();
+    for (section, keys) in &sections {
+        for (key, value) in keys.as_table().unwrap() {
+            let shown = match value {
+                // アイコンの名前と、探すときの別の言葉。別の言葉は、画面に出ない。
+                toml::Value::Array(texts) if section == "symbols" => &texts[..1],
+                toml::Value::Array(texts) => texts,
+                text => slice::from_ref(text),
+            };
+            let place = format!("{TEXT} の {section}.{key}");
+            let shown = shown.iter().filter_map(toml::Value::as_str);
+            texts.extend(shown.map(|text| (place.clone(), text.to_owned())));
+        }
+    }
+    assert!(!texts.is_empty(), "画面の文がない");
+    texts
 }
 
 fn terms() -> Vec<Term> {
@@ -174,7 +208,7 @@ fn sources(dir: &Path, check: &mut impl FnMut(&str, &str)) {
     }
 }
 
-/// 日本語の文字列を集める。アイコンを探すときの別の言葉、属性、試験、ログ、起きないはずの誤りの説明は除く。
+/// 日本語の文字列を集める。属性、試験、ログ、起きないはずの誤りの説明は除く。
 fn collect(tokens: TokenStream, texts: &mut Vec<String>) {
     let mut tokens = tokens.into_iter().peekable();
     while let Some(token) = tokens.next() {
@@ -203,28 +237,22 @@ fn collect(tokens: TokenStream, texts: &mut Vec<String>) {
                 {}
                 tokens.next_if(|next| matches!(next, TokenTree::Group(_)));
             }
-            TokenTree::Ident(name) if name == "symbol" => {
-                // `symbol(文字, 名前, 別の言葉)` の、名前まで。
-                if let Some(TokenTree::Group(group)) = tokens.next() {
-                    let mut commas = 0;
-                    let shown = group.stream().into_iter().take_while(|token| {
-                        commas += usize::from(token.to_string() == ",");
-                        commas < 2
-                    });
-                    collect(shown.collect(), texts);
-                }
-            }
             TokenTree::Group(group) => collect(group.stream(), texts),
             TokenTree::Literal(literal) => {
                 let source = literal.to_string();
                 let is_text = source.starts_with(['"', 'r']);
-                if is_text && !source.is_ascii() {
+                if is_text && source.contains(is_japanese) {
                     texts.push(joined(source.trim_matches(['r', '#', '"'])));
                 }
             }
             _ => {}
         }
     }
+}
+
+/// かな、漢字と、「、」や全角の空白などの記号。
+fn is_japanese(letter: char) -> bool {
+    ('\u{3000}'..='\u{9fff}').contains(&letter)
 }
 
 fn is_path(token: &TokenTree) -> bool {

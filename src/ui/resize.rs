@@ -10,7 +10,7 @@ use gpui::{
 };
 
 use super::tile::MARGIN;
-use crate::{config::Edge, theme::Theme, widgets::part::placed};
+use crate::{config::Edge, text, theme::Theme, widgets::part::placed};
 
 /// 指が縁を押したままにしてから、引けるようになるまでの時間。すぐに引けるようにすると、払って
 /// ダッシュボードを開く操作とぶつかる。
@@ -199,7 +199,7 @@ pub fn guide(
                 .text_color(theme.on_accent)
                 .text_size(px(24.))
                 .font_weight(theme.strong)
-                .child(format!("厚さ {thickness}")),
+                .child(text::notice::thickness(thickness)),
         )
 }
 

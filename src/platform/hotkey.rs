@@ -12,7 +12,7 @@ use windows::{
 };
 
 use super::{input, window_hook::DockWindow};
-use crate::config::KeyChord;
+use crate::{config::KeyChord, text};
 
 /// `WM_HOTKEY` の `wparam`。
 pub(super) const DASHBOARD: i32 = 1;
@@ -27,14 +27,11 @@ impl Hotkey {
     pub fn register(window: &DockWindow, chord: &KeyChord) -> Result<Self, String> {
         register(window.0, chord).map_err(|error| {
             let reason = if error.code() == ERROR_HOTKEY_ALREADY_REGISTERED.to_hresult() {
-                "ほかのアプリか Windows が使っています".into()
+                text::platform::hotkey_taken().into()
             } else {
                 error.message()
             };
-            format!(
-                "ショートカットキー「{chord}」を使えません: {reason}。[hotkeys] の dashboard を\
-                 別の組み合わせに変えて、保存してください"
-            )
+            text::platform::hotkey_failed(chord, &reason)
         })?;
         Ok(Self(window.0))
     }

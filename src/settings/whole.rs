@@ -11,6 +11,7 @@ use super::{
 use crate::{
     config::{Animation, Board, Change, Config, Edge},
     surface::{self, Topology},
+    text,
 };
 
 /// ドックを置くモニターがわからないときの、厚さの上限。
@@ -40,29 +41,38 @@ impl Settings {
 
     fn dock_panel(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let edges = [
-            ("下", Edge::Bottom),
-            ("上", Edge::Top),
-            ("左", Edge::Left),
-            ("右", Edge::Right),
+            (text::whole::bottom(), Edge::Bottom),
+            (text::whole::top(), Edge::Top),
+            (text::whole::left(), Edge::Left),
+            (text::whole::right(), Edge::Right),
         ];
         let set_edge = |settings: &mut Self, edge, window: &mut Window, cx: &mut Context<Self>| {
             settings.change(Field::Edge, Change::Edge(edge), window, cx);
         };
         let edge = self.config.dock.edge;
         panel(
-            "ドック全体",
+            text::whole::dock(),
             [
                 row(
-                    "位置",
+                    text::whole::position(),
                     None,
                     self.problem(Field::Edge),
-                    segments("ドックの位置", &edges, edge, false, set_edge, window, cx),
+                    segments(
+                        text::whole::dock_position(),
+                        &edges,
+                        edge,
+                        false,
+                        set_edge,
+                        window,
+                        cx,
+                    ),
                 ),
                 row(
-                    "厚さ",
+                    text::whole::thickness(),
                     None,
                     self.problem(Field::Thickness),
-                    self.thickness.draw("ドックの厚さ", window, cx),
+                    self.thickness
+                        .draw(text::whole::dock_thickness(), window, cx),
                 ),
             ],
         )
@@ -73,9 +83,9 @@ impl Settings {
         let animation = dashboard.map(|dashboard| dashboard.animation);
         let hotkey = dashboard.and_then(|dashboard| dashboard.hotkey);
         let animations = [
-            ("スライド", Animation::Slide),
-            ("バウンド", Animation::Bounce),
-            ("なし", Animation::None),
+            (text::whole::slide(), Animation::Slide),
+            (text::whole::bounce(), Animation::Bounce),
+            (text::whole::no_animation(), Animation::None),
         ];
         let set_animation =
             |settings: &mut Self, animation, window: &mut Window, cx: &mut Context<Self>| {
@@ -84,17 +94,22 @@ impl Settings {
             };
         let label = match hotkey {
             Some(chord) => chord.to_string().replace('+', " + "),
-            None => "キーを設定".into(),
+            None => text::whole::set_keys().into(),
         };
         let record = self.record_button(Field::Hotkey, label, window, cx);
         let clear = (hotkey.is_some() && !self.is_recording(Field::Hotkey)).then(|| {
-            let name = "ダッシュボードを開閉するキーを解除";
-            pressable("clear", name, parts::face("clear", "解除"), window, cx).on_click(
-                cx.listener(|settings, _, window, cx| settings.set_hotkey(None, window, cx)),
+            let name = text::whole::clear_keys_title();
+            pressable(
+                "clear",
+                name,
+                parts::face("clear", text::whole::clear_keys()),
+                window,
+                cx,
             )
+            .on_click(cx.listener(|settings, _, window, cx| settings.set_hotkey(None, window, cx)))
         });
         let animations = segments(
-            "ダッシュボードのアニメーション",
+            text::whole::dashboard_animation(),
             &animations,
             animation.unwrap_or_default(),
             false,
@@ -103,17 +118,17 @@ impl Settings {
             cx,
         );
         panel(
-            "ダッシュボード全体",
+            text::whole::dashboard(),
             [
                 row(
-                    "開閉のアニメーション",
+                    text::whole::animation(),
                     None,
                     self.problem(Field::Animation),
                     animations,
                 ),
                 row(
-                    "開閉のショートカットキー",
-                    Some("どのアプリの使用中でも使えます".into()),
+                    text::whole::keys(),
+                    Some(text::whole::keys_note().into()),
                     self.problem(Field::Hotkey),
                     div().flex().gap(px(8.)).children(clear).child(record),
                 ),

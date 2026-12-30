@@ -2,6 +2,8 @@
 //!
 //! AI は別のプロセスから書くので、ドックと設定画面は、設定ファイルの隣に置いた控えを読む。
 
+use crate::text;
+
 use std::{
     fs, io,
     path::{Path, PathBuf},
@@ -126,9 +128,9 @@ fn put(
     after: &str,
     touched: Touched,
 ) -> Result<(), ConfigError> {
-    let failed = |error: io::Error| ConfigError::new(format!("設定ファイルに書けません: {error}"));
+    let failed = |error: io::Error| ConfigError::new(text::config::write_failed(&error));
     if read(path).map_err(failed)? != before {
-        return Err(ConfigError::new("読んだあとに、設定が変わっています"));
+        return Err(ConfigError::new(text::config::changed_since_read()));
     }
     let mut steps = Trace::read(path, before).map_or_else(Vec::new, |trace| trace.steps);
     steps.push(Step {
@@ -155,12 +157,10 @@ pub fn undo(path: &Path, whole: bool) -> Result<Config, ConfigError> {
 }
 
 fn take_back(path: &Path, whole: bool) -> Result<Config, ConfigError> {
-    let failed = |error: io::Error| ConfigError::new(format!("設定を元に戻せません: {error}"));
+    let failed = |error: io::Error| ConfigError::new(text::config::undo_failed(&error));
     let text = read(path).map_err(failed)?;
     let Some(mut trace) = Trace::read(path, &text) else {
-        return Err(ConfigError::new(
-            "そのあとに設定が変わったので、AI の変更だけを元に戻すことはできません",
-        ));
+        return Err(ConfigError::new(text::config::undo_too_late()));
     };
     let first = match whole {
         true => trace.burst(),

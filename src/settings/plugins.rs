@@ -12,7 +12,7 @@ use super::{
 };
 use crate::{
     config::{Board, Change, Plugin},
-    plugin,
+    plugin, text,
     ui::tile::glyph,
     widgets::{items, source},
 };
@@ -31,45 +31,38 @@ fn about(plugin: Plugin) -> About {
     match plugin {
         Plugin::AmazonMusic => About {
             name: "Amazon Music",
-            note: "「再生中の曲」に、Amazon Music が Windows に渡さない曲名、歌手、ジャケットを補います。",
-            needs: "Amazon Music の通知を、オンにしておきます。Amazon Music の画面を使っている間は、\
-                    補えないことがあります",
-            reads: "Windows の通知と、Amazon Music が通知のために置く画像。通知を読む許可は、\
-                    ほかのアプリの分も含みますが、使いません",
-            sends: "ありません",
+            note: text::plugins::amazon_shows(),
+            needs: text::plugins::amazon_needs(),
+            reads: text::plugins::amazon_reads(),
+            sends: text::plugins::amazon_sends(),
         },
         Plugin::ClaudeCode => About {
             name: "Claude Code",
-            note: "動いている会話を「AI エージェント」に出します。使用量は出ません。",
-            needs: "「AI エージェント」のタイルを置きます。この PC で動いているものが、どこから始めたものでも出ます",
-            reads: "公式のコマンド claude agents の答え。題名、フォルダー、状態だけで、会話は読みません。\
-                    ほかに、会話のファイルの更新時刻と、動いているプログラムの名前を見ます",
-            sends: "ありません",
+            note: text::plugins::claude_shows(),
+            needs: text::plugins::claude_needs(),
+            reads: text::plugins::claude_reads(),
+            sends: text::plugins::claude_sends(),
         },
         Plugin::Codex => About {
             name: "Codex",
-            note: "動いている会話を「AI エージェント」に、使用量を「AI の使用量」に出します。",
-            needs: "Codex のコマンドを入れて、サインインしておき、タイルを置きます。アプリ、ターミナル、VS Code の\
-                    会話が出ます。許可を待っているときも「作業中」と出ます",
-            reads: "公式のコマンド codex app-server の答え。題名（なければ最初の頼み）、フォルダー、状態、\
-                    会話を始めたアプリの名前、使用量だけで、続きの会話は読みません",
-            sends: "ありません。使用量は、Codex のコマンドが OpenAI に問い合わせます",
+            note: text::plugins::codex_shows(),
+            needs: text::plugins::codex_needs(),
+            reads: text::plugins::codex_reads(),
+            sends: text::plugins::codex_sends(),
         },
         Plugin::Orca => About {
             name: "Orca",
-            note: "Orca の中の会話を「AI エージェント」に、Claude や Codex などの使用量を「AI の使用量」に出します。",
-            needs: "Orca を動かしておき、タイルを置きます",
-            reads: "公式のコマンド orca の答え。題名、作業場所の名前、状態、最後の返答、使用量。返答は\
-                    全部を受け取り、入る分だけを出します",
-            sends: "ありません。使用量は、Orca が各社から取ってきたものです",
+            note: text::plugins::orca_shows(),
+            needs: text::plugins::orca_needs(),
+            reads: text::plugins::orca_reads(),
+            sends: text::plugins::orca_sends(),
         },
         Plugin::T3Code => About {
             name: "T3 Code",
-            note: "T3 Code の会話を「AI エージェント」に、Claude などの使用量を「AI の使用量」に出します。",
-            needs: "T3 Code を動かしておき、タイルを置きます。片付けた会話は出ません",
-            reads: "この PC の T3 Code の答え。題名、プロジェクトの名前、状態、使用量。読み取りだけの鍵を\
-                    「Skimado」の名前で作り、使い終わると削除します",
-            sends: "ありません",
+            note: text::plugins::t3_shows(),
+            needs: text::plugins::t3_needs(),
+            reads: text::plugins::t3_reads(),
+            sends: text::plugins::t3_sends(),
         },
     }
 }
@@ -102,8 +95,8 @@ impl Settings {
             rows.push(self.plugin_row(plugin, window, cx));
         }
         div()
-            .child(title("追加機能"))
-            .child(small("必要なものだけをオンにします。オフのものは起動しません。").mb(px(12.)))
+            .child(title(text::plugins::title()))
+            .child(small(text::plugins::intro()).mb(px(12.)))
             .child(card(rows))
     }
 
@@ -123,11 +116,11 @@ impl Settings {
         let guide = is_hidden.then(|| {
             let names = kinds
                 .iter()
-                .map(|&kind| format!("「{}」", items::about(kind).name));
-            let names = names.collect::<Vec<_>>().join("か");
-            let note = format!("「＋ タイル」から{names}を追加すると、ドックに出ます");
+                .map(|&kind| text::plugins::tile(items::about(kind).name));
+            let names = names.collect::<Vec<_>>().join(text::plugins::tile_or());
+            let note = text::plugins::tile_missing_note(names);
             let page = Page::Board(Board::Dock);
-            let label = format!("{} を出すタイルが、まだありません", about.name);
+            let label = text::plugins::tile_missing(about.name);
             self.guide(label, note, page, window, cx)
         });
         let feature = Feature {
@@ -136,9 +129,9 @@ impl Settings {
             note: about.note,
             toggle: toggle.into_any_element(),
             facts: vec![
-                ("必要なこと", about.needs),
-                ("読むもの", about.reads),
-                ("外へ送るもの", about.sends),
+                (text::plugins::needs(), about.needs),
+                (text::plugins::reads(), about.reads),
+                (text::plugins::sends(), about.sends),
             ],
             more: Vec::new(),
             guide,
@@ -159,8 +152,8 @@ impl Settings {
         let is_open = self.explained == Some(field);
         let id = SharedString::from(format!("about-{}", feature.name));
         let (label, mark) = match is_open {
-            true => ("閉じる", '\u{E70E}'),
-            false => ("詳しく", '\u{E70D}'),
+            true => (text::plugins::close(), '\u{E70E}'),
+            false => (text::plugins::details(), '\u{E70D}'),
         };
         let face = div()
             .h(px(34.))

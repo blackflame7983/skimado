@@ -9,18 +9,19 @@ use super::{
 use crate::{
     config::{Change, Config, Edge, MonitorSelector},
     surface::{self, SelectError, Topology},
+    text,
 };
 
 /// ページを変える操作と、ダッシュボードを開閉する操作の名前。払う向きは、ドックの付いた辺で決まる。
 fn swipe_labels(edge: Edge) -> [&'static str; 2] {
     match edge.is_vertical() {
         false => [
-            "左右スワイプでページ切替",
-            "上下スワイプでダッシュボード開閉",
+            text::general::swipe_pages(),
+            text::general::swipe_dashboard(),
         ],
         true => [
-            "上下スワイプでページ切替",
-            "左右スワイプでダッシュボード開閉",
+            text::general::swipe_pages_vertical(),
+            text::general::swipe_dashboard_horizontal(),
         ],
     }
 }
@@ -32,11 +33,11 @@ pub fn monitor_choices(
 ) -> Vec<Choice<MonitorSelector>> {
     let mut choices = vec![
         Choice {
-            label: "自動（タッチ対応を優先）".into(),
+            label: text::general::monitor_auto().into(),
             value: MonitorSelector::Auto,
         },
         Choice {
-            label: "メインモニター".into(),
+            label: text::general::monitor_main().into(),
             value: MonitorSelector::Primary,
         },
     ];
@@ -58,7 +59,7 @@ pub fn monitor_choices(
         let is_known = topology.is_some() && monitors.iter().all(|monitor| monitor.name.is_some());
         choices.push(Choice {
             label: match is_known {
-                true => format!("{name}（つながっていません）"),
+                true => text::general::monitor_missing(name),
                 false => name.clone(),
             },
             value: selected.clone(),
@@ -71,12 +72,8 @@ pub fn monitor_choices(
 fn why_hidden(config: &Config, topology: Option<&Topology>) -> Option<&'static str> {
     let error = surface::select(topology?, &config.monitor).err()?;
     Some(match error {
-        SelectError::NotFound => {
-            "合うモニターがないので、ドックを隠しています。出したいモニターを選んでください"
-        }
-        SelectError::Ambiguous { .. } => {
-            "合うモニターが2台以上あるので、ドックを隠しています。1台を選んでください"
-        }
+        SelectError::NotFound => text::general::monitor_none(),
+        SelectError::Ambiguous { .. } => text::general::monitor_many(),
     })
 }
 
@@ -84,16 +81,16 @@ impl Settings {
     pub fn general(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let edge = self.config.dock.edge;
         let [pages_label, dashboard_label] = swipe_labels(edge);
-        let open = parts::face("open", "ファイルを開く");
+        let open = parts::face("open", text::general::open_file());
         div()
-            .child(title("全般"))
+            .child(title(text::general::title()))
             .child(card([
                 row(
-                    "Windows と同時に起動",
+                    text::general::autostart(),
                     None,
                     self.problem(Field::Autostart),
                     switch(
-                        "Windows と同時に起動",
+                        text::general::autostart(),
                         self.autostart,
                         |settings, is_on, _, cx| settings.set_autostart(is_on, cx),
                         window,
@@ -101,17 +98,17 @@ impl Settings {
                     ),
                 ),
                 row(
-                    "表示モニター",
+                    text::general::monitor(),
                     why_hidden(&self.config, self.topology()).map(Into::into),
                     self.problem(Field::Monitor),
-                    parts::select(&self.monitor, "表示モニター", window, cx).w(px(220.)),
+                    parts::select(&self.monitor, text::general::monitor(), window, cx).w(px(220.)),
                 ),
             ]))
-            .child(heading("操作"))
+            .child(heading(text::general::controls()))
             .child(card([
                 row(
                     pages_label,
-                    Some("指でも、マウスのドラッグでも".into()),
+                    Some(text::general::controls_note().into()),
                     self.problem(Field::SwipePages),
                     switch(
                         pages_label,
@@ -140,11 +137,11 @@ impl Settings {
                     ),
                 ),
                 row(
-                    "ホイールでページ切替",
-                    Some("カーソルがドックかダッシュボードの上にあるとき".into()),
+                    text::general::wheel(),
+                    Some(text::general::wheel_note().into()),
                     self.problem(Field::Wheel),
                     switch(
-                        "ホイールでページ切替",
+                        text::general::wheel(),
                         self.config.swipe.wheel,
                         |settings, is_on, window, cx| {
                             settings.change(Field::Wheel, Change::Wheel(is_on), window, cx);
@@ -154,12 +151,12 @@ impl Settings {
                     ),
                 ),
             ]))
-            .child(heading("設定ファイル"))
+            .child(heading(text::general::config_file()))
             .child(card([row(
-                "この画面の内容を、テキストで編集",
+                text::general::config_file_note(),
                 None,
                 self.problem(Field::File),
-                pressable("open", "設定ファイルを開く", open, window, cx)
+                pressable("open", text::general::open_config_file(), open, window, cx)
                     .on_click(cx.listener(|settings, _, _, cx| settings.open_file(cx))),
             )]))
     }

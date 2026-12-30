@@ -2,6 +2,8 @@
 //!
 //! URL は暗号のまま持つ。戻すのは `platform::protect` で、ここは Win32 に依存しない。
 
+use crate::text;
+
 use std::fmt;
 
 use toml::Spanned;
@@ -21,9 +23,6 @@ pub const MARK: &str = "protected:";
 
 /// 並び順で決まる色。7つ目からは繰り返す。
 const COLORS: [u32; 6] = [0x5b9dff, 0x2dd4bf, 0xf472b6, 0xf5a524, 0xa78bfa, 0x4ade80];
-
-/// 平文の URL を見つけたときの文。URL の中身は出さない。
-const PLAIN: &str = "url は設定画面から入れてください（暗号化して保存します）";
 
 /// `index` 番目のカレンダーの、`color` を省いたときの色。
 pub fn color(index: usize) -> Rgb {
@@ -165,9 +164,7 @@ fn add(
         }
         Some(Item::Value(Value::Array(tables))) => tables.push(table.into_inline_table()),
         Some(_) => {
-            return Err(ConfigError::new(
-                "calendars を、[[calendars]] の表に書き直してください",
-            ));
+            return Err(ConfigError::new(text::config::calendars_not_table()));
         }
         None => {
             let position = BEFORE
@@ -207,7 +204,7 @@ fn url(source: Source, raw: Spanned<String>) -> Result<ProtectedUrl, ConfigError
     match raw.get_ref().strip_prefix(MARK) {
         // 中身の正しさは、戻すときにわかる。ここでは、空でないことだけを見る。
         Some(base64) if !base64.is_empty() => Ok(ProtectedUrl::new(base64)),
-        _ => Err(source.error(at, PLAIN)),
+        _ => Err(source.error(at, text::config::calendar_plain_url())),
     }
 }
 
@@ -415,7 +412,11 @@ mod tests {
         let secret = "https://calendar.example.com/ical/abc/private-xyz/basic.ics";
         for written in [secret, "", "protected:"] {
             let error = read(&format!("[[calendars]]\nurl = \"{written}\"")).unwrap_err();
-            assert_eq!(error.message(), PLAIN, "{written}");
+            assert_eq!(
+                error.message(),
+                text::config::calendar_plain_url(),
+                "{written}"
+            );
             let shown = error.to_string();
             assert!(
                 !shown.contains("://") && !shown.contains("private"),

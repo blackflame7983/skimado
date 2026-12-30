@@ -6,7 +6,7 @@ use super::{
     live::{Gauge, Values},
     part::{self, Align, MIN_TEXT, Part},
 };
-use crate::{config::Metric, face::Face, platform::system::Reading, theme::Theme};
+use crate::{config::Metric, face::Face, platform::system::Reading, text, theme::Theme};
 
 /// 数字の大きさの下限。これで入らない細いタイルだけは、`MIN_TEXT` まで下げる。
 const MIN_NUMBER: Pixels = px(16.);
@@ -262,9 +262,9 @@ pub fn name(metric: Metric) -> String {
     match metric {
         Metric::Cpu => "CPU".into(),
         Metric::Gpu => "GPU".into(),
-        Metric::Memory => "メモリ".into(),
+        Metric::Memory => text::system::memory().into(),
         Metric::Vram => "VRAM".into(),
-        Metric::Network => "通信".into(),
+        Metric::Network => text::system::network().into(),
         Metric::Disk(drive) => format!("{drive}:"),
     }
 }
@@ -272,7 +272,7 @@ pub fn name(metric: Metric) -> String {
 /// 設定画面に出す名前。
 pub fn label(metric: Metric) -> String {
     match metric {
-        Metric::Disk(drive) => format!("ドライブ {drive}"),
+        Metric::Disk(drive) => text::system::drive(drive),
         _ => name(metric),
     }
 }

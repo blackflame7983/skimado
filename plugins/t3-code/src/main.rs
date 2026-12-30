@@ -20,7 +20,7 @@ use std::{
 };
 
 use chrono::Utc;
-use skimado_plugin::{Agent, Latest, Message, command};
+use skimado_plugin::{Agent, Latest, Message, Problem, command};
 
 use crate::server::{Key, Server};
 
@@ -34,7 +34,7 @@ fn main() -> ExitCode {
     let wants = |name: &str| wanted.iter().any(|wanted| wanted == name);
     let Some(t3) = find() else {
         // 失敗するのは、ドックがもう読んでいないときだけ。
-        let _ = Message::Problem("T3 Code のコマンドが見つかりません".into()).send();
+        let _ = Message::Problem(Problem::Missing).send();
         return ExitCode::FAILURE;
     };
     let key = Key::default();
@@ -42,14 +42,14 @@ fn main() -> ExitCode {
     if wants("check") {
         let problem = match server.snapshot() {
             Ok(Some(_)) => None,
-            Ok(None) => Some("T3 Code が動いていません。動かすと、出るようになります"),
-            Err(_) => Some("T3 Code から読めません。新しい版にすると、使えることがあります"),
+            Ok(None) => Some(Problem::Stopped),
+            Err(_) => Some(Problem::Unreadable),
         };
         key.revoke(&t3);
         let Some(problem) = problem else {
             return ExitCode::SUCCESS;
         };
-        let _ = Message::Problem(problem.into()).send();
+        let _ = Message::Problem(problem).send();
         return ExitCode::FAILURE;
     }
     thread::spawn({

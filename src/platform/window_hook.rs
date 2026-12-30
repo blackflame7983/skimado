@@ -38,7 +38,7 @@ use super::{
     fullscreen::{self, CoverHint, Layer},
     hotkey, touch,
 };
-use crate::{app::AppEvent, surface::PhysRect};
+use crate::{app::AppEvent, surface::PhysRect, text};
 
 const SUBCLASS_ID: usize = 1;
 
@@ -108,7 +108,7 @@ pub fn install(window: &impl HasWindowHandle, events: Sender<AppEvent>) -> Resul
 pub(super) fn handle(window: &impl HasWindowHandle) -> Result<HWND> {
     match window.window_handle().map(|handle| handle.as_raw()) {
         Ok(RawWindowHandle::Win32(handle)) => Ok(HWND(handle.hwnd.get() as _)),
-        _ => Err(Error::new(E_HANDLE, "Win32 のウィンドウではありません")),
+        _ => Err(Error::new(E_HANDLE, text::platform::not_window())),
     }
 }
 

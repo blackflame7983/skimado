@@ -11,10 +11,11 @@ use super::{
 };
 use crate::{
     config::Kind,
-    date::{Date, WEEKDAYS},
+    date::Date,
     events::{Day, Entry, Stamp},
     face::Face,
     platform::clock::LocalTime,
+    text,
     theme::Theme,
 };
 
@@ -24,12 +25,6 @@ const WIDE: Pixels = px(300.);
 const TALL: Pixels = px(260.);
 /// 進んでいる予定に敷く、強調の色の濃さ。
 const TINT: f32 = 0.18;
-
-/// カレンダーが1つもないときの文。
-const MISSING: [&str; 2] = [
-    "押して、設定の「予定」でカレンダーを追加する",
-    "押して設定する",
-];
 
 /// `location` は、場所を出すか。
 pub fn parts(
@@ -43,7 +38,7 @@ pub fn parts(
     let now = stamp(time);
     let days = schedule.agenda().days_from(now);
     if schedule.state() == State::Missing {
-        return part::setup(Kind::Events, &MISSING, inner, theme);
+        return part::setup(Kind::Events, &text::events::missing(), inner, theme);
     }
     if let Some(line) = message(schedule, &days) {
         return part::note(&[line], inner, theme);
@@ -82,9 +77,9 @@ fn message(schedule: &Schedule, days: &[Day<'_>]) -> Option<&'static str> {
         return None;
     }
     match schedule.state() {
-        State::Missing | State::Loading => Some("読み込んでいます"),
-        State::Failed if schedule.agenda().is_empty() => Some("予定を読み込めません"),
-        State::Ready | State::Failed => Some("この先 1 か月の予定はありません"),
+        State::Missing | State::Loading => Some(text::events::loading()),
+        State::Failed if schedule.agenda().is_empty() => Some(text::events::failed()),
+        State::Ready | State::Failed => Some(text::events::none()),
     }
 }
 
@@ -92,7 +87,7 @@ fn message(schedule: &Schedule, days: &[Day<'_>]) -> Option<&'static str> {
 fn aside(read_at: Stamp, inner: Bounds<Pixels>, theme: &Theme) -> (Bounds<Pixels>, Vec<Part>) {
     let text = (inner.size.height * 0.08).clamp(MIN_TEXT, px(16.));
     let line = text * 1.4;
-    let label = format!("{} に更新", clock(read_at));
+    let label = text::events::updated(clock(read_at));
     if line * 3. > inner.size.height || theme.face.width(&label, text) > inner.size.width {
         return (inner, Vec::new());
     }
@@ -253,7 +248,13 @@ impl Board<'_> {
         // 時刻の列。
         let times = Bounds::new(line.origin, size_of(size.time, line.size.height));
         match (entry.all_day, when) {
-            (true, _) => parts.push(middle(times, Align::Right, "終日", size.small, muted)),
+            (true, _) => parts.push(middle(
+                times,
+                Align::Right,
+                text::events::all_day(),
+                size.small,
+                muted,
+            )),
             (false, None) => {
                 let (over, under) = halves(times, size);
                 parts.push(middle(
@@ -288,12 +289,12 @@ impl Board<'_> {
         let left = bar.right() + size.gap;
         let mut right = line.right();
         if is_now {
-            let badge = theme.face.width("いま", size.small);
+            let badge = theme.face.width(text::events::now(), size.small);
             if left + badge * 3. < right {
                 right -= badge;
                 let at = Bounds::new(point(right, line.top()), size_of(badge, line.size.height));
                 let accent = theme.readable_on(theme.accent, ground);
-                let badge = middle(at, Align::Right, "いま", size.small, accent);
+                let badge = middle(at, Align::Right, text::events::now(), size.small, accent);
                 parts.push(badge.weight(theme.strong));
                 right -= size.gap;
             }
@@ -354,16 +355,20 @@ fn next_one(
         .clamp(MIN_TEXT, px(48.));
     let small = (big * 0.37).clamp(MIN_TEXT, px(18.));
     let title = (big * 0.48).clamp(MIN_TEXT, px(22.));
-    let head = if is_now { "いま" } else { "次の予定" };
+    let head = if is_now {
+        text::events::now()
+    } else {
+        text::events::next()
+    };
     let when = match entry.start {
         start if entry.all_day => short(start.date, today),
         start => clock(start),
     };
     let left = match (is_now, entry.all_day) {
-        (true, _) => format!("あと {}", span(now.minutes_until(entry.end))),
+        (true, _) => text::events::left(span(now.minutes_until(entry.end))),
         (false, true) => String::new(),
         (false, _) if entry.start.date == today => {
-            format!("あと {}", span(now.minutes_until(entry.start)))
+            text::events::left(span(now.minutes_until(entry.start)))
         }
         (false, _) => format!("{} {}", short(entry.start.date, today), clock(entry.start)),
     };
@@ -435,9 +440,9 @@ fn next_one(
 
 /// 日の見出し。「今日」「明日」と日付、それより先は日付だけ。
 fn heading(date: Date, today: Date, line: Bounds<Pixels>, size: &Metrics, theme: &Theme) -> Part {
-    let full = full_date(date);
+    let full = date.full();
     let text = match near(date, today) {
-        Some(near) => format!("{near}　{full}"),
+        Some(near) => text::events::heading(near, full),
         None => full,
     };
     let font = size
@@ -494,18 +499,12 @@ fn clock(at: Stamp) -> String {
 /// 「今日」「明日」。それより先は `None`。
 fn near(date: Date, today: Date) -> Option<&'static str> {
     if date == today {
-        Some("今日")
+        Some(text::events::today())
     } else if date == today.next() {
-        Some("明日")
+        Some(text::events::tomorrow())
     } else {
         None
     }
-}
-
-/// 「12月24日（木）」。
-fn full_date(date: Date) -> String {
-    let weekday = WEEKDAYS[usize::from(date.weekday())];
-    format!("{}月{}日（{weekday}）", date.month, date.day)
 }
 
 /// 狭い所に書く日。「明日」か「12/24」。
@@ -519,9 +518,9 @@ fn short(date: Date, today: Date) -> String {
 /// 「1 時間 40 分」の形。
 fn span(minutes: u32) -> String {
     match (minutes / 60, minutes % 60) {
-        (0, minutes) => format!("{minutes} 分"),
-        (hours, 0) => format!("{hours} 時間"),
-        (hours, minutes) => format!("{hours} 時間 {minutes} 分"),
+        (0, minutes) => text::date::minutes(minutes),
+        (hours, 0) => text::date::hours(hours),
+        (hours, minutes) => text::date::hours_minutes(hours, minutes),
     }
 }
 
@@ -723,9 +722,9 @@ mod tests {
     fn tile_without_a_calendar_tells_what_it_is_and_what_to_do() {
         let schedule = empty(State::Missing, 0);
         let lines = shown(&schedule, at(22, 14, 20), LARGE);
-        assert_eq!(lines, ["予定", MISSING[0]]);
+        assert_eq!(lines, ["予定", text::events::missing()[0]]);
         let lines = shown(&schedule, at(22, 14, 20), SMALL);
-        assert!(MISSING.contains(&&*lines.last().unwrap().clone()));
+        assert!(text::events::missing().contains(&&*lines.last().unwrap().clone()));
     }
 
     #[test]

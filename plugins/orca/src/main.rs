@@ -20,7 +20,7 @@ use std::{
 };
 
 use crate::agents::Place;
-use skimado_plugin::{Agent, AgentState, Latest, Message, Request, command};
+use skimado_plugin::{Agent, AgentState, Latest, Message, Problem, Request, command};
 
 /// 誰かが作業している間に、状態を読む間隔。1回に CPU を 0.4 秒ほど使う。
 const BUSY: Duration = Duration::from_secs(10);
@@ -34,15 +34,14 @@ fn main() -> ExitCode {
     let wants = |name: &str| wanted.iter().any(|wanted| wanted == name);
     let Some(orca) = find() else {
         // 失敗するのは、ドックがもう読んでいないときだけ。
-        let _ = Message::Problem("Orca が見つかりません".into()).send();
+        let _ = Message::Problem(Problem::Missing).send();
         return ExitCode::FAILURE;
     };
     if wants("check") {
         if read_agents(&orca, None).is_ok() {
             return ExitCode::SUCCESS;
         }
-        let problem = "Orca から読めません。Orca が動いているかを確かめてください";
-        let _ = Message::Problem(problem.into()).send();
+        let _ = Message::Problem(Problem::Unreadable).send();
         return ExitCode::FAILURE;
     }
     // 最後に読んだエージェントの、いる所。鍵は `Agent::id`。

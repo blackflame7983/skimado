@@ -1,5 +1,7 @@
 //! `[look]` の設定。
 
+use crate::text;
+
 use std::{
     fmt,
     ops::RangeInclusive,
@@ -185,21 +187,21 @@ impl Colors {
     /// 初めから選べるテーマとしての名前。
     pub fn label(self) -> &'static str {
         match self {
-            Self::Gray => "グレー",
-            Self::Black => "ブラック",
-            Self::Navy => "ネイビー",
-            Self::Forest => "森",
-            Self::Sunset => "夕焼け",
-            Self::Coffee => "珈琲",
-            Self::White => "ホワイト",
-            Self::Mist => "霧",
-            Self::Paper => "紙",
-            Self::Wisteria => "藤",
-            Self::Sakura => "桜",
-            Self::Clay => "やわらか（明）",
-            Self::Slate => "やわらか（暗）",
-            Self::Dawn => "ガラス（朝）",
-            Self::Night => "ガラス（夜）",
+            Self::Gray => text::colors::gray(),
+            Self::Black => text::colors::black(),
+            Self::Navy => text::colors::navy(),
+            Self::Forest => text::colors::forest(),
+            Self::Sunset => text::colors::sunset(),
+            Self::Coffee => text::colors::coffee(),
+            Self::White => text::colors::white(),
+            Self::Mist => text::colors::mist(),
+            Self::Paper => text::colors::paper(),
+            Self::Wisteria => text::colors::wisteria(),
+            Self::Sakura => text::colors::sakura(),
+            Self::Clay => text::colors::clay(),
+            Self::Slate => text::colors::slate(),
+            Self::Dawn => text::colors::dawn(),
+            Self::Night => text::colors::night(),
         }
     }
 
@@ -333,11 +335,7 @@ pub fn look(source: Source, raw: schema::Look) -> Result<Look, ConfigError> {
         Some(value) if range.contains(value.get_ref()) => Ok(value.into_inner()),
         Some(value) => Err(source.error(
             value.span(),
-            format!(
-                "{name} は、{} から {} までにしてください",
-                range.start(),
-                range.end()
-            ),
+            text::config::number_outside(name, range.start(), range.end()),
         )),
     };
     Ok(Look {
@@ -358,7 +356,7 @@ pub fn look(source: Source, raw: schema::Look) -> Result<Look, ConfigError> {
 fn font(source: Source, raw: Option<Spanned<String>>) -> Result<Option<FontName>, ConfigError> {
     let read = |raw: Spanned<String>| {
         FontName::new(raw.get_ref()).ok_or_else(|| {
-            let message = "font は、フォントの名前を 1 文字から 64 文字までで書いてください";
+            let message = text::config::font_length();
             source.error(raw.span(), message)
         })
     };
@@ -373,14 +371,7 @@ pub fn color(
 ) -> Result<Option<Rgb>, ConfigError> {
     let read = |raw: Spanned<String>| {
         Rgb::parse(raw.get_ref()).ok_or_else(|| {
-            source.error(
-                raw.span(),
-                format!(
-                    "{name} は、\"#5B9DFF\" のように、# と6桁の16進数で書いてください\
-                     （今は \"{}\"）",
-                    raw.get_ref()
-                ),
-            )
+            source.error(raw.span(), text::config::color_format(name, raw.get_ref()))
         })
     };
     raw.map(read).transpose()

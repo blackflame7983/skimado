@@ -2,6 +2,8 @@
 //!
 //! 守った値も戻した値も、ログにも誤りの文にも出さない。
 
+use crate::text;
+
 use std::{fmt, ptr, slice};
 
 use windows::Win32::{
@@ -63,9 +65,9 @@ impl ProtectError {
     /// 利用者に見せる1行。URL を含まない。
     pub fn reason(self) -> &'static str {
         match self {
-            Self::Encoding => "設定ファイルの URL が壊れています。貼り直してください",
+            Self::Encoding => text::calendar_server::url_broken(),
             // 別の PC や別の利用者で守ったものが多いが、ほかの理由とは見分けられないので断定しない。
-            Self::Windows => "保存された URL を、この PC では読めません。貼り直してください",
+            Self::Windows => text::calendar_server::url_other_pc(),
         }
     }
 }

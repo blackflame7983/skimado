@@ -50,6 +50,7 @@ use crate::{
         settings_window::WindowEvent,
     },
     surface::Topology,
+    text,
     widgets::source::{self, Source},
 };
 
@@ -72,13 +73,13 @@ impl Page {
     /// 左の一覧に出す名前。
     pub fn label(self) -> &'static str {
         match self {
-            Self::General => "全般",
-            Self::Look => "見た目",
-            Self::Board(Board::Dock) => "ドック",
-            Self::Board(Board::Dashboard) => "ダッシュボード",
-            Self::Events => "予定",
-            Self::Plugins => "追加機能",
-            Self::About => "このアプリについて",
+            Self::General => text::view::general(),
+            Self::Look => text::view::look(),
+            Self::Board(Board::Dock) => text::view::dock(),
+            Self::Board(Board::Dashboard) => text::view::dashboard(),
+            Self::Events => text::view::events(),
+            Self::Plugins => text::view::plugins(),
+            Self::About => text::view::about(),
         }
     }
 
@@ -573,7 +574,7 @@ impl Settings {
     pub fn set_autostart(&mut self, is_on: bool, cx: &mut Context<Self>) {
         self.problem = None;
         if let Err(error) = autostart::set(is_on) {
-            let problem = format!("自動起動を切り替えられません: {error}");
+            let problem = text::view::autostart_failed(&error);
             self.report(Field::Autostart, problem, cx);
         }
         self.autostart = autostart::is_enabled();
@@ -603,12 +604,12 @@ impl Settings {
     ) -> Button {
         let is_recording = self.is_recording(field);
         let label: SharedString = match is_recording {
-            true => "キーを押してください".into(),
+            true => text::view::press_keys().into(),
             false => label.into(),
         };
         let name = match field {
-            Field::Hotkey => format!("ダッシュボードを開閉するキー {label}"),
-            _ => format!("送るキー {label}"),
+            Field::Hotkey => text::view::dashboard_keys(&label),
+            _ => text::view::sent_keys(&label),
         };
         let face =
             parts::face("record", label).when(is_recording, |face| parts::chosen("record", face));
@@ -630,7 +631,7 @@ impl Settings {
                 cx.notify();
             }
             Err(error) => {
-                let problem = format!("キーを受け取れません: {error}");
+                let problem = text::view::keys_failed(&error);
                 self.report(field, problem, cx);
             }
         }
@@ -665,7 +666,7 @@ impl Settings {
             Pressed::Escape if field == Field::Keys => button::plain(Key::Esc),
             Pressed::Escape => return self.stop_recording(cx),
             Pressed::Unnamed => {
-                let problem = "このキーは使えません。A〜Z、0〜9、F1〜F24 などにしてください";
+                let problem = text::view::key_unusable();
                 self.problem = Some((field, problem.into()));
                 return cx.notify();
             }
@@ -702,7 +703,7 @@ impl Settings {
             launch::open_text(&path)?;
             Ok(())
         };
-        self.open(Field::File, "設定ファイルを開けません", open, cx);
+        self.open(Field::File, text::view::open_failed(), open, cx);
     }
 
     /// ほかのアプリで何かを開く `open` を、画面を止めずに動かす。
@@ -783,7 +784,7 @@ impl Settings {
     ) -> Div {
         let label = label.into();
         let id = format!("guide-{label}");
-        let text = format!("「{}」へ", page.label());
+        let text = text::view::go_to(page.label());
         let face = parts::face(id.clone(), text.clone());
         let go = parts::pressable(id, text, face, window, cx).on_click(
             cx.listener(move |settings, _, window, cx| settings.open_page(page, window, cx)),
@@ -896,8 +897,8 @@ impl Settings {
                 .disabled(!can)
                 .when(!can, |item| item.opacity(style::DISABLED))
         };
-        let undo = step("undo", "元に戻す", "↶", self.editor.can_undo());
-        let redo = step("redo", "やり直す", "↷", self.editor.can_redo());
+        let undo = step("undo", text::view::undo(), "↶", self.editor.can_undo());
+        let redo = step("redo", text::view::redo(), "↷", self.editor.can_redo());
         div()
             .flex()
             .flex_col()
@@ -927,22 +928,17 @@ impl Settings {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Div {
-        const OPEN: &str = "設定ファイルを開く";
-        const RECOVER: &str = "最後に使えた設定に戻す";
         let can_recover = self.editor.can_recover();
         let note = match can_recover {
-            true => {
-                "直して保存すると、この画面は自動で元に戻ります。直さずに戻すときは、\
-                 今のファイルの写しを、同じフォルダーに config.broken.toml などの名前で残します"
-            }
-            false => "直して保存すると、この画面は自動で元に戻ります",
+            true => text::view::fix_or_restore(),
+            false => text::view::fix(),
         };
-        let open = parts::face("open-broken", OPEN);
-        let open = parts::pressable("open-broken", OPEN, open, window, cx)
+        let open = parts::face("open-broken", text::view::open_config());
+        let open = parts::pressable("open-broken", text::view::open_config(), open, window, cx)
             .on_click(cx.listener(|settings, _, _, cx| settings.open_file(cx)));
         let recover = can_recover.then(|| {
-            let recover = parts::face("recover", RECOVER);
-            parts::pressable("recover", RECOVER, recover, window, cx)
+            let recover = parts::face("recover", text::view::restore());
+            parts::pressable("recover", text::view::restore(), recover, window, cx)
                 .on_click(cx.listener(|settings, _, window, cx| settings.recover(window, cx)))
         });
         div()

@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 use gpui::{Bounds, Pixels, Point, Size, point, px, size};
 
 use super::part::{self, GROUP_GAP, MIN_BUTTON, MIN_TEXT};
-use crate::{face::Face, theme::Theme};
+use crate::{face::Face, text, theme::Theme};
 
 const MINUTE: Duration = Duration::from_secs(60);
 /// 足していける長さの上限。`23:59:59` より長い残りは、書く所がない。
@@ -147,9 +147,9 @@ pub fn seconds(left: Duration) -> u64 {
 pub fn length(total: Duration) -> String {
     let minutes = total.as_secs() / 60;
     match (minutes / 60, minutes % 60) {
-        (0, minutes) => format!("{minutes} 分"),
-        (hours, 0) => format!("{hours} 時間"),
-        (hours, minutes) => format!("{hours} 時間 {minutes} 分"),
+        (0, minutes) => text::date::minutes(minutes),
+        (hours, 0) => text::date::hours(hours),
+        (hours, minutes) => text::date::hours_minutes(hours, minutes),
     }
 }
 

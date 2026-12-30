@@ -14,6 +14,7 @@ use super::{
 use crate::{
     config::{Change, FontName},
     face::USUAL,
+    text,
 };
 
 /// 一覧の1行。名前と、その書体で書いた見本。
@@ -27,7 +28,7 @@ pub struct Choice {
 impl Choice {
     fn usual() -> Self {
         Self {
-            name: format!("{USUAL}（標準）").into(),
+            name: text::fonts::usual(USUAL).into(),
             value: None,
         }
     }
@@ -61,7 +62,7 @@ impl SelectItem for Choice {
                     .flex_none()
                     .font_family(family)
                     .text_color(style::MUTED)
-                    .child("あア亜 123"),
+                    .child(text::fonts::sample()),
             )
     }
 
@@ -138,11 +139,12 @@ impl Settings {
     }
 
     pub fn font_row(&self, window: &mut Window, cx: &mut Context<Self>) -> Div {
-        let note = "この PC に入っていないので、代わりのフォントで出しています";
+        let note = text::fonts::missing();
         let note = self.fonts.is_missing.then_some(note);
-        let choices = parts::select(&self.fonts.state, "フォント", window, cx).w(px(280.));
+        let choices =
+            parts::select(&self.fonts.state, text::fonts::title(), window, cx).w(px(280.));
         parts::row(
-            "フォント",
+            text::fonts::title(),
             note.map(Into::into),
             self.problem(Field::Font),
             choices,
@@ -161,7 +163,7 @@ fn usable(system: &TextSystem) -> Vec<FontName> {
         .filter_map(|name| {
             let name = FontName::new(name)?;
             let id = system.resolve_font(&font(name.0));
-            is_readable(system, id).then(|| (!has(system, id, "あア亜"), name))
+            is_readable(system, id).then(|| (!has(system, id, text::fonts::sample_short()), name))
         })
         .collect();
     found.sort_by_key(|&(is_foreign, name)| (is_foreign, name.0.to_lowercase()));
@@ -175,7 +177,7 @@ fn is_installed(name: FontName, found: &[FontName], system: &TextSystem) -> bool
     // ないものには、どれも同じ、代わりの書体が返る。代わりの書体そのものは、一覧で見分ける。
     let of = |name| system.resolve_font(&font(name));
     let is_listed = |held: &FontName| held.0.eq_ignore_ascii_case(name.0);
-    of(name.0) != of("Skimado にないフォント") || found.iter().any(is_listed)
+    of(name.0) != of(text::fonts::other()) || found.iter().any(is_listed)
 }
 
 /// 数字と英字が、その字の形で出るか。

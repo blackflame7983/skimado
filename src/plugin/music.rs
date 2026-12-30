@@ -21,6 +21,7 @@ use crate::{
     app::AppEvent,
     config::{Config, Plugin},
     platform::media::{NowPlaying, Remote, read_picture},
+    text,
 };
 
 /// 曲が変わってから、追加機能を待つ時間。過ぎたら、アプリが知らせたまま出す。
@@ -169,7 +170,7 @@ impl Music {
                         extra: track.map(read),
                     },
                     process::Event::Said(Message::Problem(problem)) => {
-                        return log::warn!("Amazon Music の追加機能: {problem}");
+                        return log::warn!("Amazon Music の追加機能: {problem:?}");
                     }
                     // 頼んでいない。
                     process::Event::Said(Message::Agents(_) | Message::Usage(_)) => return,
@@ -177,7 +178,7 @@ impl Music {
                         run,
                         problem: match ended {
                             Ok(status) if status.success() => None,
-                            Ok(status) => Some(format!("追加機能が途中で終わりました: {status}")),
+                            Ok(status) => Some(text::plugin::music_stopped(status)),
                             Err(error) => Some(reason(error)),
                         },
                     },
