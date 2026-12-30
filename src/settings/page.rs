@@ -8,13 +8,13 @@ use gpui::{
 use super::{
     board::Shown,
     entry::Owner,
-    parts::{self, panel, pressable, row, stepper},
+    parts::{self, panel, pressable, row},
     style,
     view::{Field, Settings},
 };
 use crate::{
     advice::{self, Sheet},
-    config::{Action, Board, Change, Grid, PageChange, PageEdit, Pages, Widget},
+    config::{Action, Board, Change, Grid, Line, PageChange, PageEdit, Pages, TileEdit, Widget},
     theme::Theme,
 };
 
@@ -63,33 +63,95 @@ impl Settings {
         is_written
     }
 
-    /// 見ているページの列と行を変える。タイルやドックに収まらなければ、理由を出す。
-    fn set_grid(&mut self, grid: Grid, window: &mut Window, cx: &mut Context<Self>) {
+    /// 見ているページの、列か行を1つ増やす。ドックに収まらなければ、理由を出す。
+    fn add_line(&mut self, line: Line, window: &mut Window, cx: &mut Context<Self>) {
         let Some(shown) = self.shown() else { return };
-        let field = match grid.columns == shown.page().grid.columns {
-            true => Field::Rows,
-            false => Field::Columns,
-        };
-        let tiles = &shown.page().tiles;
-        if !tiles.iter().all(|tile| tile.place.is_within(grid)) {
-            self.report(
-                field,
-                "タイルがはみ出すので、減らせません。先に端のタイルを動かしてください",
-                cx,
-            );
-        } else if shown.board == Board::Dock && !self.config.holds(grid) {
-            self.report(
-                field,
-                "指で押しにくい細かさになります。先に「全般」でドックを厚くしてください",
-                cx,
-            );
+        let grid = shown.page().grid;
+        let grid = grid.with(line, grid.count(line) + 1);
+        if shown.board == Board::Dock && !self.config.holds(grid) {
+            let problem =
+                "指で押しにくい細かさになります。先に「ドック全体」の「厚さ」を増やしてください";
+            self.report(Field::Board, problem, cx);
         } else {
-            self.edit(field, PageEdit::Grid(grid), window, cx);
+            self.edit(Field::Board, PageEdit::Grid(grid), window, cx);
+        }
+    }
+
+    /// 見ているページの、空いている列か行を1つ取り除いて、後ろを詰める。空いていなければ、理由を出す。
+    fn remove_line(&mut self, line: Line, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(shown) = self.shown().filter(|_| self.commit(window, cx)) else {
+            return;
+        };
+        let page = shown.page();
+        let Some(moved) = page.without(line) else {
+            let problem = match line {
+                Line::Column => {
+                    "空いている列がありません。先にタイルを小さくするか、削除してください"
+                }
+                Line::Row => "空いている行がありません。先にタイルを小さくするか、削除してください",
+            };
+            return self.report(Field::Board, problem, cx);
+        };
+        let grid = page.grid.with(line, page.grid.count(line) - 1);
+        let edits = moved
+            .into_iter()
+            .map(|(tile, place)| PageEdit::Tile(tile, TileEdit::Place(place)))
+            .chain([PageEdit::Grid(grid)]);
+        let (board, page) = (shown.board, shown.index);
+        let changes = edits.map(|edit| Change::Page(PageChange { board, page, edit }));
+        self.change(Field::Board, Change::All(changes.collect()), window, cx);
+    }
+
+    /// 見本の縁に置く、列か行の数と、増減のボタン。増える向きに並べる。
+    pub fn line_control(
+        &self,
+        shown: &Shown,
+        line: Line,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let count = shown.page().grid.count(line);
+        let name = match line {
+            Line::Column => "列",
+            Line::Row => "行",
+        };
+        let mut button = |sign: &'static str, act: &str, is_disabled| {
+            let id = format!("{name}{sign}");
+            let face = parts::face(id.clone(), sign)
+                .w(px(34.))
+                .px_0()
+                .justify_center()
+                .when(is_disabled, |face| face.opacity(style::DISABLED));
+            pressable(id, format!("{name}を{act}"), face, window, cx).disabled(is_disabled)
+        };
+        let more = button("＋", "追加", count == Grid::MAX);
+        let less = button("−", "削除", count == 1);
+        let more = more.on_click(
+            cx.listener(move |settings, _, window, cx| settings.add_line(line, window, cx)),
+        );
+        let less = less.on_click(
+            cx.listener(move |settings, _, window, cx| settings.remove_line(line, window, cx)),
+        );
+        let label = parts::small(format!("{count} {name}")).text_center();
+        let control = div().flex().flex_none().items_center();
+        match line {
+            Line::Column => control
+                .flex_col()
+                .w(style::TOUCHABLE)
+                .child(more)
+                .child(label)
+                .child(less),
+            Line::Row => control
+                .justify_center()
+                .gap(px(8.))
+                .child(less)
+                .child(label)
+                .child(more),
         }
     }
 
     /// 見ているページを、おすすめの大きさと並びにする。
-    fn arrange(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn arrange(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(shown) = self.shown().filter(|_| self.commit(window, cx)) else {
             return;
         };
@@ -119,7 +181,7 @@ impl Settings {
             places: plan.places,
             names,
         };
-        if self.edit(Field::Arrange, edit, window, cx) {
+        if self.edit(Field::Board, edit, window, cx) {
             self.boards.advice = Some(note.into());
         }
     }
@@ -156,34 +218,13 @@ impl Settings {
         }
     }
 
-    /// ページの名前、列と行、順番。
+    /// ページの名前と順番と、消すボタン。
     pub fn page_panel(
         &mut self,
         shown: &Shown,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Div {
-        let grid = shown.page().grid;
-        let mut side = |label, value: u8, resize: fn(Grid, u8) -> Grid| {
-            let grids = [value - 1, value + 1].map(|value| {
-                let is_allowed = (1..=Grid::MAX).contains(&value);
-                is_allowed.then(|| resize(grid, value))
-            });
-            stepper(
-                label,
-                (value.to_string(), px(24.)),
-                grids,
-                Self::set_grid,
-                window,
-                cx,
-            )
-        };
-        let columns = side("列", grid.columns, |grid, columns| Grid {
-            columns,
-            ..grid
-        });
-        let rows = side("行", grid.rows, |grid, rows| Grid { rows, ..grid });
-
         let (index, last) = (shown.index, shown.pages.last());
         let mut button = |label: &'static str, is_disabled| {
             let face =
@@ -208,15 +249,6 @@ impl Settings {
             })));
         let remove = remove
             .on_click(cx.listener(|settings, _, window, cx| settings.remove_page(window, cx)));
-        let is_empty = shown.page().tiles.is_empty();
-        let arrange =
-            parts::face("arrange", "整列").when(is_empty, |face| face.opacity(style::DISABLED));
-        let arrange = pressable("arrange", "タイルを自動整列", arrange, window, cx)
-            .disabled(is_empty)
-            .on_click(cx.listener(|settings, _, window, cx| settings.arrange(window, cx)));
-        let advice = self.boards.advice.clone().unwrap_or_else(|| {
-            "ちょうどよいサイズに並べます。入りきらないタイルは次のページへ移動します".into()
-        });
         // 欄は1つなので、タブに出している間は、ここには出さない。
         let name = match self.boards.is_renaming {
             true => div().child(shown.page().id.clone()),
@@ -237,13 +269,10 @@ impl Settings {
             [
                 row(
                     "名前",
-                    Some("タブのダブルクリックでも変更できます".into()),
+                    Some("タブのダブルクリックでも可".into()),
                     self.boards.name.refusal(cx),
                     name,
                 ),
-                row("列", None, self.problem(Field::Columns), columns),
-                row("行", None, self.problem(Field::Rows), rows),
-                either("自動整列", advice, Field::Arrange, arrange),
                 row("順番", None, self.problem(Field::PageOrder), buttons),
                 either(
                     "ページの削除",

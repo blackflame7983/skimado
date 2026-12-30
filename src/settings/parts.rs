@@ -34,6 +34,8 @@ pub const TRASH: char = '\u{E74D}';
 /// 高さ 34 px の部品を、`TOUCHABLE` まで広げる分。中に、一回り小さいものを入れるときの縁も、同じにする。
 const REACH: Pixels = px(3.);
 
+/// 2枚の板を横に並べる、最小の幅。
+const PAIR: Pixels = px(660.);
 /// `panel` の行の高さ。
 pub const PANEL_ROW: Pixels = px(44.);
 
@@ -118,6 +120,17 @@ pub fn panel(heading: &'static str, rows: impl IntoIterator<Item = Div>) -> Div 
         .child(card(rows))
 }
 
+/// 2枚の板を横に並べる。`width` に並ばなければ、縦に並べる。
+pub fn pair(panels: [Div; 2], width: Pixels) -> Div {
+    let area = div().flex().gap(px(12.));
+    match width < PAIR {
+        true => area.flex_col().children(panels),
+        false => area
+            .items_start()
+            .children(panels.map(|panel| panel.flex_1().min_w_0())),
+    }
+}
+
 /// 左に名前、右に操作を置いた行。`note` は、名前の下の、2行までに収める説明。
 pub fn row(
     label: impl Into<SharedString>,
@@ -164,11 +177,6 @@ pub fn opened(row: Div, rest: impl IntoIterator<Item = Div>) -> Div {
 /// まとまりの中の行。`panel` の余白を足すと、`panel` に直に置いた行と同じ高さになる。
 pub fn inner(row: Div) -> Div {
     row.min_h(px(40.)).py(px(2.))
-}
-
-/// 使えない行を、薄くする。
-pub fn dim(row: Div, is_disabled: bool) -> Div {
-    row.when(is_disabled, |row| row.opacity(style::DISABLED))
 }
 
 /// `id` の部品のフォーカスと、それをキーボードで選んでいるか。

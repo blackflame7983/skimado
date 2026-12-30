@@ -1,20 +1,15 @@
 //! 「全般」のページ。
 
-use std::ops::RangeInclusive;
-
 use gpui::{Context, Div, ParentElement as _, Styled as _, Window, div, px};
 
 use super::{
-    parts::{self, Choice, card, dim, heading, pressable, row, segments, switch, title},
+    parts::{self, Choice, card, heading, pressable, row, switch, title},
     view::{Field, Settings},
 };
 use crate::{
-    config::{Animation, Change, Config, Edge, MonitorSelector},
+    config::{Change, Config, Edge, MonitorSelector},
     surface::{self, SelectError, Topology},
 };
-
-/// ドックを置くモニターがわからないときの、厚さの上限。
-const DEFAULT_MAX_THICKNESS: u32 = 480;
 
 /// ページを変える操作と、ダッシュボードを開閉する操作の名前。払う向きは、ドックの付いた辺で決まる。
 fn swipe_labels(edge: Edge) -> [&'static str; 2] {
@@ -85,26 +80,8 @@ fn why_hidden(config: &Config, topology: Option<&Topology>) -> Option<&'static s
     })
 }
 
-/// `surface::thickness_range`。モニターがわからなければ、ふつうの大きさのモニターとみなす。
-pub fn thickness_range(config: &Config, topology: Option<&Topology>) -> RangeInclusive<u32> {
-    let monitor = topology.and_then(|topology| surface::select(topology, &config.monitor).ok());
-    match monitor {
-        Some(monitor) => surface::thickness_range(config, monitor),
-        None => config.min_thickness()..=DEFAULT_MAX_THICKNESS.max(config.min_thickness()),
-    }
-}
-
 impl Settings {
     pub fn general(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
-        let edges = [
-            ("下", Edge::Bottom),
-            ("上", Edge::Top),
-            ("左", Edge::Left),
-            ("右", Edge::Right),
-        ];
-        let set_edge = |settings: &mut Self, edge, window: &mut Window, cx: &mut Context<Self>| {
-            settings.change(Field::Edge, Change::Edge(edge), window, cx);
-        };
         let edge = self.config.dock.edge;
         let [pages_label, dashboard_label] = swipe_labels(edge);
         let open = parts::face("open", "ファイルを開く");
@@ -128,18 +105,6 @@ impl Settings {
                     why_hidden(&self.config, self.topology()).map(Into::into),
                     self.problem(Field::Monitor),
                     parts::select(&self.monitor, "表示モニター", window, cx).w(px(220.)),
-                ),
-                row(
-                    "ドックの位置",
-                    None,
-                    self.problem(Field::Edge),
-                    segments("ドックの位置", &edges, edge, false, set_edge, window, cx),
-                ),
-                row(
-                    "ドックの厚さ",
-                    None,
-                    self.problem(Field::Thickness),
-                    self.thickness.draw("ドックの厚さ", window, cx),
                 ),
             ]))
             .child(heading("操作"))
@@ -189,8 +154,6 @@ impl Settings {
                     ),
                 ),
             ]))
-            .child(heading("ダッシュボード"))
-            .child(self.dashboard_card(window, cx))
             .child(heading("設定ファイル"))
             .child(card([row(
                 "この画面の内容を、テキストで編集",
@@ -200,84 +163,15 @@ impl Settings {
                     .on_click(cx.listener(|settings, _, _, cx| settings.open_file(cx))),
             )]))
     }
-
-    /// ダッシュボードにページがなければ、どちらの行も使えない。
-    fn dashboard_card(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
-        let dashboard = self.config.dashboard.as_ref();
-        let is_disabled = dashboard.is_none();
-        let animation = dashboard.map(|dashboard| dashboard.animation);
-        let animation = animation.unwrap_or_default();
-        let hotkey = dashboard.and_then(|dashboard| dashboard.hotkey);
-        let animations = [
-            ("スライド", Animation::Slide),
-            ("バウンド", Animation::Bounce),
-            ("なし", Animation::None),
-        ];
-        let set_animation =
-            |settings: &mut Self, animation, window: &mut Window, cx: &mut Context<Self>| {
-                let change = Change::Animation(animation);
-                settings.change(Field::Animation, change, window, cx);
-            };
-        let is_recording = self.is_recording(Field::Hotkey);
-        let label = match hotkey {
-            Some(chord) => chord.to_string().replace('+', " + "),
-            None => "キーを設定".into(),
-        };
-        let record = self
-            .record_button(Field::Hotkey, label, window, cx)
-            .disabled(is_disabled);
-        let clear = (hotkey.is_some() && !is_recording).then(|| {
-            let face = parts::face("clear", "解除");
-            pressable(
-                "clear",
-                "ダッシュボードを開閉するキーを解除",
-                face,
-                window,
-                cx,
-            )
-            .on_click(cx.listener(|settings, _, window, cx| settings.set_hotkey(None, window, cx)))
-        });
-        let animations = segments(
-            "ダッシュボードのアニメーション",
-            &animations,
-            animation,
-            is_disabled,
-            set_animation,
-            window,
-            cx,
-        );
-        let keys = div().flex().gap(px(8.)).children(clear).child(record);
-        // 理由は薄くしない。
-        let why = is_disabled.then(|| "「ダッシュボード」にページを追加すると使えます".into());
-        card([
-            row(
-                "アニメーション",
-                why.clone(),
-                self.problem(Field::Animation),
-                dim(animations, is_disabled),
-            ),
-            row(
-                "ショートカットキー",
-                why.or_else(|| Some("どのアプリの使用中でも使えます".into())),
-                self.problem(Field::Hotkey),
-                dim(keys, is_disabled),
-            ),
-        ])
-    }
 }
 
 #[cfg(test)]
 mod tests {
-    use std::path::Path;
-
     use super::*;
-    use crate::{
-        config,
-        surface::{Monitor, MonitorId, PhysRect},
-    };
+    use crate::surface::{Monitor, MonitorId, PhysRect};
 
     /// 幅が 1920、高さが 1200 の、名前が `name` のタッチモニター。
-    fn monitor(name: Option<&str>, dpi: u32) -> Monitor {
+    fn monitor(name: Option<&str>) -> Monitor {
         Monitor {
             id: MonitorId(1),
             name: name.map(String::from),
@@ -287,7 +181,7 @@ mod tests {
                 right: 1920,
                 bottom: 1200,
             },
-            dpi,
+            dpi: 96,
             primary: false,
             touch: true,
             is_hdr: false,
@@ -302,7 +196,7 @@ mod tests {
     }
 
     fn labels(names: &[Option<&str>], selected: &str) -> Vec<String> {
-        let monitors = names.iter().map(|name| monitor(*name, 96)).collect();
+        let monitors = names.iter().map(|name| monitor(*name)).collect();
         let selected = match selected {
             "" => MonitorSelector::Auto,
             name => MonitorSelector::Name(name.into()),
@@ -334,7 +228,7 @@ mod tests {
                 ..Config::default()
             };
             let names = [Some("A"), Some("B"), Some("B")];
-            let monitors = names.map(|name| monitor(name, 96)).into();
+            let monitors = names.map(|name| monitor(name)).into();
             why_hidden(&config, Some(&topology(monitors)))
         };
         assert_eq!(why("A"), None);
@@ -355,25 +249,5 @@ mod tests {
             assert!(labels[0].starts_with(pages), "{edge:?}");
             assert!(labels[1].starts_with(dashboard), "{edge:?}");
         }
-    }
-
-    #[test]
-    fn thickness_goes_from_the_cells_to_half_of_the_monitor() {
-        let range = |dock: &str, dpi| {
-            let text = format!("version = 1\n[dock]\n{dock}\n[[pages]]\nid = \"main\"");
-            let config = config::parse(&text, Path::new("")).unwrap();
-            let monitors = vec![monitor(Some("A"), dpi)];
-            thickness_range(&config, Some(&topology(monitors)))
-        };
-        assert_eq!(range("", 96), 172..=600);
-        assert_eq!(range("", 192), 172..=300);
-        let left = "edge = \"left\"\ngrid = { columns = 2, rows = 12 }";
-        assert_eq!(range(left, 96), 172..=960);
-        // 小さなモニターでも、逆さまの範囲にならない。
-        assert_eq!(range("", 384), 172..=172);
-        assert_eq!(
-            thickness_range(&Config::default(), None),
-            172..=DEFAULT_MAX_THICKNESS
-        );
     }
 }

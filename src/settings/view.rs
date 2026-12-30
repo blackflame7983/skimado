@@ -36,6 +36,7 @@ use super::{
     parts::{self, Choices, Knob},
     style::{self, TOUCHABLE},
     themes::Themes,
+    whole,
 };
 use crate::{
     config::{
@@ -134,10 +135,6 @@ pub enum Field {
     /// 並びの見本の下。
     Board,
     PageName,
-    Columns,
-    Rows,
-    /// おすすめの並びの行。
-    Arrange,
     /// ページの順番の行。
     PageOrder,
     /// ページを消す行。
@@ -338,16 +335,18 @@ impl Settings {
         }
         // 出していないつまみの範囲も、最後に描いたときのまま残っている。
         let knobs: Vec<_> = match self.page {
-            Page::General => vec![&self.thickness],
             Page::Look => [&self.radius, &self.gap]
                 .into_iter()
                 .chain(self.picker.knobs())
                 .collect(),
-            Page::Board(_) => {
+            Page::Board(board) => {
+                let is_whole = self.shown().is_some_and(|shown| shown.tile.is_none());
+                let thickness = (is_whole && board == Board::Dock).then_some(&self.thickness);
                 let picker = self.boards.tints.shown();
-                picker.into_iter().flat_map(Picker::knobs).collect()
+                let colors = picker.into_iter().flat_map(Picker::knobs);
+                thickness.into_iter().chain(colors).collect()
             }
-            Page::Events | Page::Plugins | Page::About => Vec::new(),
+            Page::General | Page::Events | Page::Plugins | Page::About => Vec::new(),
         };
         knobs
             .into_iter()
@@ -432,7 +431,7 @@ impl Settings {
             monitor.set_items(choices, window, cx);
             monitor.set_selected_value(&config.monitor, window, cx);
         });
-        let thickness = general::thickness_range(config, topology);
+        let thickness = whole::thickness_range(config, topology);
         self.thickness.set_range(thickness, window, cx);
         self.thickness.set(config.dock.thickness as f32, window, cx);
         self.radius.set(config.look.radius as f32, window, cx);
@@ -508,8 +507,13 @@ impl Settings {
                 self.show(Ok(config), window, cx);
                 if let Some((page, index)) = changed {
                     self.open_page(page, window, cx);
-                    if let Some(index) = index {
-                        self.look_at(index, window, cx);
+                    match index {
+                        Some(index) => self.look_at(index, window, cx),
+                        // どのページにも効く設定は、タイルを選んでいないときだけ出ている。
+                        None if self.board().is_some() => {
+                            self.choose(None, window, cx);
+                        }
+                        None => {}
                     }
                 }
             }

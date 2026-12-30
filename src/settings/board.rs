@@ -29,8 +29,8 @@ use super::{
 use crate::{
     advice,
     config::{
-        Action, Board, Change, Config, Fields, Grid, Kind, Landing, Page, PageChange, PageEdit,
-        Pages, Place, Setting, Tile, TileEdit, Widget,
+        Action, Board, Change, Config, Fields, Grid, Kind, Landing, Line, Page, PageChange,
+        PageEdit, Pages, Place, Setting, Tile, TileEdit, Widget,
     },
     platform::system,
     theme::Theme,
@@ -59,7 +59,9 @@ const ASIDE: Pixels = px(16.);
 /// 横長の見本の高さの上限。ウィンドウの高さに対する割合。
 const SHARE: f32 = 0.4;
 /// 縦長の見本の上下にある、見出しなどの高さ。
-const AROUND: Pixels = px(136.);
+const AROUND: Pixels = px(180.);
+/// 見本の右の、列を増減する所の幅。
+const STRIP: Pixels = px(44.);
 
 /// 見ているページと、選んでいるタイル。番号は、どれも 0 から数える。
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
@@ -824,7 +826,8 @@ impl Settings {
             true => height - AROUND,
             false => height * SHARE,
         };
-        let space = size(style::page_width(window), height).map(|side| side - BORDER * 2.);
+        let space = size(style::page_width(window) - STRIP, height);
+        let space = space.map(|side| side - BORDER * 2.);
         let gap = px(self.config.look.gap as f32);
         Mini::fit(shown.page(), actual, gap, space)
     }
@@ -846,16 +849,33 @@ impl Settings {
         let is_tall = mini.size().height > mini.size().width;
         let tabs = self.tabs(&shown, window, cx);
         let preview = self.preview(&shown, &mini, window, cx);
+        // 増えるのは、いちばん右の列と、いちばん下の行。
+        let columns = self.line_control(&shown, Line::Column, window, cx);
+        let rows = self.line_control(&shown, Line::Row, window, cx);
+        let preview = div()
+            .w(mini.size().width + BORDER * 2. + STRIP)
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .child(preview.flex_none())
+                    .child(columns.ml(STRIP - style::TOUCHABLE)),
+            )
+            .child(rows.mr(STRIP));
         let toolbar = self.toolbar(&shown, is_tall, window, cx);
         let mut width = style::page_width(window);
         if is_tall {
-            width -= mini.size().width + BORDER * 2. + ASIDE;
+            width -= mini.size().width + BORDER * 2. + STRIP + ASIDE;
         }
         // 見本は、広いほうが触りやすいので、上限を付けない。
         let width = width.min(style::COLUMN);
         let panels = match shown.tile {
             Some(tile) => self.tile_panels(&shown, tile, width, window, cx),
-            None => self.page_panel(&shown, window, cx),
+            None => {
+                let page = self.page_panel(&shown, window, cx);
+                let whole = self.whole_panel(board, window, cx);
+                parts::pair([page, whole], width)
+            }
         };
         let page = page.child(tabs);
         match is_tall {
@@ -896,6 +916,9 @@ impl Settings {
     ) -> Div {
         let hint = match self.problem(Field::Board) {
             Some(problem) => parts::problem(problem),
+            None if let Some(advice) = &self.boards.advice => div()
+                .text_size(style::SMALL)
+                .child(parts::spoken(advice.clone())),
             None => parts::small(match (shown.tile, is_tall) {
                 (Some(_), _) if self.is_moving() && shown.pages.last() > 0 => {
                     "ページのタブで離すと、そのページへ移動"
@@ -1243,6 +1266,12 @@ impl Settings {
         let add_page = parts::face("add-page", "＋ ページ");
         let add_page = pressable("add-page", "ページを追加", add_page, window, cx)
             .on_click(cx.listener(|settings, _, window, cx| settings.add_page(window, cx)));
+        let is_empty = shown.page().tiles.is_empty();
+        let arrange =
+            parts::face("arrange", "自動整列").when(is_empty, |face| face.opacity(style::DISABLED));
+        let arrange = pressable("arrange", "タイルを自動整列", arrange, window, cx)
+            .disabled(is_empty)
+            .on_click(cx.listener(|settings, _, window, cx| settings.arrange(window, cx)));
         div()
             .flex()
             .items_center()
@@ -1251,6 +1280,7 @@ impl Settings {
             .child(tabs)
             .child(add_page)
             .child(div().flex_1())
+            .child(arrange)
             .child(self.add_menu(window, cx))
     }
 

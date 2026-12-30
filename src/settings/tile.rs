@@ -28,8 +28,6 @@ use crate::{
     },
 };
 
-/// 2枚の板を横に並べる、最小の幅。
-const PAIR: Pixels = px(660.);
 /// 行を並べ替えるつまみの幅。
 const GRIP: Pixels = px(36.);
 
@@ -185,14 +183,7 @@ impl Settings {
             }
         };
         let look = self.look_panel(shown, tile, window, cx);
-        let panels = [own, look].into_iter();
-        let area = div().flex().gap(px(12.));
-        match width < PAIR {
-            true => area.flex_col().children(panels),
-            false => area
-                .items_start()
-                .children(panels.map(|panel| panel.flex_1().min_w_0())),
-        }
+        parts::pair([own, look], width)
     }
 
     /// `index` 番目の項目。

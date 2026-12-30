@@ -42,7 +42,64 @@ pub enum Landing {
     Blocked,
 }
 
+/// グリッドの、縦の並びか、横の並び。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Line {
+    Column,
+    Row,
+}
+
+impl Grid {
+    /// `line` の数。
+    pub fn count(self, line: Line) -> u8 {
+        match line {
+            Line::Column => self.columns,
+            Line::Row => self.rows,
+        }
+    }
+
+    /// `line` の数だけを `count` に変えたもの。
+    pub fn with(self, line: Line, count: u8) -> Self {
+        match line {
+            Line::Column => Self {
+                columns: count,
+                ..self
+            },
+            Line::Row => Self {
+                rows: count,
+                ..self
+            },
+        }
+    }
+}
+
 impl Page {
+    /// どのタイルも使っていない `line` を1つ取り除くと、動くタイルの番号と、動いたあとの場所。
+    ///
+    /// いくつかあれば、いちばん後ろを取り除く。1つもなければ `None`。
+    pub fn without(&self, line: Line) -> Option<Vec<(usize, Place)>> {
+        let span = |place: Place| match line {
+            Line::Column => (place.column, place.width),
+            Line::Row => (place.row, place.height),
+        };
+        let is_empty = |&number: &u8| {
+            let mut spans = self.tiles.iter().map(|tile| span(tile.place));
+            spans.all(|(start, length)| number < start || number >= start + length)
+        };
+        let removed = (1..=self.grid.count(line)).rev().find(is_empty)?;
+        let tiles = self.tiles.iter().enumerate();
+        let after = tiles.filter(|(_, tile)| span(tile.place).0 > removed);
+        let moved = after.map(|(index, tile)| {
+            let mut place = tile.place;
+            match line {
+                Line::Column => place.column -= 1,
+                Line::Row => place.row -= 1,
+            }
+            (index, place)
+        });
+        Some(moved.collect())
+    }
+
     /// `tile` 番目のタイルを `place` に置くと、どうなるか。
     pub fn landing(&self, tile: usize, place: Place) -> Landing {
         let same = |other: &super::Tile| other.place == place;
@@ -318,5 +375,34 @@ mod tests {
             .map(|tile| u32::from(tile.place.width) * u32::from(tile.place.height))
             .sum();
         assert_eq!(used, 24 * 24, "{count} 枚で、すき間なく埋まる");
+    }
+
+    #[test]
+    fn last_empty_line_is_removed_and_the_rest_is_packed() {
+        // 6 列目と 7 列目が空いている。
+        let page = dock();
+        let moved = page.without(Line::Column).unwrap();
+        assert!(!moved.is_empty());
+        for (index, tile) in page.tiles.iter().enumerate() {
+            let found = moved.iter().find(|(moved, _)| *moved == index);
+            let expected = (tile.place.column > 7).then_some((
+                index,
+                Place {
+                    column: tile.place.column - 1,
+                    ..tile.place
+                },
+            ));
+            assert_eq!(found.copied(), expected);
+        }
+        assert_eq!(page.without(Line::Row), None, "どの行にもタイルがある");
+        // 端が空いていれば、何も動かさない。
+        let ending = self::page(3, 2, &[[2, 1, 1, 1]]);
+        assert_eq!(ending.without(Line::Column), Some(Vec::new()));
+        assert_eq!(ending.without(Line::Row), Some(Vec::new()));
+        // またいでいるタイルの中の列は、空いていない。
+        assert_eq!(
+            self::page(3, 1, &[[1, 1, 3, 1]]).without(Line::Column),
+            None
+        );
     }
 }
