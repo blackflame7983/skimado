@@ -27,6 +27,7 @@ mod symbols;
 mod themes;
 mod tile;
 mod view;
+mod whole;
 
 use std::{cell::Cell, path::PathBuf, process::ExitCode, rc::Rc};
 

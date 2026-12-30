@@ -4,6 +4,7 @@ use super::view::Page;
 use crate::config::{Board, Config, Pages};
 
 /// `old` から `new` で変わった所のあるページ。`Page::Board` には、変わったページの番号も付く。
+/// どのページにも効く設定なら、番号は付かない。
 ///
 /// いくつかあれば、`now` を優先する。見ている所が変わったのなら、移らない。
 pub fn page(old: &Config, new: &Config, now: Page) -> Option<(Page, Option<usize>)> {
@@ -13,18 +14,19 @@ pub fn page(old: &Config, new: &Config, now: Page) -> Option<(Page, Option<usize
     };
     let is = |page, is_changed: bool| is_changed.then_some((page, None));
     let dashboard = old.dashboard.as_ref().zip(new.dashboard.as_ref());
-    let has_general = old.monitor != new.monitor
-        || old.dock != new.dock
-        || old.swipe != new.swipe
-        // ページがなくなると、キーと動きも一緒になくなる。
-        || dashboard.is_some_and(|(old, new)| {
-            (old.hotkey, old.animation) != (new.hotkey, new.animation)
-        });
+    // ページがなくなると、キーと動きも一緒になくなる。
+    let has_dashboard = dashboard
+        .is_some_and(|(old, new)| (old.hotkey, old.animation) != (new.hotkey, new.animation));
     let found = [
         board(Board::Dock),
         board(Board::Dashboard),
+        is(Page::Board(Board::Dock), old.dock != new.dock),
+        is(Page::Board(Board::Dashboard), has_dashboard),
         is(Page::Look, old.look != new.look),
-        is(Page::General, has_general),
+        is(
+            Page::General,
+            old.monitor != new.monitor || old.swipe != new.swipe,
+        ),
         is(Page::Events, old.calendars != new.calendars),
         is(
             Page::Plugins,
@@ -96,12 +98,12 @@ mod tests {
         let old = read(EXAMPLE);
         assert_eq!(page(&old, &old, Page::Look), None);
         for (from, to, expected) in [
-            ("thickness = 240", "thickness = 260", (Page::General, None)),
+            ("thickness = 240", "thickness = 260", (DOCK, None)),
             ("wheel = true", "wheel = false", (Page::General, None)),
             (
                 "animation = \"slide\"",
                 "animation = \"none\"",
-                (Page::General, None),
+                (BOARD, None),
             ),
             ("radius = 8", "radius = 9", (Page::Look, None)),
             ("codex = false", "codex = true", (Page::Plugins, None)),

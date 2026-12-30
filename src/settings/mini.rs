@@ -90,6 +90,22 @@ impl<'a> Mini<'a> {
         tile::at(position, self.page, self.actual, self.gap).map(Held::Tile)
     }
 
+    /// `position` のマスが空いていれば、そこからタイルの場所を決め始める。
+    pub fn blank(&self, position: Point<Pixels>, is_fresh: bool) -> Option<Held> {
+        let [column, row] = self.cell(position);
+        let cell = Place {
+            column,
+            row,
+            width: 1,
+            height: 1,
+        };
+        let is_free = self.page.is_free(cell, None);
+        is_free.then_some(Held::Blank {
+            at: position,
+            is_fresh,
+        })
+    }
+
     /// `tile` 番目のタイルのつまみに、触れられる範囲。小さなタイルでも、半分は動かすために残す。
     fn corner(&self, tile: usize) -> Bounds<Pixels> {
         let bounds = self.bounds(self.page.tiles[tile].place);
@@ -101,7 +117,7 @@ impl<'a> Mini<'a> {
         )
     }
 
-    /// `held` を `travel` だけ引いたときに、そのタイルを置く場所。タイルでなければ `None`。
+    /// `held` を `travel` だけ引いたときに、タイルを置く場所。タイルも空いている所も持っていなければ `None`。
     pub fn target(&self, held: Held, travel: Point<Pixels>) -> Option<Place> {
         let pitch = self.pitch();
         let [x, y] = [travel.x / pitch.x, travel.y / pitch.y].map(|cells| cells.round() as i32);
@@ -115,6 +131,7 @@ impl<'a> Mini<'a> {
                 let place = self.page.tiles[tile].place;
                 Some(self.page.resized(tile, from([place.width, place.height])))
             }
+            Held::Blank { at, .. } => Some(self.page.spread(self.cell(at), self.cell(at + travel))),
             Held::Row { .. } | Held::Picture | Held::Tab(_) => None,
         }
     }

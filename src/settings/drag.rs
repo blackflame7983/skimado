@@ -16,6 +16,8 @@ pub enum Held {
     Tile(usize),
     /// 見本のタイルの、大きさを変えるつまみ。
     Corner(usize),
+    /// 見本の空いている所。`at` は、見本の左上から数えた位置。どのタイルも選んでいなければ、`is_fresh`。
+    Blank { at: Point<Pixels>, is_fresh: bool },
     /// 選んだタイルの `item` 番目の項目の、`row` 番目の行。
     Row { item: usize, row: usize },
     /// 画像のタイルの、位置を決める欄の画像。

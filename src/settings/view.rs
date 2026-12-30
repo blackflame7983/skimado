@@ -25,7 +25,7 @@ use super::{
     Event,
     about::Reference,
     assistant::Client,
-    board::Boards,
+    board::{Boards, Turned},
     button,
     calendars::Calendars,
     changed,
@@ -36,6 +36,7 @@ use super::{
     parts::{self, Choices, Knob},
     style::{self, TOUCHABLE},
     themes::Themes,
+    whole,
 };
 use crate::{
     config::{
@@ -45,7 +46,7 @@ use crate::{
     platform::{
         autostart,
         key_recorder::{KeyRecorder, Pressed},
-        launch, monitors,
+        launch, monitors, motion,
         settings_window::WindowEvent,
     },
     surface::Topology,
@@ -134,10 +135,6 @@ pub enum Field {
     /// 並びの見本の下。
     Board,
     PageName,
-    Columns,
-    Rows,
-    /// おすすめの並びの行。
-    Arrange,
     /// ページの順番の行。
     PageOrder,
     /// ページを消す行。
@@ -297,6 +294,7 @@ impl Settings {
                     settings.focus.focus(window, cx);
                 }),
                 cx.observe_window_activation(window, |settings, window, cx| {
+                    cx.set_reduce_motion(!motion::is_wanted());
                     if !window.is_window_active() {
                         settings.finish_recording(window, cx);
                     }
@@ -305,6 +303,7 @@ impl Settings {
             monitor,
             focus,
         };
+        cx.set_reduce_motion(!motion::is_wanted());
         settings.read_monitors();
         settings.show(loaded, window, cx);
         settings
@@ -338,16 +337,18 @@ impl Settings {
         }
         // 出していないつまみの範囲も、最後に描いたときのまま残っている。
         let knobs: Vec<_> = match self.page {
-            Page::General => vec![&self.thickness],
             Page::Look => [&self.radius, &self.gap]
                 .into_iter()
                 .chain(self.picker.knobs())
                 .collect(),
-            Page::Board(_) => {
+            Page::Board(board) => {
+                let is_whole = self.shown().is_some_and(|shown| shown.tile.is_none());
+                let thickness = (is_whole && board == Board::Dock).then_some(&self.thickness);
                 let picker = self.boards.tints.shown();
-                picker.into_iter().flat_map(Picker::knobs).collect()
+                let colors = picker.into_iter().flat_map(Picker::knobs);
+                thickness.into_iter().chain(colors).collect()
             }
-            Page::Events | Page::Plugins | Page::About => Vec::new(),
+            Page::General | Page::Events | Page::Plugins | Page::About => Vec::new(),
         };
         knobs
             .into_iter()
@@ -432,7 +433,7 @@ impl Settings {
             monitor.set_items(choices, window, cx);
             monitor.set_selected_value(&config.monitor, window, cx);
         });
-        let thickness = general::thickness_range(config, topology);
+        let thickness = whole::thickness_range(config, topology);
         self.thickness.set_range(thickness, window, cx);
         self.thickness.set(config.dock.thickness as f32, window, cx);
         self.radius.set(config.look.radius as f32, window, cx);
@@ -508,8 +509,13 @@ impl Settings {
                 self.show(Ok(config), window, cx);
                 if let Some((page, index)) = changed {
                     self.open_page(page, window, cx);
-                    if let Some(index) = index {
-                        self.look_at(index, window, cx);
+                    match index {
+                        Some(index) => self.look_at(index, window, cx),
+                        // どのページにも効く設定は、タイルを選んでいないときだけ出ている。
+                        None if self.board().is_some() => {
+                            self.choose(None, window, cx);
+                        }
+                        None => {}
                     }
                 }
             }
@@ -734,6 +740,8 @@ impl Settings {
             self.scroll = ScrollHandle::new();
             // 前のページでの理由。
             self.problem = None;
+            // 中身は、ページの全体と一緒に動く。
+            self.boards.turned = Turned::default();
         }
         self.page = page;
         match page {
@@ -793,13 +801,18 @@ impl Settings {
             Page::Plugins => self.plugins_page(window, cx),
             Page::About => self.about(window, cx),
         };
-        let head = (self.page == Page::Look).then(|| self.look_head(window, cx));
+        let head = (self.page == Page::Look).then(|| {
+            let head = self.look_head(window, cx);
+            div().child(parts::enter("head", head, parts::RISE))
+        });
         // 低いウィンドウで残すと、下の設定が少ししか見えない。
         let stays = window.viewport_size().height >= px(640.);
         let (above, within) = match stays {
             true => (head, None),
             false => (None, head),
         };
+        let id = self.page.id();
+        let contents = parts::enter(id, div().child(contents), parts::RISE);
         let contents = div()
             .flex_none()
             .min_h_full()
@@ -809,7 +822,7 @@ impl Settings {
             .children(within.map(|head| head.mb(px(16.))))
             .child(match self.page {
                 Page::Board(_) => contents,
-                _ => contents.max_w(style::COLUMN),
+                _ => contents.map_element(|contents| contents.max_w(style::COLUMN)),
             });
         let area = div()
             .id(self.page.id())

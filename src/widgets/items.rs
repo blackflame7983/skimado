@@ -16,7 +16,7 @@ pub struct About {
     pub size: (u8, u8),
 }
 
-/// 「＋ タイル」で選べる種類。
+/// タイルを追加するときに選べる種類。
 pub const ADDABLE: [Kind; 13] = [
     Kind::Button,
     Kind::Media,

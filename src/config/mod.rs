@@ -39,7 +39,7 @@ pub use self::{
     look::{Colors, FontName, IconStyle, Look, Material, Paint, Rgb, TileColors},
     parse::{glyph, parse, widgets},
     picture::{CENTER, Fit, Picture, is_picture},
-    place::{Landing, Place},
+    place::{Landing, Line, Place},
     schema::Kind,
     system::Metric,
     themes::{SavedTheme, ThemeFolder},

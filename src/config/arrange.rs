@@ -62,7 +62,15 @@ pub enum TileEdit {
     /// このページの、最後のタイルにする。場所を渡さなければ、このあとで決める。
     MoveTo(Board, usize, Option<Place>),
     Set(Fields),
+    /// 別の種類にする。場所、大きさ、色のほかの項目は消して、これを書く。
+    Become(Kind, Fields),
 }
+
+/// 場所、大きさ、色のほかの、タイルの項目。
+const OWN: [&str; 17] = [
+    "label", "icon", "action", "show", "date", "seconds", "holidays", "events", "location",
+    "artwork", "replies", "minutes", "path", "fit", "align", "every", "shuffle",
+];
 
 impl TileEdit {
     /// 1つの項目だけを書く。
@@ -250,6 +258,16 @@ impl PageChange {
                         tiles.insert(tiles.len(), moved)
                     }),
                     TileEdit::Set(fields) => write(body, &path, fields),
+                    TileEdit::Become(kind, fields) => {
+                        let is_unused = |key: &&str| fields.iter().all(|(used, _)| used != key);
+                        let unused = OWN.into_iter().filter(is_unused);
+                        let widget = ("widget", Some(Setting::text(kind.name())));
+                        let fields = [widget]
+                            .into_iter()
+                            .chain(unused.map(|key| (key, None)))
+                            .chain(fields.iter().cloned());
+                        write(body, &path, &fields.collect())
+                    }
                 }
             }
         }
@@ -856,6 +874,7 @@ action = { type = \"page\", to = \"a\" }
                     ],
                 ),
             ),
+            dock(0, Tile(0, TileEdit::Become(Kind::Clock, vec![]))),
             dock(0, set(0, vec![label("")])),
             dock(0, set(0, vec![icon(Icon::Glyph('\u{E714}'))])),
             dock(0, set(3, vec![icon(Icon::File("C:\\絵 '1'.png".into()))])),
@@ -932,6 +951,10 @@ action = { type = \"page\", to = \"a\" }
             dock(1, set(0, vec![("action", None)])),
             dock(0, Tile(1, TileEdit::set("show", list(&["gpu"])))),
             dock(0, Tile(1, TileEdit::set("show", None))),
+            dock(
+                0,
+                Tile(1, TileEdit::Become(Kind::Button, vec![label("甲")])),
+            ),
             dock(0, SwapWithNext),
             dock(0, Rename("c".into())),
             dock(1, Rename("c".into())),
@@ -1764,6 +1787,52 @@ pages = [{ id = \"c\", tiles = [{ widget = \"clock\", pos = [1, 1], accent = \"#
         ] {
             let error = change.apply(EXAMPLE).expect_err(&format!("{change:?}"));
             assert!(error.message().contains("見つかりません"), "{error}");
+        }
+    }
+
+    #[test]
+    fn tile_becomes_any_other_kind_and_keeps_its_place_and_colors() {
+        let kinds = [
+            (
+                "button",
+                "label = \"a\"\nicon = { glyph = \"E714\" }\naction = { type = \"keys\", keys = \"F9\" }",
+            ),
+            ("clock", "date = false\nseconds = true"),
+            ("calendar", "holidays = false\nevents = false"),
+            ("events", "location = false"),
+            ("media", "artwork = false"),
+            ("agents", "replies = false"),
+            ("timer", "minutes = [1]"),
+            ("system", "show = [\"cpu\"]"),
+            ("usage", "show = [\"codex\"]"),
+            (
+                "picture",
+                "path = 'C:\\a.png'\nfit = \"contain\"\nalign = [10, 20]\nevery = 5\nshuffle = true",
+            ),
+        ];
+        // 表の中に直に書いた形でも、前の項目は残らない。
+        let nested = (
+            "button",
+            "label = \"a\"\n[pages.tiles.action]\ntype = \"keys\"\nkeys = \"F9\"",
+        );
+        for (name, own) in kinds.into_iter().chain([nested]) {
+            let text = format!(
+                "version = 1\n[[pages]]\nid = \"a\"\n[[pages.tiles]]\nwidget = \"{name}\"\n\
+                 pos = [2, 1]\nspan = [3, 2]\naccent = \"#112233\"\n{own}\n"
+            );
+            let old = read(&text);
+            let old = &old.pages.get(old.pages.id(0)).tiles[0];
+            for kind in crate::widgets::items::ADDABLE {
+                let fields = match kind {
+                    Kind::Button => vec![label("b")],
+                    _ => vec![],
+                };
+                let change = dock(0, Tile(0, TileEdit::Become(kind, fields)));
+                let config = read(&edited(&text, change));
+                let tile = &config.pages.get(config.pages.id(0)).tiles[0];
+                assert_eq!(tile.widget.kind(), kind, "{name}");
+                assert_eq!((tile.place, tile.colors), (old.place, old.colors), "{name}");
+            }
         }
     }
 }
