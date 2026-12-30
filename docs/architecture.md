@@ -272,7 +272,7 @@ Skimado/
    │  ├─ preview.rs      見た目の見本
    │  ├─ finger.rs       指の動きを GPUI に渡す順
    │  └─ style.rs        色と大きさ
-   ├─ config/            スキーマ、読み込み、検証、書き込み。example.toml と example.en.toml は、最初に作る設定
+   ├─ config/            スキーマ、読み込み、検証、書き込み。example*.toml は、最初に作る設定。言語ごとに1つ
    │  ├─ watch.rs        ファイルの見張りと、保存されたときの読み直し
    │  ├─ change.rs       1つの変更を TOML に書き込む
    │  ├─ arrange.rs      ページとタイルの書き換え
@@ -779,7 +779,7 @@ Amazon Music では、次のことを確かめました（2026-12 の時点）�
 | 中の間 `gap` | 8 px。`tile_gap` のほうが狭ければ、それに合わせる |
 | 質感 `material` | 設定の `material`。省くと、`colors` に合うもの。描き方は `src/ui/material.rs` に集める |
 | ボタンのアイコン `icons` | 設定の `icons`。`"plain"` ならそのまま、`"plate"` なら同じ形の台に載せる |
-| フォント `face` | 設定の `font`。省くと Yu Gothic UI。ドックとダッシュボードの文字に使う。設定画面は、見本の中だけに使う |
+| フォント `face` | 設定の `font`。省くと Yu Gothic UI、中国語では Microsoft YaHei UI（`face::usual`）。ドックとダッシュボードの文字に使う。設定画面は、見本の中だけに使う |
 
 どの配色でも、タイルと文字のコントラストは 4.5 以上、タイルと強調の色は 3 以上です。単体テストで確かめています。自分で選んだ `accent` と、タイルとのコントラストは確かめません。タイルに近い色を選べば、棒は見えにくくなります。
 
@@ -874,14 +874,14 @@ Amazon Music では、次のことを確かめました（2026-12 の時点）�
 2. `src/widgets/mod.rs` の `add_needs` に使う値を、`draw` に手順1の関数を、1行ずつ足す。
 3. 設定を足す。`src/config/mod.rs` の `View` と `Widget::kind()`、`schema.rs` の `Kind` とその `name()`、`parse.rs` の `tile` の3か所。検証の要る項目があれば、`config/system.rs` のように、型と検証をウィジェットごとの1ファイルにまとめる。
 4. 設定画面に出す。`src/widgets/items.rs` の `about` に、名前、絵、足したときの大きさを、`ADDABLE` に種類を足す。
-5. `src/config/example.toml` と `example.en.toml`、この設計書の4章に書き方を足す。
+5. `src/config/` の `example*.toml` の全部と、この設計書の4章に書き方を足す。
 
 タイルの項目は、次の順で足します。設定画面のコードは変えません。
 
 1. `schema.rs` の `Tile` にキーを、`parse.rs` の `tile` に、書ける種類と、省いたときの値を足す。
 2. `View` の値として持たせ、`src/widgets/mod.rs` の `draw` から `parts` に渡す。
 3. `src/widgets/items.rs` の `items` に、キー、画面に出す名前、今の値を1行で足す。選べる形は、オンとオフ（`Switch`）と、並べ替えられる一覧（`List`）。
-4. `src/config/example.toml` と `example.en.toml`、4章の表に足す。
+4. `src/config/` の `example*.toml` の全部と、4章の表に足す。
 
 新しい種類の値が要るときは、先に読み方を足します。
 
@@ -1362,20 +1362,21 @@ AI が書くたびに、書く前の中身を、設定ファイルの隣の `con
 | 長さの違う言い方 | 文の並びにする。前から順に、タイルに入るものを使う |
 | 間違いの見つけ方 | 項目の名前か、渡す値が違えば、ビルドが止まる。使っていない文は、コンパイラが警告する。コードに直に書いた文と、用語の表に合わない言葉は、`cargo test --test words` が見つける |
 | 移さないもの | ログ、AI だけに渡す説明（`src/mcp/`、`src/advice/`）、設定ファイルの見本 |
-| 今ある言語 | 日本語（`ja.toml`）と英語（`en.toml`）。日本語が基準で、ほかの言語に文が足りないか余っているか、渡す値が違えば、ビルドが止まる |
-| 言語の決め方 | 設定の `language`。なければ Windows の表示言語。日本語なら日本語、ほかは英語。AI からの変更を受けるプロセスは、設定を見ず、いつも Windows に合わせる |
+| 今ある言語 | 日本語（`ja.toml`）、英語（`en.toml`）、中国語の簡体字（`zh-CN.toml`）。日本語が基準で、ほかの言語に文が足りないか余っているか、渡す値が違えば、ビルドが止まる |
+| 言語の決め方 | 設定の `language`。なければ Windows の表示言語。日本語と簡体字の中国語はその言語、ほかは英語。繁体字の中国語も英語にする。AI からの変更を受けるプロセスは、設定を見ず、いつも Windows に合わせる |
 | 切り替え | 設定画面の「全般」で選ぶと、その場で両方の画面が変わる。言語は `text::language()` が1つだけ持つ |
 | 数で変わる言い方 | `{ one = "{count} item", other = "{count} items" }`。`{count}` が 1 かどうかで選ぶ |
 
 - 起動してからファイルを読む形にはしない。ファイルがないときや、壊れているときの扱いが要らず、何も渡さない文は `&'static str` のまま使える。
 - 翻訳のためのクレート（`rust-i18n`、`fluent`）は入れない。文を選んで値をはめるだけなら、短いコードで済む。`rust-i18n` は `gpui-component` が使っているが、項目の名前を間違えても、動かすまでわからない。
 - 追加機能は、理由の種類（`Problem`）だけを渡す。文は、ドックが選ぶ。
-- 設定ファイルの見本は、言語ごとに持つ（`src/config/example.toml` と `example.en.toml`）。値がそろっていることを、試験で確かめる。日本の祝日だけは、日本語のときだけ出すので、英語の見本には `holidays = false` の行がある。設定画面でカレンダーを足すときも同じ。
-- 設定画面の書体は、英語では Segoe UI。Yu Gothic UI は、`\` を円記号で描くため。ドックの書体は、設定の `font` のまま変えない。
+- 設定ファイルの見本は、言語ごとに持つ（`src/config/example.toml`、`example.en.toml`、`example.zh-CN.toml`）。値がそろっていることを、試験で確かめる。日本の祝日だけは、日本語のときだけ出すので、ほかの言語の見本には `holidays = false` の行がある。設定画面でカレンダーを足すときも同じ。
+- 設定画面の書体は、英語では Segoe UI、中国語では Microsoft YaHei UI。Yu Gothic UI は、`\` を円記号で描き、簡体字の一部を持っていない。
+- ドックで `font` を省いたときの書体は、中国語だけ Microsoft YaHei UI に変える（`face::usual`）。Yu Gothic UI のままだと、足りない字だけが別の書体になる。
 - 動いている設定画面は、題名ではなく、ウィンドウに付けた印（`SetPropW`）で探す。題名は、言語で変わる。
 - タイルの試験（`part::tests::check`）は、すべての言語で、はみ出しと重なりを確かめる。英語は日本語より長くなりやすい。
 
-言語を足すときは、`locales/` のファイル、`build/main.rs` の `TEXTS`、`src/text.rs` の `Language`、`src/platform/language.rs` の決め方、設定ファイルの見本、`tests/words.rs` の `TRANSLATED` に足します。
+言語を足すときは、`locales/` のファイル、`build/main.rs` の `TEXTS`、`src/text.rs` の `Language`、`src/platform/language.rs` の決め方、`src/face.rs` と `src/settings/style.rs` の書体、設定ファイルの見本、`tests/words.rs` の `TRANSLATED` に足します。
 
 ## 4. 設定ファイル
 
@@ -1383,7 +1384,7 @@ AI が書くたびに、書く前の中身を、設定ファイルの隣の `con
 
 ```toml
 version = 1
-language = "ja"                     # 画面の言語。ja / en。省くと、Windows の表示言語（3.18）
+language = "ja"                     # 画面の言語。ja / en / zh-CN。省くと、Windows の表示言語（3.18）
 
 [monitor]
 select = "auto"                     # または "primary"、{ name = "14T-N72" }
@@ -1410,7 +1411,7 @@ tile = "#26282C"                    # タイルの色
 text = "#F2F2F2"                    # 文字の色。tile だけを書けば、読める色になる
 accent = "#5B9DFF"                  # 強調の色
 material = "flat"                   # 質感。flat / soft / glass。省くと、colors に合うもの（3.10）
-font = "BIZ UDPゴシック"            # フォント。省くと、Yu Gothic UI
+font = "BIZ UDPゴシック"            # フォント。省くと、Yu Gothic UI。中国語では Microsoft YaHei UI
 icons = "plain"                     # ボタンのアイコン。plain（そのまま）/ plate（同じ形の台に載せる）
 radius = 8                          # 角の丸み。0 から 24 まで。省くと、colors に合う丸み
 gap = 12                            # タイルとタイルの間。4 から 24 まで

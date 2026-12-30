@@ -1,0 +1,963 @@
+# 画面に出す文の中国語（簡体字）。書き方の決まりは、ja.toml の始まりにある。
+#
+# - 言葉は、DESIGN.md の用語の表の中国語にそろえる。画面の項目の名前は “ ” で囲む。
+# - 漢字と、英字や数字の間は、1つ空ける。
+
+[list]
+separator = "、"
+between = " · "
+space = ""
+
+[action]
+launch-failed = "无法打开"
+control-failed = "无法操作"
+keys-failed = "无法发送按键"
+
+[config]
+calendar-plain-url = "请在设置窗口中添加 url（会加密保存）"
+calendars-not-table = "请将 calendars 改写为 [[calendars]] 表"
+not-table = "请将 {name} 改写为表"
+place-lost = "找不到要修改的位置。设置文件可能已被其他应用更改"
+key-unknown = "“{text}”末尾的“{name}”不是可用的按键。可用的有 A～Z、0～9、F1～F24、{named}"
+modifier-unknown = "“{text}”中的“{name}”不是修饰键。可用的有 Ctrl、Shift、Alt、Win"
+number-outside = "{name} 必须在 {min} 到 {max} 之间"
+font-length = "font 请填写 1 到 64 个字符的字体名称"
+color-format = '{name} 请写成 # 加 6 位十六进制数，例如 "#5B9DFF"（现在是 "{written}"）'
+line-start = "设置文件第 {line} 行: "
+config-folder-unknown = "找不到存放设置文件的文件夹"
+path-unusable = "无法使用 --config 的路径: {error}"
+arguments = "可用的参数只有 --settings 和 --config <设置文件的路径>"
+create-failed = "无法创建设置文件 {path}: {error}"
+dashboard-pages-missing = "仪表板没有页面。请至少写一个 [[dashboard.pages]]"
+pages-missing = "设置文件中没有页面。请至少写一个 [[pages]]"
+version = "version 请设为 1"
+chord-debugger = "“{chord}”由 Windows 留给调试器使用，不能设为快捷键。请换一个按键"
+chord-plain = "将“{chord}”设为快捷键后，就无法正常输入了。请加上 Ctrl、Alt 或 Win，或者使用 F1～F24"
+page-id-twice = "页面的 id“{id}”已在第 {line} 行使用"
+grid-size = "grid 的 columns 和 rows 必须在 1 到 {max} 之间"
+tiles-overlap = "“{name}”与第 {line} 行的“{other}”重叠"
+key-for-other-tile = "{key} 只能用于 {owner} 磁贴。请从 {kind_name} 中删除"
+label-missing = "button 磁贴需要 label"
+pos = "pos 是 [列, 行] 两个数，都从 1 开始"
+span = "span 是 [宽, 高] 两个数，都必须是 1 以上"
+tile-outside-grid = "“{name}”超出了 {columns} 列 {rows} 行的 grid（pos = [{column}, {row}]、span = [{width}, {height}]）"
+launch-empty = "launch 的 path 为空"
+keys-empty = "keys 为空"
+page-unknown = "没有 id 为“{to}”的页面"
+glyph = 'glyph 请填写 Segoe Fluent Icons 的编号，用 4 位十六进制数，例如 "E714"（现在是 "{code}"）'
+icon-file-empty = "icon 的 file 为空"
+picture-path-empty = "path 为空。请填写图片或文件夹的位置，或者删除整行"
+picture-every = "every 请填写 0.5 到 1440 的分钟数"
+picture-align = "align 请按 [左右, 上下] 的顺序填写 0 到 100"
+keys-format = 'keys 请写成 "Ctrl+M"，或者 ["Ctrl+K", "Ctrl+S"]'
+show-empty = "show 为空。请从 {names} 中至少填写一个"
+show-unknown-drive = "show 中不能写“{name}”。请从 {names} 中选择。其他驱动器请写成 disk:D"
+show-twice = "show 中的“{name}”重复了"
+minutes-empty = "minutes 为空。请至少填写一个分钟数，例如 [3, 5, 10]"
+minutes-outside = "minutes 请填写 {min} 到 {max} 的分钟数"
+minutes-twice = "minutes 中的 {minute} 重复了"
+write-failed = "无法写入设置文件: {error}"
+changed-since-read = "读取之后，设置已被更改"
+undo-failed = "无法撤销设置的更改: {error}"
+undo-too-late = "之后设置又有更改，因此无法只撤销 AI 的更改"
+show-unknown = "show 中不能写“{name}”。请从 {names} 中选择"
+read-failed = "无法读取设置文件 {path}: {error}"
+keep-failed = "无法还原设置文件 {path}，因为当前文件的副本保存失败: {error}"
+rewrite-failed = "无法改写设置文件 {path}: {error}"
+thin-columns = "thickness = {thickness} 时，{layers} 列无法各占 {least} px。请将 thickness 设为 {min} 以上，或者减小 grid 的 columns 或 [look] 的 gap"
+thin-rows = "thickness = {thickness} 时，{layers} 行无法各占 {least} px。请将 thickness 设为 {min} 以上，或者减小 grid 的 rows 或 [look] 的 gap"
+
+[explain]
+value-unreadable = '无法读取“=”右边的内容。文字请用半角 " 括起来，数字请用半角'
+boolean-case = "请用小写写成 true 或 false"
+equals-missing = "项目名称后面缺少“=”"
+equals-extra = "“=”太多了"
+leading-zero = "请删除数字前面的 0"
+double-quote-open = '缺少结束文字的 "'
+single-quote-open = "缺少结束文字的 '"
+double-bracket-open = "缺少与“[[”对应的“]]”"
+bracket-open = "缺少与“[”对应的“]”"
+brace-open = "缺少与“{”对应的“}”"
+comma-missing = "请用“,”隔开"
+comma-extra = "“,”太多了"
+line-extra = "行末有多余的内容。一行只能写一个项目"
+key-letters = "项目名称中有不能使用的字符。请检查是否混入了全角字符或空格"
+key-empty = "缺少项目名称"
+backslash = "“\\”的写法不对。路径请用 ' 代替 \" 括起来，或者写成两个“\\\\”"
+value-unknown = "不能使用“{written}”。可用的有 {known}"
+key-unknown = "没有“{written}”这个项目。这里可以写 {known}"
+text-wanted = '这里请写用 " 括起来的文字'
+kind-number = "0 以上的整数"
+kind-boolean = "true 或 false"
+kind-text = '用 " 括起来的文字'
+kind-list = "用 [ ] 括起来的列表"
+kind-table = "用 { } 括起来的项目"
+value-wrong = "不能使用 {value}。这里请写{wanted}"
+wanted = "这里请写{wanted}"
+key-twice = "同一个项目写了两次。请删除其中一个"
+one-key = "{ } 中只能写一个项目"
+key-missing = "缺少“{name}”。请添加"
+
+[colors]
+gray = "灰色"
+black = "黑色"
+navy = "藏青"
+forest = "森林"
+sunset = "晚霞"
+coffee = "咖啡"
+white = "白色"
+mist = "薄雾"
+paper = "纸张"
+wisteria = "紫藤"
+sakura = "樱花"
+clay = "柔和（浅）"
+slate = "柔和（深）"
+dawn = "玻璃（晨）"
+night = "玻璃（夜）"
+
+[theme-file]
+name-taken = "已有同名的主题"
+too-large = "文件太大"
+broken = "不是主题文件，或者内容有误"
+name-length = "主题名称请控制在 1 到 {most} 个字符"
+heading = "Skimado 主题"
+write-failed = "无法写入 {path}: {error}"
+read-failed = "无法读取 {path}: {error}"
+delete-failed = "无法删除 {path}: {error}"
+unreadable = "无法将 {file} 作为主题读取（{reason}）"
+unreadable-line = "无法将 {file} 作为主题读取（第 {line} 行: {reason}）"
+
+[app]
+already-running = "Skimado 已在运行"
+single-instance-unknown = "无法确认是否已在运行: {error}"
+settings-title = "Skimado 设置"
+fix-to-show = "改正并保存后，就会显示磁贴"
+
+[picture]
+not-found = "找不到图片"
+none = "没有图片"
+folder-empty = "文件夹中没有图片"
+not-downloaded = "图片还没有下载到这台电脑"
+unreadable-picture = "无法读取图片"
+unreadable = "无法读取"
+unset = ["按一下，在设置中选择图片", "在设置中选择图片", "未设置"]
+
+[platform]
+appbar = "无法注册 AppBar"
+autostart-off-in-windows = "已在 Windows 设置中关闭。请在“应用”的“启动”中打开"
+autostart-managed = "由管理这台电脑的组织决定"
+no-gpu = "没有 GPU"
+hotkey-taken = "其他应用或 Windows 正在使用"
+hotkey-failed = "无法使用快捷键“{chord}”: {reason}。请将 [hotkeys] 的 dashboard 改成其他组合并保存"
+picture-pixels = "无法读取图片的像素"
+media-refused = "应用没有接受操作"
+not-window = "不是 Win32 窗口"
+
+[calendar-server]
+unreachable = "无法连接日历服务器"
+timeout = "日历服务器没有及时响应"
+not-found = "找不到日历。请在 Google 日历中重新复制网址"
+forbidden = "没有读取日历的权限。请在 Google 日历中重新复制网址"
+refused = "日历服务器拒绝了请求（{code}）"
+too-large = "日历太大，无法读取"
+not-calendar = "网址或返回的内容不是日历格式"
+url-broken = "设置文件中的网址已损坏。请重新粘贴"
+url-other-pc = "这台电脑无法读取保存的网址。请重新粘贴"
+
+[tray]
+settings = "设置"
+quit = "退出"
+thread-stopped = "托盘线程已停止"
+explorer-silent = "Explorer 没有响应"
+icon-unreadable = "无法读取 Skimado 的图标"
+
+[plugin]
+stopped = "中途退出: {status}"
+terminal = "终端"
+unverified = "无法验证附加功能"
+file-missing = "找不到附加功能的文件"
+launch-failed = "无法启动附加功能: {error}"
+music-stopped = "附加功能中途退出: {status}"
+claude-missing = "找不到 Claude Code"
+codex-missing = "找不到 Codex 命令"
+orca-missing = "找不到 Orca"
+t3-missing = "找不到 T3 Code 命令"
+claude-unreadable = "无法读取 Claude Code 的状态。更新到新版本后可能可以使用"
+codex-unreadable = "无法从 Codex 读取。更新到新版本后可能可以使用"
+orca-unreadable = "无法从 Orca 读取。请确认 Orca 是否正在运行"
+t3-unreadable = "无法从 T3 Code 读取。更新到新版本后可能可以使用"
+t3-stopped = "T3 Code 没有运行。运行后就会显示"
+amazon-denied = "无法读取通知。请在 Windows 的“设置”>“隐私和安全性”>“通知”中，允许应用访问通知"
+
+[surface]
+monitor = "显示器"
+no-match = "没有符合条件的显示器"
+many-match = "有多个显示器符合条件: {names}"
+
+[brightness]
+fixed = "不可调节"
+none-short = ["亮度", "不可调节"]
+none = ["没有可调节亮度的", "显示器"]
+
+[notice]
+undo = "撤销"
+undo-short = "撤销"
+undo-count = "可撤销连续的 {count} 次更改"
+undo-count-short = "{count} 次"
+thickness = "厚度 {thickness}"
+changed-both = ["AI 更改了布局和外观", "AI 做了更改", "AI 更改"]
+changed-look = ["AI 更改了外观", "AI 做了更改", "AI 更改"]
+changed-order = ["AI 更改了布局", "AI 做了更改", "AI 更改"]
+
+[timer]
+done = "时间到"
+paused = "已暂停"
+paused-short = "已暂停"
+ends-at = "{end} 结束"
+passed = "已过 {length}"
+pause = "暂停"
+resume = "继续"
+one-more = "1 分钟"
+stop = "停止"
+minute-unit = "分钟"
+passed-press = "已过 {length}。按一下停止"
+press-to-stop = "按一下停止"
+time = "时间到"
+until = "～{end}"
+
+[volume]
+no-master = "整体音量"
+muted = "静音"
+master = "整体"
+microphone-off = "麦克风 关"
+off = "关"
+microphone-on = "麦克风 开"
+on = "开"
+no-output = ["没有", "音频输出设备"]
+no-apps = ["没有正在", "播放声音的应用"]
+no-microphone = ["没有", "麦克风"]
+
+[agents]
+place-said = "{place}　{said}"
+waiting = "等待回复"
+ago-widest = "59 分钟前"
+working = "进行中"
+done = "已完成"
+just-now = "刚刚"
+ago = "{length}前"
+minutes = "{minutes} 分钟"
+hours = "{hours} 小时"
+days = "{count} 天"
+off = ["按一下，在设置的“附加功能”中打开产品", "按一下进行设置", "已关闭"]
+loading = ["正在读取", "…"]
+nothing = ["没有正在运行的智能体", "无"]
+failed = ["无法读取智能体的状态", "无法读取"]
+
+[date]
+morning = "上午"
+afternoon = "下午"
+minutes = "{minutes} 分钟"
+hours = "{hours} 小时"
+hours-minutes = "{hours} 小时 {minutes} 分钟"
+seconds = "{seconds} 秒"
+weekdays = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"]
+narrow-weekdays = ["日", "一", "二", "三", "四", "五", "六"]
+long-weekdays = ["星期日", "星期一", "星期二", "星期三", "星期四", "星期五", "星期六"]
+months = ["1月", "2月", "3月", "4月", "5月", "6月", "7月", "8月", "9月", "10月", "11月", "12月"]
+month-day = "{month}/{day}"
+short-months = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12"]
+full = "{month}{day}日 {weekday}"
+full-half = "{date} {half}"
+year-month = "{year}年{month}"
+month-weekday = "{month} {weekday}"
+
+[events]
+loading = "正在读取"
+failed = "无法读取日程"
+none = "未来 1 个月没有日程"
+updated = "{time} 更新"
+all-day = "全天"
+now = "现在"
+next = "下一个日程"
+left = "还剩 {span}"
+until = "{span}后"
+today = "今天"
+heading = "{near}　{date}"
+tomorrow = "明天"
+tomorrow-short = "明天"
+missing = ["按一下，在设置的“日程”中添加日历", "按一下进行设置"]
+
+[kind]
+button = "按钮"
+media = "正在播放"
+clock = "时钟"
+calendar = "日历"
+events = "日程"
+system = "电脑资源"
+volume = "音量"
+microphone = "麦克风"
+brightness = "显示器亮度"
+timer = "计时器"
+agents = "AI 智能体"
+usage = "AI 用量"
+picture = "图片"
+
+[options]
+shown-times = "显示的时间"
+cover = "专辑封面"
+last-reply = "最后的回复"
+fill = "填满"
+whole = "完整显示"
+repeat = "平铺"
+fit = "显示方式"
+switching = "图片切换"
+shuffle = "随机播放"
+date = "日期"
+seconds = "秒"
+holidays = "日本节假日"
+event-marks = "日程标记"
+place = "地点"
+items = "显示项目"
+products = "显示的产品"
+
+[system]
+memory = "内存"
+network = "网络"
+drive = "驱动器 {drive}"
+
+[usage]
+hours = "{hours} 小时"
+week = "周"
+month = "月"
+days = "{count} 天"
+reset-at = "{hour}:{minute} 重置"
+reset-weekday = "{day}重置"
+reset-date = "{date} 重置"
+off = ["按一下，在设置的“附加功能”中打开产品", "按一下进行设置", "已关闭"]
+none = ["所选产品没有用量", "无"]
+failed = ["无法读取用量", "无法读取"]
+tight = ["放大磁贴后显示", "太小"]
+
+[about]
+product = "产品页面"
+product-note = "使用方法、更新内容、支持方式"
+open = "打开"
+source = "源代码"
+source-note = "在 GitHub 上公开。也可以在那里报告问题"
+license = "许可证"
+license-note = "MIT License。任何人都可以免费使用，也可以分发修改后的版本"
+parts = "使用的组件"
+parts-note = "Skimado 中包含的第三方软件及其许可证"
+parts-open = "打开列表"
+file-missing = "{name} 不在 skimado.exe 所在的文件夹中"
+title = "关于"
+open-failed = "无法打开"
+version = "版本 {version}"
+motto = "不必停手，瞥一眼就知道。"
+
+[assistant]
+title = "AI 更改"
+intro = "可以对 Claude Code 或 Codex 说“按工作需要排列”“换成夜晚大海的颜色”等。更改后，停靠栏会显示“撤销”。"
+need = "所需条件"
+need-note = "打开后会显示命令，用它将要使用的 AI 连接一次。连接后，从 AI 的新对话开始即可使用"
+shown = "向 AI 展示的内容"
+shown-note = "页面名称、磁贴的布局和设置、按钮的名称和打开内容的类型、颜色和主题、保存的主题名称、已安装应用的名称。不会展示日程、日历的名称和网址、按钮打开的位置、发送的按键"
+sent = "向外发送的内容"
+sent-note = "Skimado 不会发送。向 AI 展示的内容会传到该 AI 的公司"
+undo = "撤销方法"
+undo-note = "使用停靠栏上显示 15 秒的“撤销”，或者此窗口左下角的“撤销”。在左下角可以逐次撤销 24 小时以内的更改"
+copied = "已复制"
+copied-note = "请粘贴到终端中运行"
+copy = "复制命令"
+copy-note = "在终端中运行"
+connect = "连接 {name}"
+
+[board]
+page-in-use = "打开“{name}”页面的按钮不能移动到“{other}”。请先更改“操作”"
+no-room = "“{page}”中没有宽 {width}、高 {height} 的空位。请缩小磁贴或腾出空位"
+no-empty-cell = "没有空位。请添加列或行，或者缩小磁贴"
+dock = "停靠栏"
+dashboard = "仪表板"
+drop-on-tab = "在页面标签上松开，即可移动到该页面"
+tile-hint = "拖动可移动，拖动右下角可调整大小"
+add-hint = "在空白处拖动即可添加磁贴。也可以拖入文件或文件夹来添加"
+swap-title = "更改磁贴内容"
+swap = "更改内容"
+copy = "复制"
+copy-title = "复制磁贴"
+delete = "删除"
+delete-title = "删除磁贴"
+page-settings = "页面设置"
+move-to = "移动到{page}"
+move-to-other = "移动到{board}的“{name}”"
+move-away = "移动到其他页面"
+no-other-page = "没有其他页面。请先用“＋ 页面”添加"
+move-title = "将磁贴移动到其他页面"
+drop-to-delete = "在此松开即可删除"
+add-page = "添加页面"
+dashboard-intro = "仪表板会保留停靠栏，占满显示器的其余部分。现在还没有页面。"
+page-name = "页面名称"
+add-page-button = "＋ 页面"
+add-tile-button = "＋ 磁贴"
+add-tile = "添加磁贴"
+arrange = "自动排列"
+arrange-title = "自动排列磁贴"
+no-room-for-files = "空位不够放 {count} 个。请减少数量，或者删除磁贴"
+
+[button]
+label-unusable = "这个名称无法写入设置"
+nothing = "无操作"
+launch = "打开"
+send-keys = "发送按键"
+next-page = "下一页"
+open-page = "打开页面"
+toggle-dashboard = "打开或关闭仪表板"
+open-settings = "Skimado 设置"
+play-pause = "播放和暂停"
+next-track = "下一首"
+previous-track = "上一首"
+volume-up = "调高音量"
+volume-down = "调低音量"
+mute = "静音"
+place-hint = "位置，或者以 https:// 开头的网址"
+label-next = "下一页"
+label-dashboard = "仪表板"
+place-missing = "请填写要打开的内容"
+no-dashboard-page = "仪表板没有页面。请先在“仪表板”中添加"
+not-icon = "无法将此文件作为图片读取。请选择 PNG、JPEG、ICO 等"
+file-dialog-failed = "无法显示选择窗口: {error}"
+name = "按钮名称"
+name-short = "名称"
+action = "操作"
+page = "打开的页面"
+choose-icon = "选择图标"
+choose = "选择"
+icon = "图标"
+icon-choice = "图标 {label}"
+app-icon = "应用图标"
+no-icon = "无"
+icon-list = "图标列表"
+picture-file = "图片文件"
+arguments-cleared = "已重新选择要打开的内容，因此删除了之前的参数"
+arguments-hint = "通常留空"
+target-choice = "打开的内容 {label}"
+app = "应用"
+file = "文件"
+folder = "文件夹"
+place = "打开内容的位置"
+arguments = "参数"
+target = "打开的内容"
+keys-hint = "按下的顺序就是发送的顺序。最后按“完成”"
+keys-count = "依次按 {count} 个"
+finish = "完成"
+finish-title = "完成按键录制"
+record = "录制"
+held-key = "同时按的键 {name}"
+keys-choice = "发送的按键 {label}"
+keys = "发送的按键"
+held-keys = "同时按的键"
+held-keys-hint = "加在最后一个按键上"
+unsaved = "选择之前不会保存"
+
+[calendars]
+blue = "蓝"
+green = "绿"
+pink = "粉"
+orange = "橙"
+purple = "紫"
+lime = "黄绿"
+clipboard-empty = "剪贴板中没有网址。请先在 Google 日历中复制网址，再按此按钮"
+checking = "正在确认"
+read-at = "{hour}:{minute} 已读取"
+none = "未来 1 个月没有日程"
+count = "未来 1 个月有 {count} 个日程"
+read-failed = "无法读取"
+https-only = "请粘贴以 https 开头的网址"
+untitled = "日历 {number}"
+already-added = "此日历已经添加"
+title = "日程"
+tile-missing = "还没有显示日程的磁贴"
+tile-missing-note = "从“＋ 磁贴”中添加“日程”后，就会显示在停靠栏上"
+paste = "粘贴网址并添加"
+add = "＋ 添加日历"
+url-note = "网址在 Google 日历的“设置”中，选择日历后的“集成日历”里。知道网址的人都能看到日程，请不要给别人看。"
+name = "日历名称"
+paste-again = "重新粘贴"
+paste-again-title = "{title} 重新粘贴"
+not-read-yet = "尚未读取"
+read-now = "立即读取"
+read-now-title = "{title} 立即读取"
+delete = "删除"
+delete-title = "{title} 删除"
+name-short = "名称"
+url-note-stored = "已加密，只保存在这台电脑上"
+color = "颜色"
+deleted-meanwhile = "重新粘贴之前，日历已被删除"
+unnamed = "未命名"
+intro = "可以在停靠栏上显示 Google 日历的日程。请为每个日历添加非公开网址。"
+step-settings = "在电脑上打开 Google 日历，从右上角的齿轮打开“设置”"
+step-calendar = "在左侧的“我的日历设置”中选择日历"
+step-copy = "在同一页面的“集成日历”中复制“以 iCal 格式显示的非公开网址”，然后按下面的按钮"
+secret-note = "知道这个网址的人都能看到日程，请不要给别人看。如果泄露，可以在同一位置用“重置”使其失效。"
+url = "非公开网址"
+url-of = "{host} 的非公开网址"
+
+[chooser]
+find-icon = "查找图标（也可以输入 E714 这样的编号）"
+find-app = "查找应用"
+find-any = "查找显示内容或应用"
+apps-unreadable = "无法读取应用列表: {error}"
+words-button = "文件夹 文件 网站 网址 url 按键"
+words-media = "音乐 播放器 歌曲 专辑 封面"
+words-volume = "扬声器 声音 静音"
+words-microphone = "静音 通话 话筒"
+words-brightness = "亮度 屏幕"
+words-clock = "时间 日期"
+words-timer = "时间 闹钟 倒计时"
+words-calendar = "日期 节假日 月历"
+words-events = "日程 日历 安排"
+words-system = "cpu gpu 内存 磁盘 网络"
+words-usage = "claude codex 剩余 额度"
+words-picture = "照片 幻灯片 gif"
+icon-by-number = "列表中没有的图标"
+number = "编号"
+app-button = "打开应用的按钮"
+content = "显示内容"
+loading = "正在读取"
+not-found = "找不到"
+choose-content = "选择显示内容"
+find-icon-title = "查找图标"
+close = "关闭"
+
+[fonts]
+usual = "{usual}（默认）"
+sample = "永国语 Aa 123"
+missing = "这台电脑上没有此字体，正在使用其他字体代替"
+title = "字体"
+sample-short = "永国语"
+other = "Skimado 未列出的字体"
+
+[general]
+language = "语言"
+language-auto = "自动（跟随 Windows）"
+swipe-pages = "左右轻扫切换页面"
+swipe-dashboard = "上下轻扫打开或关闭仪表板"
+swipe-pages-vertical = "上下轻扫切换页面"
+swipe-dashboard-horizontal = "左右轻扫打开或关闭仪表板"
+monitor-auto = "自动（优先触摸屏）"
+monitor-main = "主显示器"
+monitor-missing = "{name}（未连接）"
+monitor-none = "没有符合条件的显示器，因此停靠栏已隐藏。请选择要显示的显示器"
+monitor-many = "有 2 台以上的显示器符合条件，因此停靠栏已隐藏。请选择其中一台"
+open-file = "打开文件"
+title = "常规"
+autostart = "随 Windows 启动"
+monitor = "所用显示器"
+controls = "操作方式"
+controls-note = "可以用手指，也可以用鼠标拖动"
+wheel = "滚轮切换页面"
+wheel-note = "指针位于停靠栏或仪表板上时"
+config-file = "设置文件"
+config-file-note = "以文本形式编辑此窗口的内容"
+open-config-file = "打开设置文件"
+help-of = "{label}的说明"
+
+[look]
+black = "黑"
+gray = "灰"
+navy = "藏青"
+purple = "紫"
+white = "白"
+green = "绿"
+red = "红"
+blue = "蓝"
+orange = "橙"
+pink = "粉"
+other-color = "其他颜色"
+hue = "色相"
+saturation = "饱和度"
+lightness = "明度"
+color-number = "颜色编号"
+dock-color = "停靠栏颜色"
+tile-color = "磁贴颜色"
+text-color = "文字颜色"
+accent-color = "强调色"
+color-format = "请输入 # 加 6 位十六进制数，例如 #5B9DFF"
+title = "外观"
+applied-at-once = "更改会立即应用到停靠栏"
+flat = "扁平"
+soft = "柔和"
+glass = "玻璃"
+glass-note = "可以透出后面的壁纸。单独设置了颜色的磁贴不会透明"
+material = "质感"
+icon-plate = "图标背景"
+icon-plate-note = "统一应用图标的形状和大小"
+radius = "圆角"
+gap = "磁贴间距"
+bars = "资源条"
+customize = "自定义"
+save-theme = "保存主题"
+animation = "动画"
+automatic = "自动"
+theme-color = "主题颜色"
+glass-tint = "使用玻璃时，会成为磁贴的色调"
+hard-to-read = "这个颜色的文字不易阅读"
+play = "播放"
+
+[page]
+numbered = "页面{number}"
+name-taken = "已有同名的页面"
+name-missing = "请输入名称"
+too-fine = "这样会太小，手指难以按到。请先增大“整个停靠栏”的“厚度”"
+no-empty-column = "没有空列。请先缩小或删除磁贴"
+no-empty-row = "没有空行。请先缩小或删除磁贴"
+already-arranged = "已经排列整齐"
+arranged-moved = "已排列。放不下的 {count} 个磁贴已移动到“{name}”"
+arranged = "已排列"
+page-in-use = "“{page}”的“{button}”会打开此页面。请先更改它的目标"
+left = "左移"
+right = "右移"
+delete = "删除"
+delete-title = "删除页面"
+name = "页面名称"
+title = "页面"
+name-short = "名称"
+name-note = "也可以双击标签"
+order = "顺序"
+delete-page = "删除页面"
+last-page = "不能删除最后一个页面"
+delete-note = "其中的磁贴也会被删除"
+left-title = "将页面左移"
+right-title = "将页面右移"
+columns = "{count} 列"
+add-column = "添加列"
+delete-column = "删除列"
+rows = "{count} 行"
+add-row = "添加行"
+delete-row = "删除行"
+
+[picture-settings]
+not-picture = "不是图片文件。请选择 JPEG、PNG、SVG 等"
+file = "文件"
+folder = "文件夹"
+folder-note = "{note}（按磁贴可显示下一张）"
+always-shown = "始终显示在停靠栏上"
+shown = "显示的图片"
+nothing-to-adjust = "图片和磁贴的形状相同，无需调整"
+drag-to-adjust = "拖动图片进行调整"
+drag-to-adjust-all = "拖动图片进行调整。适用于文件夹中的所有图片"
+center = "恢复居中"
+center-title = "将图片位置恢复居中"
+position-title = "图片位置。用方向键移动"
+position = "位置"
+file-title = "图片 选择文件"
+folder-title = "图片 选择文件夹"
+
+[plugins]
+amazon-shows = "为“正在播放”补充 Amazon Music 没有提供给 Windows 的歌曲名、歌手和专辑封面。"
+amazon-needs = "请保持 Amazon Music 的通知为打开状态。正在使用 Amazon Music 的窗口时，可能无法补充"
+amazon-reads = "Windows 的通知，以及 Amazon Music 为通知存放的图片。读取通知的权限也包括其他应用的通知，但不会使用"
+amazon-sends = "无"
+claude-shows = "在“AI 智能体”中显示正在运行的对话。不显示用量。"
+claude-needs = "请放置“AI 智能体”磁贴。无论从哪里开始，这台电脑上正在运行的对话都会显示"
+claude-reads = "官方命令 claude agents 的结果。只读取标题、文件夹和状态，不读取对话内容。此外还会查看对话文件的更新时间和正在运行的程序名称"
+claude-sends = "无"
+codex-shows = "在“AI 智能体”中显示正在运行的对话，在“AI 用量”中显示用量。"
+codex-needs = "请安装 Codex 命令并登录，然后放置磁贴。会显示应用、终端和 VS Code 中的对话。等待许可时也会显示“进行中”"
+codex-reads = "官方命令 codex app-server 的结果。只读取标题（没有时为最初的请求）、文件夹、状态、开始对话的应用名称和用量，不读取后续对话"
+codex-sends = "无。用量由 Codex 命令向 OpenAI 查询"
+orca-shows = "在“AI 智能体”中显示 Orca 中的对话，在“AI 用量”中显示 Claude、Codex 等的用量。"
+orca-needs = "请运行 Orca，并放置磁贴"
+orca-reads = "官方命令 orca 的结果。包括标题、工作区名称、状态、最后的回复和用量。回复会全部接收，只显示放得下的部分"
+orca-sends = "无。用量由 Orca 从各公司获取"
+t3-shows = "在“AI 智能体”中显示 T3 Code 的对话，在“AI 用量”中显示 Claude 等的用量。"
+t3-needs = "请运行 T3 Code，并放置磁贴。已归档的对话不会显示"
+t3-reads = "这台电脑上的 T3 Code 的结果。包括标题、项目名称、状态和用量。会以“Skimado”的名称创建只读密钥，用完后删除"
+t3-sends = "无"
+title = "附加功能"
+intro = "只打开需要的功能。关闭的功能不会启动。"
+needs = "所需条件"
+reads = "读取的内容"
+sends = "向外发送的内容"
+close = "收起"
+details = "详细"
+tile-missing = "还没有显示 {name} 的磁贴"
+tile-missing-note = "从“＋ 磁贴”中添加{names}后，就会显示在停靠栏上"
+tile = "“{name}”"
+tile-or = "或"
+
+[themes]
+name-hint = "主题名称"
+overwrite-hint = "已有同名的主题。要替换请按“覆盖”"
+show-less = "收起"
+show-all = "查看全部（{count}）"
+theme = "主题 {text}"
+title = "主题"
+overwrite = "覆盖"
+save = "保存"
+name = "主题名称"
+import = "从文件导入"
+import-title = "从文件导入主题"
+save-current = "保存当前外观"
+save-current-note = "将颜色、质感、字体等保存为主题"
+add = "添加主题"
+export = "导出到文件"
+export-title = "将主题导出到文件"
+delete-confirm = "确认删除"
+delete = "删除"
+delete-note = "删除的主题无法恢复。当前外观不会改变"
+rename-note = "修改文字即可重命名"
+used-name = "当前主题的名称"
+used = "当前主题"
+file-dialog-failed = "无法显示选择导出位置的窗口: {error}"
+favorite = "{name} 收藏"
+overwrite-title = "覆盖主题"
+save-title = "保存主题"
+delete-title = "删除主题"
+delete-confirm-title = "确认删除主题"
+
+[tile]
+accent-color = "强调色"
+tile-color = "磁贴颜色"
+text-color = "文字颜色"
+no-calendar = "添加日历后，就会显示日程"
+no-product = "打开提供数据的产品后就会显示"
+nothing-yet = "还没有可显示的内容"
+brightness-note = "仅限支持 DDC/CI 的外接显示器。开启 HDR 时，有些显示器不会变化"
+brightness-monitors = "支持的显示器"
+drag-to-order = "拖动手柄可调整顺序"
+last-item = "最后一个不能关闭"
+order = "{name} 的顺序。用 ↑ 和 ↓ 更改"
+width = "宽度"
+no-room-right = "右边没有空位"
+height = "高度"
+no-room-below = "下边没有空位"
+size = "大小"
+colors = "此磁贴的颜色"
+colors-usual = "与整体相同"
+colors-own = "仅此磁贴"
+
+[view]
+general = "常规"
+look = "外观"
+dock = "停靠栏"
+dashboard = "仪表板"
+events = "日程"
+plugins = "附加功能"
+about = "关于"
+autostart-failed = "无法切换自动启动: {error}"
+press-keys = "请按下按键"
+dashboard-keys = "打开或关闭仪表板的按键 {label}"
+sent-keys = "发送的按键 {label}"
+keys-failed = "无法接收按键: {error}"
+key-unusable = "不能使用此按键。请使用 A～Z、0～9、F1～F24 等"
+open-failed = "无法打开设置文件"
+go-to = "前往“{place}”"
+undo = "撤销"
+redo = "重做"
+open-config = "打开设置文件"
+restore = "恢复到最后可用的设置"
+fix-or-restore = "改正并保存后，此窗口会自动恢复。如果不改正而直接恢复，当前文件的副本会以 config.broken.toml 等名称保存在同一文件夹中"
+fix = "改正并保存后，此窗口会自动恢复"
+
+[whole]
+bottom = "下"
+top = "上"
+left = "左"
+right = "右"
+dock = "整个停靠栏"
+position = "位置"
+dock-position = "停靠栏的位置"
+thickness = "厚度"
+dock-thickness = "停靠栏的厚度"
+slide = "滑入"
+bounce = "弹跳"
+no-animation = "无"
+set-keys = "设置按键"
+clear-keys-title = "清除打开或关闭仪表板的按键"
+clear-keys = "清除"
+dashboard-animation = "仪表板的动画"
+dashboard = "整个仪表板"
+animation = "打开和关闭的动画"
+keys = "打开和关闭的快捷键"
+keys-note = "使用任何应用时都有效"
+
+[media]
+unreadable = ["无法读取", "歌曲信息"]
+nothing = ["没有正在", "播放的歌曲"]
+
+[symbols]
+sounds = "声音和播放"
+places = "视频和直播"
+work = "联系和人"
+people = "文件和编辑"
+devices = "应用和电脑"
+marks = "窗口和箭头"
+other = "地点和生活"
+ue768 = ["播放", "开始 play"]
+ue769 = ["暂停", "停顿 pause"]
+ue71a = ["停止", "结束 stop"]
+ue892 = ["上一个", "上一首 返回 previous"]
+ue893 = ["下一个", "下一首 跳过 next"]
+ueb9e = ["快退", "倒带 rewind"]
+ueb9d = ["快进", "fast forward"]
+ue8b1 = ["随机播放", "乱序 shuffle"]
+ue8ee = ["重复", "循环 repeat"]
+ue767 = ["音量", "声音 扬声器 volume"]
+ue74f = ["静音", "音量 扬声器 关 mute"]
+ue720 = ["麦克风", "话筒 声音 录音 mic"]
+uf781 = ["麦克风静音", "话筒 关 mute mic"]
+ue7f6 = ["耳机", "声音 headphones"]
+ue95b = ["头戴式耳机", "麦克风 通话 headset"]
+ue7f5 = ["扬声器", "音箱 声音 speaker"]
+ue8d6 = ["音乐", "歌曲 音符 music"]
+ue93c = ["专辑", "歌曲 唱片 album"]
+ue9e9 = ["混音器", "均衡器 调节 mixer equalizer"]
+ue7c8 = ["录制", "录像 录音 record"]
+ue714 = ["摄像机", "视频 录像 video"]
+ue722 = ["相机", "照片 拍照 camera"]
+ue8aa = ["视频通话", "视频 会议 video call"]
+ue8b2 = ["电影", "视频 胶片 movie"]
+ue786 = ["视频", "播放 幻灯片 video"]
+ue7f4 = ["电视", "显示器 屏幕 tv monitor"]
+uec05 = ["直播", "信号 天线 广播 live"]
+ue7b3 = ["查看", "眼睛 显示 view eye"]
+ue931 = ["区域截图", "裁剪 截屏 屏幕 screenshot"]
+ueb9f = ["图片", "照片 图像 picture"]
+ue8b9 = ["照片", "图片 相册 photo"]
+ue81e = ["图层", "叠放 场景 layer"]
+ue717 = ["电话", "通话 拨打 phone"]
+ue778 = ["挂断", "电话 结束 hang up"]
+ue8bd = ["消息", "聊天 对话 message chat"]
+ue90a = ["气泡", "评论 对话 聊天 comment"]
+ue715 = ["邮件", "信 信封 mail"]
+ue77b = ["人", "联系人 用户 账户 person"]
+ue716 = ["两个人", "联系人 朋友 people"]
+ue902 = ["群组", "人 会议 团队 group"]
+uea8f = ["通知", "铃 铃铛 提醒 bell"]
+ue789 = ["公告", "喇叭 扩音器 宣传 megaphone"]
+ue72d = ["分享", "发送 共享 share"]
+ued54 = ["笑脸", "脸 表情 smile"]
+uf4aa = ["贴纸", "表情 sticker"]
+ue8e1 = ["赞", "好评 拇指 点赞 like"]
+ue8e0 = ["踩", "差评 拇指 dislike"]
+ueb51 = ["心形", "喜欢 收藏 heart"]
+ueb52 = ["实心心形", "喜欢 收藏 heart"]
+ue734 = ["星形", "收藏 star"]
+ue735 = ["实心星形", "收藏 star"]
+ue8b7 = ["文件夹", "文档 folder"]
+ue8a5 = ["文档", "文件 页面 document"]
+ue70f = ["编辑", "铅笔 写 笔 edit"]
+ue70b = ["便笺", "备忘 笔记 note"]
+ue82d = ["书", "词典 笔记本 book"]
+ue8fd = ["项目列表", "清单 列表 list"]
+ueadf = ["核对清单", "待办 任务 todo checklist"]
+ue9f9 = ["报告", "图表 表格 report"]
+ue74e = ["保存", "软盘 save"]
+ue74d = ["删除", "回收站 垃圾桶 delete trash"]
+ue8c8 = ["复制", "拷贝 copy"]
+ue77f = ["粘贴", "剪贴板 paste"]
+ue8c6 = ["剪切", "剪刀 cut"]
+ue7a7 = ["撤销", "取消 恢复 undo"]
+ue7a6 = ["重做", "前进 redo"]
+ue721 = ["搜索", "查找 放大镜 search"]
+ue749 = ["打印", "打印机 print"]
+ue8fe = ["扫描", "读取 scan"]
+ue71b = ["链接", "连接 链条 link"]
+ue896 = ["下载", "保存 下 download"]
+ue898 = ["上传", "发送 上 upload"]
+ue718 = ["固定", "图钉 pin"]
+ue8ec = ["标签", "价格 标记 tag"]
+ue790 = ["调色板", "颜色 绘画 设计 color"]
+ue771 = ["画笔", "笔刷 绘画 brush"]
+ue8c1 = ["翻译", "语言 英语 中文 translate"]
+ue71d = ["所有应用", "列表 菜单 apps"]
+ue8ef = ["计算器", "计算 calculator"]
+ue787 = ["日历", "日程 日期 calendar"]
+ue823 = ["时钟", "时间 clock"]
+ue916 = ["秒表", "计时器 时间 timer"]
+ue81c = ["历史记录", "最近 时间 history"]
+ue756 = ["终端", "命令 命令行 terminal"]
+ue943 = ["代码", "程序 开发 code"]
+uec7a = ["开发工具", "工具 螺丝刀 tools"]
+ue90f = ["扳手", "修理 工具 wrench repair"]
+ue713 = ["设置", "齿轮 settings"]
+ue7fc = ["游戏", "手柄 game"]
+uea86 = ["拼图", "扩展 插件 puzzle plugin"]
+ue9d9 = ["诊断", "波形 负载 性能 performance"]
+ue950 = ["CPU", "芯片 内存 chip"]
+ueda2 = ["磁盘", "驱动器 硬盘 保存 disk"]
+ue88e = ["U 盘", "驱动器 优盘 usb"]
+ue7f8 = ["笔记本电脑", "电脑 laptop"]
+ue977 = ["电脑", "台式机 主机 computer"]
+ue765 = ["键盘", "输入 打字 keyboard"]
+ue962 = ["鼠标", "输入 mouse"]
+ue701 = ["Wi-Fi", "无线 网络 wifi"]
+ue702 = ["蓝牙", "无线 bluetooth"]
+ue72e = ["锁定", "锁 lock"]
+ue785 = ["解锁", "锁 unlock"]
+ue8d7 = ["钥匙", "密码 密钥 key"]
+uea18 = ["盾牌", "保护 安全 shield security"]
+ue83f = ["电池", "充电 电量 battery"]
+ue7e8 = ["电源", "关机 关 power"]
+uf3b1 = ["退出", "注销 门 出口 exit"]
+ue72c = ["刷新", "重新加载 重启 更新 refresh"]
+ue740 = ["全屏", "最大化 放大 full screen"]
+ue8a7 = ["新窗口", "打开 open"]
+ue7c4 = ["任务视图", "窗口 切换 task view"]
+ue8a9 = ["网格", "磁贴 列表 格子 grid"]
+ue700 = ["菜单", "三条线 列表 menu"]
+ue711 = ["关闭", "叉 删除 close"]
+ue710 = ["添加", "加号 增加 add"]
+ue73e = ["对勾", "完成 是 check"]
+ue72b = ["左", "箭头 返回 left back"]
+ue72a = ["右", "箭头 前进 right"]
+ue74a = ["上", "箭头 up"]
+ue74b = ["下", "箭头 down"]
+ue8ab = ["交换", "切换 箭头 swap"]
+ue8cb = ["排序", "上下 顺序 箭头 sort"]
+ue7ad = ["旋转", "转动 rotate"]
+ue80f = ["主页", "家 首页 home"]
+ue774 = ["网页", "地球 浏览器 互联网 web browser"]
+ue753 = ["云", "天气 云端 cloud"]
+ue706 = ["太阳", "白天 亮度 天气 晴 sun brightness"]
+ue708 = ["月亮", "夜晚 晚安 暗 moon night"]
+ue9ca = ["温度", "天气 温度计 temperature"]
+ue82f = ["灯泡", "照明 灯 灵感 light"]
+ue945 = ["闪电", "电 雷 快速 lightning"]
+ue707 = ["地图", "地点 位置 map"]
+ue804 = ["汽车", "出行 驾驶 car"]
+ue7c0 = ["火车", "出行 地铁 车站 train"]
+ue709 = ["飞机", "旅行 出行 airplane"]
+ue7bf = ["购物车", "购物 cart"]
+ue719 = ["商店", "购物 袋子 店铺 shop"]
+ue8c7 = ["银行卡", "付款 钱 信用卡 card"]
+uec32 = ["咖啡", "休息 杯子 coffee"]
+ue95e = ["健康", "心率 心 health"]
+ue7be = ["学习", "学校 帽子 study"]
+ue731 = ["大楼", "公司 工作 建筑 office"]
+ue7c1 = ["旗帜", "标记 flag"]
+uf272 = ["靶子", "目标 target"]
+uf4a5 = ["闪光", "新 魔法 AI sparkle"]
+ue7ba = ["警告", "注意 三角 warning"]
+ue897 = ["帮助", "问题 问号 help"]
+
+[holidays]
+substitute = "补休日"
+between = "国民休息日"
+new-year = "元旦"
+coming-of-age = "成人节"
+foundation = "建国纪念日"
+emperor = "天皇诞生日"
+vernal-equinox = "春分日"
+showa = "昭和日"
+constitution = "宪法纪念日"
+greenery = "绿之日"
+children = "儿童节"
+marine = "海之日"
+mountain = "山之日"
+aged = "敬老日"
+autumnal-equinox = "秋分日"
+sports = "体育日"
+culture = "文化日"
+labor = "勤劳感谢日"

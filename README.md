@@ -36,7 +36,7 @@ Skimado はサブモニターの端に細いドックを置いて、よく使う
 
 <img src="docs/images/pages.webp" width="100%" alt="ドックの3つのページ。1つ目はアプリのボタンと再生中の曲と音量と時計、2つ目は AI エージェントと使用量と予定、3つ目はカレンダーと PC のリソースとタイマー">
 
-ドックは何ページかに分けられて、左右のスワイプで切り替わります。上の画像は、3ページ分を縦に並べたものです。置けるタイルは10種類で、大きさ、位置、枚数は自由に決められます。
+ドックは何ページかに分けられて、左右のスワイプで切り替わります。上の画像は、3ページ分を縦に並べたものです。置けるタイルは13種類で、大きさ、位置、枚数は自由に決められます。
 
 <details>
 <summary><b>タイルの一覧</b></summary>
@@ -277,7 +277,7 @@ Amazon Music の追加機能には、Windows の通知を読む許可が必要�
 
 ## 今の制限
 
-- 画面の言語は、日本語と英語です。Windows の表示言語に合わせ、設定画面の「全般」でも選べます。英語は AI で訳したものです。不自然な所があれば、 [Issue](https://github.com/blackflame7983/skimado/issues) で教えてください。
+- 画面の言語は、日本語、英語、中国語（簡体字）です。Windows の表示言語に合わせ、設定画面の「全般」でも選べます。英語と中国語は AI で訳したものです。不自然な所があれば、[Issue](https://github.com/blackflame7983/skimado/issues) で教えてください。
 - モニターが1台だけのときは、ドックの代わりに設定画面が開きます。「表示するモニター」で「メインモニター」を選ぶとドックが出ます。
 - 管理者として動いているアプリにはキーを送れません。ゲームによっては、送ったキーが無視されることがあります。
 - 画面のいちばん端からスワイプすると、Windows のスタートや通知が先に開きます。少し内側から始めてください。
@@ -320,4 +320,4 @@ Skimado は個人で作っているアプリで、Microsoft、Google、Amazon、
 
 Skimado is a dock and widget board for Windows 11 that sits at the edge of your second screen. You can tap it, swipe it, or open the full dashboard, and the window you are typing in stays in front, because the dock never takes focus. (An app you launch from it does come to the front.) It reserves its own strip of the screen so maximized windows do not overlap it, and gives that space back when it exits.
 
-It is written in Rust with GPUI, has no web view, and uses about 20 MB of memory at rest. It does not collect anything about how you use it. The interface is Japanese only for now, and there is no installer yet, so you need to [build it from source](#はじめる). MIT licensed.
+It is written in Rust with GPUI, has no web view, and uses about 20 MB of memory at rest. It does not collect anything about how you use it. The interface is available in English, Japanese, and Simplified Chinese. There is no installer yet, so you need to [build it from source](#はじめる). MIT licensed.

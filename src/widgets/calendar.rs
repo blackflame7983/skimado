@@ -255,6 +255,8 @@ fn color(date: Date, holidays: bool, theme: &Theme) -> Rgba {
 
 #[cfg(test)]
 mod tests {
+    use std::thread;
+
     use super::super::schedule::State;
     use super::{
         super::part::{
@@ -556,20 +558,26 @@ mod tests {
 
     #[test]
     fn dots_never_stick_out_or_overlap() {
-        for theme in themes() {
+        let check_all = |(year, month, day)| {
             let many: Vec<_> = (1..=31)
                 .flat_map(|day| (0..3).map(move |c| (day, c)))
                 .collect();
             let schedule = schedule(&many, 3);
-            for tile in tiles() {
-                for (year, month, day) in [(2026, 12, 20), (2026, 5, 31), (2026, 2, 11)] {
-                    let time = on(year, month, day, SUNDAY);
+            let time = on(year, month, day, SUNDAY);
+            for theme in themes() {
+                for tile in tiles() {
                     let parts = super::parts(time, true, true, &schedule, tile, &theme);
                     assert!(!parts.is_empty());
                     check(&parts, tile, &theme);
                 }
             }
-        }
+        };
+        // 部品がいちばん多く、時間がかかる。言語はスレッドごとなので、月ごとに同時に動かせる。
+        thread::scope(|scope| {
+            for date in [(2026, 12, 20), (2026, 5, 31), (2026, 2, 11)] {
+                scope.spawn(move || check_all(date));
+            }
+        });
     }
 
     /// 厚さ 240 px のドックでは、6行の月も、ほかの月と同じように並べる。

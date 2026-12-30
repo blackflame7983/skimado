@@ -15,16 +15,19 @@ pub enum Language {
     Japanese,
     #[serde(rename = "en")]
     English,
+    #[serde(rename = "zh-CN")]
+    SimplifiedChinese,
 }
 
 impl Language {
-    pub const ALL: [Self; 2] = [Self::Japanese, Self::English];
+    pub const ALL: [Self; 3] = [Self::Japanese, Self::English, Self::SimplifiedChinese];
 
-    /// 設定ファイルに書く名前。
+    /// 設定ファイルに書く名前。`gpui-kit` の言語の名前も同じ。
     pub fn key(self) -> &'static str {
         match self {
             Self::Japanese => "ja",
             Self::English => "en",
+            Self::SimplifiedChinese => "zh-CN",
         }
     }
 
@@ -33,6 +36,7 @@ impl Language {
         match self {
             Self::Japanese => "日本語",
             Self::English => "English",
+            Self::SimplifiedChinese => "简体中文",
         }
     }
 }

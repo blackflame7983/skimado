@@ -1,0 +1,269 @@
+# Skimado 的设置。
+# 修改并保存后会立即生效。如果有错误，在改正之前停靠栏会保持原来的画面，并显示行号。
+
+version = 1
+
+# 界面语言: ja / en / zh-CN。如果不写，则跟随 Windows 的显示语言。
+# language = "zh-CN"
+
+[monitor]
+select = "auto"                     # 支持触摸的副显示器。没有时，选择较小的副显示器。"primary" 是主显示器。按名称选择时写 { name = "显示器名称" }
+
+[dock]
+edge = "bottom"                     # bottom / top / left / right
+thickness = 240                     # 距屏幕边缘的厚度。太小会出错
+grid = { columns = 12, rows = 2 }   # 列数和行数，最多各 24
+
+# 使用任何应用时都能打开或关闭仪表板的按键。要使用时，请删除下面 2 行的 #。
+# [hotkeys]
+# dashboard = "Ctrl+Alt+D"
+
+# 用手指轻扫，或用鼠标拖动的操作。不用的请设为 false。
+# 停靠栏在左边或右边时，上下轻扫切换页面，左右轻扫打开或关闭仪表板。
+[swipe]
+pages = true                        # 左右轻扫，切换页面
+dashboard = true                    # 从停靠栏向上轻扫，打开仪表板。向下轻扫则关闭
+wheel = true                        # 转动鼠标滚轮，切换页面
+
+# 外观。每一项都可以省略。
+[look]
+# 深色: gray / black / navy / forest / sunset / coffee
+# 浅色: white / mist / paper / wisteria / sakura
+# 用阴影突出: clay（浅）/ slate（深）   透出壁纸: dawn（晨）/ night（夜）
+colors = "gray"
+# background = "#17181A"            # 停靠栏颜色。省略时由 colors 决定。下面 3 项也一样
+# tile = "#26282C"                  # 磁贴颜色。条和较淡的文字也会随之变化
+# text = "#F2F2F2"                  # 文字颜色。如果只写 tile，会自动选择易读的颜色
+# accent = "#5B9DFF"                # 强调色。用于条、今天的圆圈、按下的磁贴
+# material = "flat"                 # flat（单色）/ soft（用阴影突出）/ glass（透出壁纸）。省略时与 colors 相配
+# font = "Microsoft YaHei UI"       # 字体。省略时为 Microsoft YaHei UI
+icons = "plain"                     # 按钮图标。plain（原样）/ plate（放在相同形状的背景上）
+radius = 8                          # 圆角，0 到 24。省略时与 colors 相配
+gap = 12                            # 磁贴之间的间距，4 到 24
+smooth = true                       # 让 CPU 等的条平滑变化。设为 false 时，每秒变化一次
+
+# 附加功能，供需要的人使用。关闭的功能不会启动。
+[plugins]
+amazon_music = false                # 从通知中补充 Amazon Music 没有提供给 Windows 的歌曲名、歌手和专辑封面
+claude_code = false                 # 在 "agents" 中显示这台电脑上 Claude Code 的状态
+codex = false                       # 在 "agents" 中显示 Codex 的状态，在 "usage" 中显示用量
+orca = false                        # 在 "agents" 中显示 Orca 中智能体的状态，在 "usage" 中显示各产品的用量
+t3_code = false                     # 在 "agents" 中显示 T3 Code 对话的状态，在 "usage" 中显示各产品的用量
+assistant = false                   # 让连接后的 Claude Code 或 Codex 可以更改磁贴的布局和主题
+
+# 每个 [[pages]] 是一个页面。启动时显示第一个页面。
+[[pages]]
+id = "main"                         # 按钮打开此页面时使用的名称
+
+# 每个 [[pages.tiles]] 是一个磁贴，放在它上面最近的 [[pages]] 中。
+# widget 可以是以下 13 种。停靠栏和仪表板上都可以放任意多个。
+#   "button"    按下后执行操作的按钮
+#   "media"     正在播放的歌曲及其操作
+#   "volume"    整体音量，以及正在播放声音的各个应用的音量
+#   "microphone"  麦克风的开和关。按一下切换，打开时滑动可更改音量
+#   "brightness"  各显示器的亮度，滑动可更改。仅限支持 DDC/CI 的外接显示器。
+#                 开启 HDR 时，有些显示器不会变化
+#   "clock"     时间和日期
+#   "timer"     计时器。所有计时器磁贴显示的是同一个
+#   "calendar"  本月的日历。也可以显示日本节假日
+#   "events"    接下来的日程。在设置的“日程”中添加日历后显示
+#   "picture"   喜欢的图片。选择文件夹时，会轮流显示其中的图片。可以在设置中选择
+#   "system"    CPU、GPU、内存等的使用情况
+#   "agents"    AI 智能体的状态。在 [plugins] 中打开产品后显示
+#   "usage"     AI 产品的用量。在 [plugins] 中打开 codex、orca 或 t3_code 后显示
+# 除 "button" 外，内容会适应 span 的大小。不能写 label、icon、action。
+# 可以改写以下项目。省略时，使用这里写的值。
+#   "media"     artwork = true      显示专辑封面
+#   "clock"     date = true         显示日期
+#               seconds = false     显示秒
+#   "timer"     minutes = [3, 5, 10, 25]    按下即可开始的分钟数。放不下时从后面开始省略
+#   "calendar"  holidays = true     显示日本节假日的颜色和名称
+#               events = true       在有日程的日期上，用日历的颜色显示圆点
+#   "events"    location = true     显示地点
+#   "picture"   path = 'C:\Pictures\cat.png'   图片，或者放有图片的文件夹。省略时不显示任何内容
+#               fit = "cover"       cover（填满磁贴）/ contain（完整显示）/ repeat（像花纹一样平铺）
+#               align = [50, 50]    形状不同时的位置，依次为左右和上下。0 是左和上，100 是右和下
+#               every = 10          选择文件夹时，切换到下一张的分钟数，0.5 到 1440
+#               shuffle = false     选择文件夹时，随机显示图片
+#   "agents"    replies = true      显示最后回复的开头
+#   "usage"     show = ["claude", "codex", "antigravity", "grok", "cursor"]   按顺序写要显示的产品
+# 任何磁贴都可以单独设置颜色。省略的颜色与其他磁贴相同。
+#   accent = "#5B9DFF", background = "#26282C", text = "#F2F2F2"
+[[pages.tiles]]
+widget = "button"
+pos = [1, 1]                        # 列和行。左上角是 [1, 1]
+span = [1, 2]                       # 宽和高。省略时为 [1, 1]
+label = "记事本"
+action = { type = "launch", path = 'C:\Windows\System32\notepad.exe' }
+# 省略 icon 时，使用打开内容的图标。用 ' ' 括起来时，路径中的 \ 可以直接写。
+# 省略 action 时，按下后什么也不做。
+# action = { type = "next_page" } 是前往下一页的按钮。最后一页之后回到第一页。
+
+[[pages.tiles]]
+widget = "button"
+pos = [2, 1]
+span = [1, 2]
+label = "下载"
+action = { type = "launch", path = 'C:\Windows\explorer.exe', args = ["shell:Downloads"] }
+
+[[pages.tiles]]
+widget = "button"
+pos = [3, 1]
+span = [1, 2]
+label = "设置"
+icon = { glyph = "E713" }           # Segoe Fluent Icons 的编号。使用图片时写 { file = '路径' }
+action = { type = "settings" }       # 打开 Skimado 的设置
+
+[[pages.tiles]]
+widget = "button"
+pos = [4, 1]
+label = "截图"
+icon = { glyph = "E722" }
+action = { type = "keys", keys = "Win+Shift+S" }
+
+[[pages.tiles]]
+widget = "button"
+pos = [4, 2]
+label = "音乐"
+icon = { glyph = "E8D6" }
+action = { type = "page", to = "music" }
+
+[[pages.tiles]]
+widget = "button"
+pos = [5, 1]
+span = [1, 2]
+label = "仪表板"
+icon = { glyph = "F246" }
+action = { type = "dashboard" }     # 在整个屏幕上打开下面的 [dashboard]。再按一次关闭
+
+# 正在播放的歌曲，以及上一首、播放或暂停、下一首。磁贴较小时，先省略专辑封面，再省略上一首和下一首。
+[[pages.tiles]]
+widget = "media"
+pos = [8, 1]
+span = [5, 2]
+
+[[pages]]
+id = "music"
+grid = { columns = 6, rows = 1 }    # 仅此页面的列数和行数。省略时使用 [dock] 的 grid
+
+[[pages.tiles]]
+widget = "button"
+pos = [1, 1]
+label = "返回"
+icon = { glyph = "E72B" }
+action = { type = "page", to = "main" }
+
+[[pages.tiles]]
+widget = "button"
+pos = [2, 1]
+span = [2, 1]
+label = "播放/暂停"
+icon = { glyph = "E768" }
+action = { type = "keys", keys = "PlayPause" }
+
+[[pages.tiles]]
+widget = "button"
+pos = [4, 1]
+label = "静音"
+icon = { glyph = "E74F" }
+action = { type = "keys", keys = "Mute" }
+
+# 仪表板会保留停靠栏，占满显示器的其余部分。
+# 页面的写法与 [[pages]] 相同。不能与 [[pages]] 的页面相互切换。
+[dashboard]
+animation = "slide"                 # slide / bounce / none（立即切换）
+grid = { columns = 12, rows = 6 }
+
+[[dashboard.pages]]
+id = "board"
+
+# 时间的格式和一周的第一天，与 Windows 的设置相同。
+[[dashboard.pages.tiles]]
+widget = "clock"
+pos = [1, 1]
+span = [4, 2]
+
+[[dashboard.pages.tiles]]
+widget = "calendar"
+holidays = false                    # 设为 true 时显示日本节假日
+pos = [1, 3]
+span = [4, 4]
+
+# 在 show 中按顺序写要显示的内容。省略时为以下 4 项。
+#   "cpu", "gpu", "memory", "vram"
+#   "network"   下载和上传速度
+#   "disk"      Windows 所在驱动器的空间。其他驱动器写成 "disk:D"
+[[dashboard.pages.tiles]]
+widget = "system"
+pos = [5, 1]
+span = [4, 3]
+show = ["cpu", "gpu", "memory", "vram"]
+
+[[dashboard.pages.tiles]]
+widget = "media"
+pos = [5, 4]
+span = [4, 3]
+
+[[dashboard.pages.tiles]]
+widget = "button"
+pos = [9, 1]
+span = [2, 2]
+label = "静音"
+icon = { glyph = "E74F" }
+action = { type = "keys", keys = "Mute" }
+
+[[dashboard.pages.tiles]]
+widget = "button"
+pos = [11, 1]
+span = [2, 2]
+label = "调低音量"
+icon = { glyph = "E993" }
+action = { type = "keys", keys = "VolumeDown" }
+
+[[dashboard.pages.tiles]]
+widget = "button"
+pos = [9, 3]
+span = [2, 2]
+label = "调高音量"
+icon = { glyph = "E995" }
+action = { type = "keys", keys = "VolumeUp" }
+
+[[dashboard.pages.tiles]]
+widget = "button"
+pos = [11, 3]
+span = [2, 2]
+label = "显示器设置"
+icon = { glyph = "E7F4" }
+action = { type = "launch", path = "ms-settings:display" }
+
+[[dashboard.pages.tiles]]
+widget = "button"
+pos = [9, 5]
+span = [2, 2]
+label = "声音"
+icon = { glyph = "E9E9" }
+action = { type = "launch", path = "ms-settings:sound" }
+
+[[dashboard.pages.tiles]]
+widget = "button"
+pos = [11, 5]
+span = [2, 2]
+label = "任务管理器"
+icon = { glyph = "E9D9" }
+action = { type = "keys", keys = "Ctrl+Shift+Esc" }
+
+# 读取日程的日历。请在设置的“日程”中添加。
+# 网址会加密，因此不能在此文件中手动填写。添加后，会在 [plugins] 之后写成这样。
+#   [[calendars]]
+#   name = "工作"                     # 在设置中用来区分的名称。不会显示在停靠栏上
+#   color = "#5B9DFF"                 # 省略时，按添加的顺序选择颜色
+#   url = "protected:AQAAANCM..."     # 只有这台电脑上的此用户才能解密
+# 之后，日程会显示在 widget = "events" 的磁贴上，并以圆点显示在 "calendar" 磁贴上。
+
+# 可以写在 keys 和 [hotkeys] 中的按键
+#   修饰键: Ctrl, Shift, Alt, Win
+#   输入: A-Z, 0-9, F1-F24, Enter, Esc, Tab, Space, Backspace
+#   移动: Up, Down, Left, Right, Home, End, PageUp, PageDown, Insert, Delete
+#   音乐: PlayPause, NextTrack, PreviousTrack, VolumeUp, VolumeDown, Mute
+# keys 也可以写成依次按下的列表，例如 keys = ["Ctrl+K", "Ctrl+S"]。
+# [hotkeys] 需要 Ctrl、Alt、Win 中的一个。F1-F11 和 F13-F24 可以单独使用。

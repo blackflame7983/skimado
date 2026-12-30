@@ -13,10 +13,14 @@ pub fn follow(chosen: Option<Language>) -> bool {
 }
 
 /// Windows の言語の番号 `id` に合う言語。訳していない言語なら、英語。
+///
+/// 繁体字の中国語も、英語にする。簡体字とは、字も言葉も違う。
 fn nearest(id: u16) -> Language {
     // 下の 10 ビットが言語で、残りが地域。
-    match id & 0x3ff {
-        0x11 => Language::Japanese,
+    match (id & 0x3ff, id >> 10) {
+        (0x11, _) => Language::Japanese,
+        // 地域なし、中国、シンガポール。
+        (0x04, 0 | 2 | 4) => Language::SimplifiedChinese,
         _ => Language::English,
     }
 }
@@ -32,6 +36,14 @@ mod tests {
             (0x0409, Language::English),
             (0x0809, Language::English),
             (0x040c, Language::English),
+            (0x0804, Language::SimplifiedChinese),
+            (0x1004, Language::SimplifiedChinese),
+            (0x0004, Language::SimplifiedChinese),
+            // 台湾、香港、マカオ、地域のない繁体字。
+            (0x0404, Language::English),
+            (0x0c04, Language::English),
+            (0x1404, Language::English),
+            (0x7c04, Language::English),
         ] {
             assert_eq!(nearest(id), language, "{id:x}");
         }

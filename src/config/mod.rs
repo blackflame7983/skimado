@@ -52,6 +52,7 @@ pub use self::{
 /// 設定ファイルがないときに書き出す例。`example` が、今の言語のものを選ぶ。
 pub const EXAMPLE: &str = include_str!("example.toml");
 const ENGLISH_EXAMPLE: &str = include_str!("example.en.toml");
+const CHINESE_EXAMPLE: &str = include_str!("example.zh-CN.toml");
 
 /// 検証済みの設定。既定は、タイルのないページが1つだけ。
 #[derive(Debug, Default, PartialEq)]
@@ -568,6 +569,7 @@ fn example() -> &'static str {
     match text::language() {
         Language::Japanese => EXAMPLE,
         Language::English => ENGLISH_EXAMPLE,
+        Language::SimplifiedChinese => CHINESE_EXAMPLE,
     }
 }
 
@@ -610,15 +612,19 @@ mod tests {
             strip(&mut value);
             value
         };
-        assert_eq!(values(ENGLISH_EXAMPLE), values(EXAMPLE));
-        assert_eq!(
-            ENGLISH_EXAMPLE.lines().count(),
-            EXAMPLE.lines().count() + 1,
-            "説明の行も同じ。祝日の行だけが多い"
-        );
-        parse(ENGLISH_EXAMPLE, Path::new("")).unwrap();
-        let is_japanese = |letter: char| ('\u{3000}'..='\u{9fff}').contains(&letter);
-        assert!(!ENGLISH_EXAMPLE.contains(is_japanese));
+        for example in [ENGLISH_EXAMPLE, CHINESE_EXAMPLE] {
+            assert_eq!(values(example), values(EXAMPLE));
+            assert_eq!(
+                example.lines().count(),
+                EXAMPLE.lines().count() + 1,
+                "説明の行も同じ。祝日の行だけが多い"
+            );
+            parse(example, Path::new("")).unwrap();
+            let is_kana = |letter: char| ('\u{3041}'..='\u{30ff}').contains(&letter);
+            assert!(!example.contains(is_kana));
+        }
+        let is_wide = |letter: char| ('\u{3000}'..='\u{9fff}').contains(&letter);
+        assert!(!ENGLISH_EXAMPLE.contains(is_wide));
     }
 
     #[test]
