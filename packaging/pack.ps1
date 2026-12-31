@@ -36,6 +36,18 @@ $programs = $packages.targets | Where-Object kind -eq 'bin' | ForEach-Object nam
 
 cargo build --release --locked
 
+# どちらも、この PC で動かしても気づけない。
+$forbidden = 'VCRUNTIME140', 'MSVCP140', $env:USERPROFILE
+foreach ($program in $programs) {
+    $bytes = [IO.File]::ReadAllBytes("$PWD\target\release\$program.exe")
+    $text = [Text.Encoding]::Latin1.GetString($bytes)
+    foreach ($word in $forbidden) {
+        if ($text.Contains($word, [StringComparison]::OrdinalIgnoreCase)) {
+            throw "$program.exe に、入ってはいけない「$word」があります"
+        }
+    }
+}
+
 $out = 'target\msix'
 $files = "$out\files"
 if (Test-Path $files) { Remove-Item $files -Recurse }

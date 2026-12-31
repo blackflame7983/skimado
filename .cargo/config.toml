@@ -1,0 +1,4 @@
+# C のランタイム（VCRUNTIME140.dll）を、実行ファイルに入れる。Windows には初めから入っていないので、
+# 入れないと、ほかのアプリがそれを入れていない PC では起動できない。
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]
