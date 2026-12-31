@@ -68,9 +68,11 @@ Skimado 会在电脑中保留运行记录（日志），不会发送给开发者
 
 ## 与外部通信时
 
-Skimado 在使用日历时，以及检查和安装更新时，会与外部通信。
+Skimado 在以下 3 种情况下会与外部通信。
 
 **使用日历时**，会连接网址的提供方（例如 Google）来读取日程，包括在设置窗口中添加或确认网址时，以及添加之后重新读取日程时。对方会收到通信所需的信息，例如 IP 地址。
+
+**选择了网络上的位置时**，为了读取图标和图片，也会连接那台电脑或 NAS。
 
 **更新**只有从 Microsoft Store 安装时才会检查：启动时、之后每 6 小时，以及打开“关于”时。通信由 Windows 的 Microsoft Store 进行，对方是 Microsoft。这项检查不会向开发者发送任何内容。Microsoft Store 也可能会自动更新。
 
@@ -124,3 +126,5 @@ Microsoft 收集的信息按照 [Microsoft 隐私声明](https://www.microsoft.c
 ## 联系方式
 
 请使用[联系表单](https://www.kuro7983.com/contact)。表单中填写的信息如何处理，请看[网站的隐私政策](https://www.kuro7983.com/privacy)。
+
+也可以在 [GitHub Issues](https://github.com/blackflame7983/skimado/issues) 报告问题。所有人都能看到，请不要填写个人信息。
