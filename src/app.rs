@@ -52,6 +52,8 @@ pub enum AppEvent {
     CoverInvalidated(CoverHint),
     /// Store に、更新があるか。
     UpdateChecked(bool),
+    /// 更新の札が押されて、閉じた。
+    UpdateClosed,
     /// ドックの位置か重なり順が変わった。
     WindowPosChanged,
     /// ドックが活性化したか、非活性になった。
@@ -134,7 +136,7 @@ pub async fn run(
         media: None,
         music: Music::new(events.clone()),
         hotkey: None,
-        update_told: None,
+        update_closed: None,
         _updates: watch_updates(events.clone(), cx),
         events,
         window,
@@ -168,6 +170,7 @@ pub async fn run(
                 dock.open_settings(Some(Source::Update), cx);
             }
             (AppEvent::UpdateChecked(is_found), _) => dock.tell_update(is_found, cx),
+            (AppEvent::UpdateClosed, _) => dock.update_closed = Some(Instant::now()),
             (AppEvent::OpenSettings(source), _) => dock.open_settings(source, cx),
             (AppEvent::Tray(TrayCommand::Quit), _) => cx.update(|cx| cx.quit()),
             (AppEvent::Tray(TrayCommand::RefreshCalendars), _) => {
@@ -329,8 +332,8 @@ struct Dock {
     music: Music,
     /// 設定にあって、登録できたときだけある。
     hotkey: Option<(KeyChord, Hotkey)>,
-    /// 更新の札を、最後に出した時刻。
-    update_told: Option<Instant>,
+    /// 更新の札が、最後に閉じられた時刻。
+    update_closed: Option<Instant>,
     _updates: Task<()>,
     events: Sender<AppEvent>,
     window: DockWindow,
@@ -355,11 +358,11 @@ impl Dock {
     /// 更新があれば、トレイのメニューと、ドックの札で知らせる。
     fn tell_update(&mut self, is_found: bool, cx: &mut AsyncApp) {
         tray::offer_update(is_found);
-        let is_resting = |told: Instant| told.elapsed() < UPDATE_REST;
-        if is_found && self.update_told.is_some_and(is_resting) {
+        let is_resting = |closed: Instant| closed.elapsed() < UPDATE_REST;
+        if is_found && self.update_closed.is_some_and(is_resting) {
             return;
         }
-        self.update_told = is_found.then(Instant::now);
+        self.update_closed = None;
         // 失敗するのは、終了中でウィンドウがないときだけ。
         let _ = self
             .view

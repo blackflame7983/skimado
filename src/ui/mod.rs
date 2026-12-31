@@ -929,6 +929,7 @@ impl DockView {
                     }
                     Some((News::Update, _)) => {
                         self.offer_update(false, cx);
+                        self.send(AppEvent::UpdateClosed);
                         AppEvent::OpenSettings(Some(Source::Update))
                     }
                     None => return,

@@ -397,8 +397,9 @@ fn update_plate_opens_the_settings_or_closes(cx: &mut TestAppContext) {
         (screen.sent(), is_shown)
     };
     open(&mut screen);
-    assert_eq!(click(&mut screen, close), (vec![], false));
+    let closed = "UpdateClosed".to_owned();
+    assert_eq!(click(&mut screen, close), (vec![closed.clone()], false));
     open(&mut screen);
-    let sent = vec!["OpenSettings(Some(Update))".to_owned()];
+    let sent = vec![closed, "OpenSettings(Some(Update))".to_owned()];
     assert_eq!(click(&mut screen, act), (sent, false));
 }
