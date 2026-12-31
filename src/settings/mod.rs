@@ -24,6 +24,8 @@ mod plugins;
 mod preview;
 pub mod style;
 mod symbols;
+#[cfg(test)]
+mod tests;
 mod themes;
 mod tile;
 mod view;

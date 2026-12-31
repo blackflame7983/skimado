@@ -354,13 +354,15 @@ impl Settings {
             false => folded,
         };
         let mut all = self.cards();
+        let count = shown.len();
         let cards: Vec<_> = shown
             .into_iter()
             .filter_map(|key| {
                 let index = all.iter().position(|card| card.key == key)?;
                 Some(all.swap_remove(index))
             })
-            .map(|card| {
+            .enumerate()
+            .map(|(at, card)| {
                 let Card {
                     key,
                     name,
@@ -371,7 +373,7 @@ impl Settings {
                 let is_used = used.as_ref() == Some(&key);
                 let star = star(format!("star-{key}"), &name, is_favorite, window, cx);
                 let id = format!("theme-{key}");
-                let card = theme_card(id, name, look, is_used, side, window, cx);
+                let card = theme_card(id, name, look, (at, is_used), side, window, cx);
                 let card = card.on_click(cx.listener(move |settings, _, window, cx| {
                     settings.pick_theme(file.clone(), look, window, cx);
                 }));
@@ -416,7 +418,13 @@ impl Settings {
         let chosen = chosen.map(|theme| card([self.chosen_row(theme, window, cx)]).mt(px(12.)));
         div()
             .child(head)
-            .child(div().flex().flex_wrap().gap(CARD_GAP).children(cards))
+            .child(
+                parts::one_of(div(), text::themes::title(), count)
+                    .flex()
+                    .flex_wrap()
+                    .gap(CARD_GAP)
+                    .children(cards),
+            )
             .children(reason.map(|reason| parts::problem(reason).mt(px(6.))))
             .children(chosen)
     }
@@ -587,12 +595,12 @@ fn buttons(buttons: impl IntoIterator<Item = Div>) -> Div {
         .children(buttons)
 }
 
-/// 見本と名前の札。
+/// 見本と名前の札。`at` は、何番目か。
 fn theme_card(
     id: String,
     name: SharedString,
     look: Look,
-    is_chosen: bool,
+    (at, is_chosen): (usize, bool),
     width: Pixels,
     window: &mut Window,
     cx: &mut Context<Settings>,
@@ -621,7 +629,7 @@ fn theme_card(
                 .when(is_chosen, |name| name.font_weight(FontWeight::SEMIBOLD))
                 .child(name.clone()),
         );
-    parts::option(pressable(id, name, face, window, cx), is_chosen).h_auto()
+    parts::option(pressable(id, name, face, window, cx), at, is_chosen).h_auto()
 }
 
 /// 札の右下に重ねる、お気に入りの星。

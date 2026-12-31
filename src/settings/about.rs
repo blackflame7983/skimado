@@ -153,7 +153,7 @@ fn head() -> Div {
     let name = div()
         .text_size(style::TITLE)
         .font_weight(FontWeight::SEMIBOLD)
-        .child("Skimado");
+        .child(parts::spoken("Skimado"));
     let version = small(text::about::version(env!("CARGO_PKG_VERSION")));
     div()
         .flex()
@@ -168,7 +168,7 @@ fn head() -> Div {
                 .min_w_0()
                 .child(name)
                 .child(version.mt(px(2.)))
-                .child(div().mt(px(8.)).child(text::about::motto())),
+                .child(div().mt(px(8.)).child(parts::spoken(text::about::motto()))),
         )
 }
 

@@ -1,14 +1,14 @@
 //! 設定画面の部品。動きとキーボードの操作は `gpui-kit` に任せ、見た目をここで決める。
 
-use std::{ops::RangeInclusive, rc::Rc, time::Duration};
+use std::{cell::Cell, ops::RangeInclusive, rc::Rc, time::Duration};
 
 use gpui::{
     AccessibleAction, Animation, AnimationElement, AnimationExt as _, App, AppContext as _, Bounds,
     Context, Div, ElementId, Entity, FocusHandle, Focusable as _, FontWeight, Hsla,
-    InteractiveElement as _, IntoElement, ParentElement as _, Pixels, Point, Rgba, Role,
-    SharedString, StatefulInteractiveElement as _, Styled, Subscription, Text, Window, div,
-    ease_out_quint, hsla, linear_color_stop, linear_gradient, point, prelude::FluentBuilder as _,
-    px, relative, size,
+    InteractiveElement as _, IntoElement, KeyUpEvent, Keystroke, ParentElement, Pixels,
+    PlatformInput, Point, Rgba, Role, SharedString, Stateful, StatefulInteractiveElement, Styled,
+    Subscription, Text, Window, accesskit::Live, canvas, div, ease_out_quint, hsla,
+    linear_color_stop, linear_gradient, point, prelude::FluentBuilder as _, px, relative, size,
 };
 use gpui_kit::{
     base::{
@@ -57,20 +57,31 @@ pub fn screen() -> Div {
 }
 
 /// ページの見出し。
-pub fn title(text: &'static str) -> Div {
-    div()
+pub fn title(text: &'static str) -> Stateful<Div> {
+    headline(text, 1)
         .mb(px(12.))
         .text_size(style::TITLE)
         .font_weight(FontWeight::SEMIBOLD)
-        .child(text)
 }
 
 /// 板の上の見出し。
-pub fn heading(text: &'static str) -> Div {
-    small(text)
+pub fn heading(text: &'static str) -> Stateful<Div> {
+    headline(text, 2)
+        .text_size(style::SMALL)
+        .text_color(style::MUTED)
         .mt(px(20.))
         .mb(px(6.))
         .font_weight(FontWeight::SEMIBOLD)
+}
+
+/// 見出しだと、画面を読み上げるときに伝える。
+fn headline(text: &'static str, level: usize) -> Stateful<Div> {
+    div()
+        .id((ElementId::from(text), "heading"))
+        .role(Role::Heading)
+        .aria_level(level)
+        .aria_label(text)
+        .child(text)
 }
 
 /// 控えめな説明。
@@ -78,15 +89,41 @@ pub fn small(text: impl Into<SharedString>) -> Div {
     div()
         .text_size(style::SMALL)
         .text_color(style::MUTED)
-        .child(text.into())
+        .child(spoken(text))
 }
 
-/// 画面を読み上げるときにも読む文。ふつうの文字は、画面に出るだけで、読まれない。
+/// 画面を読み上げるときにも読む文。ただの文字は、画面に出るだけで、読まれない。
+///
+/// 部品の名前と同じ文字は、部品が読まれるので、ただの文字のままにする。
 ///
 /// 同じ文を2か所に出すときは、親に別々の ID を付ける。
 pub fn spoken(text: impl Into<SharedString>) -> Text {
     let text = text.into();
-    Text::new(text.clone().into(), text)
+    Text::new((ElementId::from(text.clone()), "text").into(), text)
+}
+
+/// 出たときと変わったときに、選んでいる所を離れずに読み上げる文。
+pub fn told(id: impl Into<ElementId>, text: impl Into<SharedString>) -> Stateful<Div> {
+    counted(id, text, true)
+}
+
+/// `is_told` の間だけ、変わるたびに読み上げる数。いつもは、`spoken` と同じ。
+///
+/// 数を変えるボタンにフォーカスがある間だけにする。いつも読み上げると、ページを開くたびに読む。
+pub fn counted(
+    id: impl Into<ElementId>,
+    text: impl Into<SharedString>,
+    is_told: bool,
+) -> Stateful<Div> {
+    let text = text.into();
+    let shown = div()
+        .id(id)
+        .role(Role::Label)
+        .aria_value(text.clone())
+        .child(text);
+    shown.when(is_told, |shown| {
+        shown.a11y_synthetic_children(|builder| builder.parent_node().set_live(Live::Polite))
+    })
 }
 
 /// 書けなかった理由。
@@ -94,7 +131,7 @@ pub fn problem(text: SharedString) -> Div {
     div()
         .text_size(style::SMALL)
         .text_color(style::PROBLEM)
-        .child(spoken(text))
+        .child(told((ElementId::from(text.clone()), "problem"), text))
 }
 
 /// 角を丸めた板に、行を並べる。
@@ -117,11 +154,10 @@ pub fn panel(heading: &'static str, rows: impl IntoIterator<Item = Div>) -> Div 
         .bg(style::CARD)
         .py(px(2.))
         .child(
-            small(heading)
+            self::heading(heading)
                 .mt(px(8.))
                 .mx(style::INSET)
-                .mb(px(4.))
-                .font_weight(FontWeight::SEMIBOLD),
+                .mb(px(4.)),
         )
         .child(card(rows))
 }
@@ -164,8 +200,8 @@ pub fn row(
     control: impl IntoElement,
 ) -> Div {
     let label = label.into();
-    // 同じ説明の行が並ぶことがある。
-    let id = ElementId::from(SharedString::from(text::general::help_of(&label)));
+    let id = ElementId::from(label.clone());
+    let name = (!label.is_empty()).then(|| Text::new((id.clone(), "name").into(), label));
     div()
         .flex()
         .items_center()
@@ -177,7 +213,7 @@ pub fn row(
             div()
                 .flex_1()
                 .min_w_0()
-                .child(label)
+                .children(name)
                 .children(note.map(|note| {
                     div()
                         .mt(px(2.))
@@ -186,7 +222,7 @@ pub fn row(
                         .overflow_hidden()
                         .text_ellipsis()
                         .line_clamp(2)
-                        .child(Text::new(id, note))
+                        .child(Text::new((id, "note").into(), note))
                 }))
                 .children(reason.map(|reason| problem(reason).mt(px(2.)))),
         )
@@ -233,18 +269,74 @@ pub fn pressable(
 ) -> Button {
     let id = id.into();
     let (handle, is_marked) = focus(id.clone().into(), window, cx);
-    Button::new(id.clone())
+    let button = Button::new(id.clone())
         .group(id)
         .accessibility_label(name)
         .track_focus(&handle)
         .flex_none()
         .h(TOUCHABLE)
-        .child(face.when(is_marked, |face| face.focus_ring_style(window, cx)))
+        .child(face.when(is_marked, |face| face.focus_ring_style(window, cx)));
+    reachable(button, &handle, window, cx)
 }
 
-/// いくつかから1つを選ぶボタンだと、画面を読み上げるときに伝える。
-pub fn option(button: Button, is_chosen: bool) -> Button {
-    let button = button.role(Role::RadioButton);
+/// 画面の読み上げから送られる「見える所まで送る」と「押す」に答える部品。`handle` は、`element` のフォーカス。
+///
+/// GPUI は「押す」を、部品の真ん中を押すマウスに変える。見えていない部品では、ほかのものを押してしまう。
+pub fn reachable<E: StatefulInteractiveElement + ParentElement>(
+    element: E,
+    handle: &FocusHandle,
+    window: &Window,
+    cx: &mut Context<Settings>,
+) -> E {
+    if !window.is_a11y_active() {
+        return element;
+    }
+    // 部品の範囲と、それが見える範囲。
+    let area = Rc::new(Cell::new([Bounds::default(); 2]));
+    let measure = canvas(
+        {
+            let area = area.clone();
+            move |bounds, window, _| area.set([bounds, window.content_mask().bounds])
+        },
+        |_, (), _, _| {},
+    );
+    let reveal = cx.listener(move |settings, (): &(), _, cx| {
+        let [bounds, seen] = area.get();
+        settings.reveal(bounds, seen, cx);
+    });
+    let reveal = Rc::new(reveal);
+    let handle = handle.clone();
+    element
+        .child(measure.absolute().top_0().left_0().size_full())
+        .on_a11y_action(AccessibleAction::ScrollIntoView, {
+            let reveal = reveal.clone();
+            move |_, window, cx| reveal(&(), window, cx)
+        })
+        .on_a11y_action(AccessibleAction::Click, move |_, window, cx| {
+            reveal(&(), window, cx);
+            handle.focus(window, cx);
+            let Ok(keystroke) = Keystroke::parse("enter") else {
+                return;
+            };
+            window.dispatch_keystroke(keystroke.clone(), cx);
+            window.dispatch_event(PlatformInput::KeyUp(KeyUpEvent { keystroke }), cx);
+        })
+}
+
+/// いくつかから1つを選ぶボタンを入れる所。`name` は、何を選ぶのか。
+///
+/// 画面の読み上げは、入ったときに `name` を読み、中のボタンでは、その名前と、何番目かだけを読む。
+pub fn one_of(area: Div, name: impl Into<SharedString>, count: usize) -> Stateful<Div> {
+    let name = name.into();
+    area.id((ElementId::from(name.clone()), "choices"))
+        .role(Role::RadioGroup)
+        .aria_label(name)
+        .aria_size_of_set(count)
+}
+
+/// `one_of` の中の、`at` 番目のボタンだと、画面を読み上げるときに伝える。番号は 0 から。
+pub fn option(button: Button, at: usize, is_chosen: bool) -> Button {
+    let button = button.role(Role::RadioButton).aria_position_in_set(at);
     button.aria_toggled(is_chosen.into())
 }
 
@@ -402,10 +494,11 @@ pub fn segments<T: Copy + PartialEq + 'static>(
     choose: impl Fn(&mut Settings, T, &mut Window, &mut Context<Settings>) + Clone + 'static,
     window: &mut Window,
     cx: &mut Context<Settings>,
-) -> Div {
+) -> Stateful<Div> {
     let buttons: Vec<_> = options
         .iter()
-        .map(|&(label, value)| {
+        .enumerate()
+        .map(|(at, &(label, value))| {
             let is_selected = value == selected;
             // 同じ名前の選択肢が、ほかの行にもあることがある。
             let id = SharedString::from(format!("{name} {label}"));
@@ -419,16 +512,16 @@ pub fn segments<T: Copy + PartialEq + 'static>(
                 .text_color(style::MUTED)
                 .child(label)
                 .when(is_selected, |face| chosen(id.clone(), face));
-            let button = pressable(id.clone(), id, face, window, cx);
+            let button = pressable(id, label, face, window, cx);
             let choose = choose.clone();
-            option(button, is_selected)
+            option(button, at, is_selected)
                 .disabled(is_disabled)
                 .on_click(cx.listener(move |settings, _, window, cx| {
                     choose(settings, value, window, cx);
                 }))
         })
         .collect();
-    div()
+    one_of(div(), name, options.len())
         .relative()
         .flex()
         .flex_none()
@@ -451,7 +544,12 @@ pub fn stepper<T: Clone + 'static>(
     window: &mut Window,
     cx: &mut Context<Settings>,
 ) -> Div {
-    let mut button = |sign: &'static str, value: Option<T>| {
+    let signs = ["−", "＋"].map(|sign| format!("{label}{sign}"));
+    let is_told = signs.iter().any(|id| {
+        let (handle, _) = focus(SharedString::from(id.clone()).into(), window, cx);
+        handle.is_focused(window)
+    });
+    let mut button = |sign: &'static str, name: String, value: Option<T>| {
         let id = format!("{label}{sign}");
         let is_disabled = value.is_none();
         let face = face(id.clone(), sign)
@@ -459,7 +557,7 @@ pub fn stepper<T: Clone + 'static>(
             .px_0()
             .justify_center()
             .when(is_disabled, |face| face.opacity(style::DISABLED));
-        pressable(id, format!("{label} {sign}"), face, window, cx)
+        pressable(id, name, face, window, cx)
             .px(REACH)
             .disabled(is_disabled)
             .on_click(cx.listener(move |settings, _, window, cx| {
@@ -469,7 +567,9 @@ pub fn stepper<T: Clone + 'static>(
             }))
     };
     let [less, more] = values;
-    let (less, more) = (button("−", less), button("＋", more));
+    let less = button("−", text::tile::less(label), less);
+    let more = button("＋", text::tile::more(label), more);
+    let value = counted((ElementId::from(label), "value"), value, is_told);
     div()
         .flex()
         .flex_none()
@@ -502,10 +602,11 @@ pub fn switch(
     let change = cx.listener(move |settings, &is_on, window, cx| {
         change(settings, is_on, window, cx);
     });
-    Switch::new(id)
+    let switch = Switch::new(id)
         .checked(is_on)
         .accessibility_label(label)
-        .track_focus(&handle)
+        .track_focus(&handle);
+    reachable(switch, &handle, window, cx)
         .on_change(move |is_on, _, window, cx| change(&is_on, window, cx))
         .flex()
         .flex_none()

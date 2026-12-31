@@ -495,6 +495,30 @@ fn is_drawn(symbol: char, cx: &App) -> bool {
 
 /// 描画。
 impl Chooser {
+    /// Enter で選ばれるものの名前。
+    fn chosen_name(&self) -> Option<SharedString> {
+        match &self.list {
+            List::Apps {
+                kinds, all, found, ..
+            } => {
+                let kinds = kinds.as_deref().unwrap_or_default();
+                if let Some(&kind) = kinds.get(self.at) {
+                    return Some(about(kind).name.into());
+                }
+                let Apps::Read(apps) = all else { return None };
+                let app = found.get(self.at - kinds.len())?;
+                Some(SharedString::from(&apps[*app].0.name))
+            }
+            List::Symbols { lines, .. } => {
+                let mut symbols = lines.iter().flat_map(|line| match line {
+                    Line::Heading(_) => &[][..],
+                    Line::Symbols(symbols) => symbols,
+                });
+                Some(symbols.nth(self.at)?.name.into())
+            }
+        }
+    }
+
     /// 押すか、キーで選べるもの。
     fn option(&self, at: usize, name: SharedString, cx: &mut Context<Self>) -> Stateful<Div> {
         div()
@@ -502,6 +526,7 @@ impl Chooser {
             .role(Role::ListBoxOption)
             .aria_label(name)
             .aria_selected(at == self.at)
+            .aria_position_in_set(at)
             .flex()
             .items_center()
             .rounded(style::RADIUS)
@@ -575,7 +600,10 @@ impl Chooser {
     /// `first` は、行の最初のものの番号。
     fn symbol_line(&self, first: usize, line: &Line, cx: &mut Context<Self>) -> Div {
         match line {
-            Line::Heading(heading) => parts::heading(heading).flex_none().mt(px(8.)).px(px(6.)),
+            Line::Heading(heading) => {
+                let heading = parts::heading(heading).mt(px(8.)).px(px(6.));
+                div().flex_none().child(heading)
+            }
             Line::Symbols(symbols) => {
                 let cells: Vec<_> = symbols
                     .iter()
@@ -588,7 +616,15 @@ impl Chooser {
                             .w((WIDTH - PADDING * 2.) / COLUMNS as f32)
                             .h(CELL)
                             .child(glyph(symbol.glyph, PICTURE))
-                            .child(parts::small(symbol.name).w_full().text_center().truncate())
+                            .child(
+                                div()
+                                    .w_full()
+                                    .text_size(style::SMALL)
+                                    .text_color(style::MUTED)
+                                    .text_center()
+                                    .truncate()
+                                    .child(symbol.name),
+                            )
                     })
                     .collect();
                 div().flex().flex_none().children(cells)
@@ -630,7 +666,11 @@ impl Chooser {
 
     fn rows(&self, cx: &mut Context<Self>) -> AnyElement {
         let message = |text: SharedString| {
-            let message = parts::small(text).size_full().p(px(16.)).text_center();
+            let message = div().size_full().p(px(16.)).text_center();
+            let message = message
+                .text_size(style::SMALL)
+                .text_color(style::MUTED)
+                .child(parts::told("message", text));
             message.into_any_element()
         };
         match &self.list {
@@ -718,6 +758,10 @@ impl Render for Chooser {
             .child(parts::text_field(&self.input, label, window, cx).flex_1())
             .child(close);
         let list = div()
+            .id("choices")
+            .role(Role::ListBox)
+            .aria_label(label)
+            .aria_size_of_set(self.counts().iter().sum())
             .flex_1()
             .min_h_0()
             // 一覧を押しても、欄からフォーカスを移さない。
@@ -769,7 +813,14 @@ impl Render for Chooser {
                     }))
             })
             .child(search)
-            .child(list);
+            .child(list)
+            // フォーカスは欄にあるので、選んでいるものは、ここから読ませる。
+            .children(self.chosen_name().map(|name| {
+                parts::told("chosen", name)
+                    .absolute()
+                    .size_0()
+                    .overflow_hidden()
+            }));
         let chooser = cx.entity().downgrade();
         Dialog::new(cx)
             .focus_handle(self.focus.clone())

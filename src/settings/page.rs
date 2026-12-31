@@ -123,6 +123,11 @@ impl Settings {
                 text::page::delete_row(),
             ),
         };
+        let is_told = ["＋", "−"].into_iter().any(|sign| {
+            let id = SharedString::from(format!("{id}{sign}"));
+            let (handle, _) = parts::focus(id.into(), window, cx);
+            handle.is_focused(window)
+        });
         let mut button = |sign: &'static str, title: &'static str, is_disabled| {
             let id = format!("{id}{sign}");
             let face = parts::face(id.clone(), sign)
@@ -140,7 +145,10 @@ impl Settings {
         let less = less.on_click(
             cx.listener(move |settings, _, window, cx| settings.remove_line(line, window, cx)),
         );
-        let label = parts::small(shown).text_center();
+        let label = parts::counted(id, shown, is_told)
+            .text_size(style::SMALL)
+            .text_color(style::MUTED)
+            .text_center();
         let control = div().flex().flex_none().items_center();
         match line {
             Line::Column => control
