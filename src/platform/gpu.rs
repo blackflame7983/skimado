@@ -131,14 +131,15 @@ fn statistics(
     kind: D3DKMT_QUERYSTATISTICS_TYPE,
     target: D3DKMT_QUERYSTATISTICS_0,
 ) -> Result<D3DKMT_QUERYSTATISTICS_RESULT> {
-    let query = D3DKMT_QUERYSTATISTICS {
+    let mut query = D3DKMT_QUERYSTATISTICS {
         Type: kind,
         AdapterLuid: luid,
         Anonymous: target,
         ..Default::default()
     };
     // SAFETY: 渡す構造体は、種類によらず、どの答えも入る大きさ。ほかのポインターを含まない。
-    unsafe { D3DKMTQueryStatistics(&query) }.ok()?;
+    // 引数の型は `*const` でも、答えを書き込むので、書ける場所を渡す。
+    unsafe { D3DKMTQueryStatistics(&raw mut query) }.ok()?;
     Ok(query.QueryResult)
 }
 
