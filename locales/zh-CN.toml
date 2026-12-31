@@ -170,6 +170,7 @@ quit = "退出"
 thread-stopped = "托盘线程已停止"
 explorer-silent = "Explorer 没有响应"
 icon-unreadable = "无法读取 Skimado 的图标"
+update = "更新"
 
 [plugin]
 stopped = "中途退出: {status}"
@@ -208,6 +209,9 @@ thickness = "厚度 {thickness}"
 changed-both = ["AI 更改了布局和外观", "AI 做了更改", "AI 更改"]
 changed-look = ["AI 更改了外观", "AI 做了更改", "AI 更改"]
 changed-order = ["AI 更改了布局", "AI 做了更改", "AI 更改"]
+update = ["有可用更新", "有更新", "更新"]
+update-note = ["安装期间停靠栏会关闭", "会暂时关闭"]
+update-now = "更新"
 
 [timer]
 done = "时间到"
@@ -354,6 +358,15 @@ title = "关于"
 open-failed = "无法打开"
 version = "版本 {version}"
 motto = "不必停手，瞥一眼就知道。"
+update = "更新"
+update-now = "更新"
+update-check = "检查"
+update-checking = "正在检查"
+update-latest = "已是最新"
+update-found = "有可用更新。安装期间，停靠栏和设置会关闭"
+update-installing = "正在更新"
+update-uncheckable = "无法检查更新"
+update-failed = "无法更新。也可以在 Microsoft Store 的［库］中更新"
 
 [assistant]
 title = "AI 更改"

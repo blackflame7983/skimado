@@ -2,7 +2,7 @@
 
 use std::{
     env, mem,
-    path::PathBuf,
+    path::{Path, PathBuf},
     time::{Duration, Instant},
 };
 
@@ -24,9 +24,9 @@ use crate::{
         hotkey::Hotkey,
         language,
         media::{Media, NowPlaying, Remote},
-        monitors,
+        monitors, package, store,
         touch::TouchSample,
-        tray::TrayCommand,
+        tray::{self, TrayCommand},
         window_hook::DockWindow,
     },
     plugin::music::{self, Music},
@@ -34,6 +34,12 @@ use crate::{
     ui::DockView,
     widgets::source::Source,
 };
+
+/// 更新があるかを確かめる間隔。
+const UPDATE_INTERVAL: Duration = Duration::from_secs(6 * 60 * 60);
+
+/// 更新の札を閉じてから、また出すまでの時間。その間も、トレイのメニューから入れられる。
+const UPDATE_REST: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 
 /// 配置に失敗してから、やり直すまでの時間。
 const RETRY_DELAY: Duration = Duration::from_secs(1);
@@ -44,6 +50,10 @@ pub enum AppEvent {
     LayoutInvalidated,
     /// 全画面のウィンドウが現れたか、なくなったかもしれない。
     CoverInvalidated(CoverHint),
+    /// Store に、更新があるか。
+    UpdateChecked(bool),
+    /// 更新の札が押されて、閉じた。
+    UpdateClosed,
     /// ドックの位置か重なり順が変わった。
     WindowPosChanged,
     /// ドックが活性化したか、非活性になった。
@@ -117,6 +127,7 @@ pub async fn run(
     // 配置は設定で決まるので、読み終えるまで表示しない。
     let (file, loaded) = load_config(&config_path, cx).await;
     let mut dock = Dock {
+        _updates: watch_updates(config_path.as_deref().ok(), events.clone(), cx),
         config_path,
         watch: None,
         config: Config::default(),
@@ -126,6 +137,7 @@ pub async fn run(
         media: None,
         music: Music::new(events.clone()),
         hotkey: None,
+        update_closed: None,
         events,
         window,
         view,
@@ -154,6 +166,11 @@ pub async fn run(
                 dock.refresh(cx);
             }
             (AppEvent::Tray(TrayCommand::Settings), _) => dock.open_settings(None, cx),
+            (AppEvent::Tray(TrayCommand::Update), _) => {
+                dock.open_settings(Some(Source::Update), cx);
+            }
+            (AppEvent::UpdateChecked(is_found), _) => dock.tell_update(is_found, cx),
+            (AppEvent::UpdateClosed, _) => dock.update_closed = Some(Instant::now()),
             (AppEvent::OpenSettings(source), _) => dock.open_settings(source, cx),
             (AppEvent::Tray(TrayCommand::Quit), _) => cx.update(|cx| cx.quit()),
             (AppEvent::Tray(TrayCommand::RefreshCalendars), _) => {
@@ -242,6 +259,32 @@ async fn next_event(
         .unwrap_or(Ok(AppEvent::LayoutInvalidated))
 }
 
+/// Store から入れたものなら、更新があるかを、起動したときと、`UPDATE_INTERVAL` ごとに確かめる。
+fn watch_updates(config: Option<&Path>, events: Sender<AppEvent>, cx: &AsyncApp) -> Task<()> {
+    if package::family().is_none() {
+        return Task::ready(());
+    }
+    if let Some(config) = config
+        && let Err(error) = store::restart_after_update(config)
+    {
+        log::warn!("更新のあとで起動し直すように頼めません: {error}");
+    }
+    let executor = cx.background_executor().clone();
+    cx.background_spawn(async move {
+        loop {
+            match store::find() {
+                // 受け手がなくなるのは、終了するときだけ。
+                Ok(found) => {
+                    let _ = events.try_send(AppEvent::UpdateChecked(found.is_some()));
+                }
+                // つながっていないことも多い。次に確かめる。
+                Err(error) => log::info!("更新を確かめられません: {error}"),
+            }
+            executor.timer(UPDATE_INTERVAL).await;
+        }
+    })
+}
+
 /// 起動したときの設定を読む。ファイルの場所が決まらなければ、`ConfigFile` はない。
 fn load_config(
     path: &Result<PathBuf, ConfigError>,
@@ -291,6 +334,9 @@ struct Dock {
     music: Music,
     /// 設定にあって、登録できたときだけある。
     hotkey: Option<(KeyChord, Hotkey)>,
+    /// 更新の札が、最後に閉じられた時刻。
+    update_closed: Option<Instant>,
+    _updates: Task<()>,
     events: Sender<AppEvent>,
     window: DockWindow,
     view: WindowHandle<DockView>,
@@ -309,6 +355,20 @@ impl Dock {
                 .detach(),
             Err(error) => log::error!("設定画面を開けません: {error:#}"),
         }
+    }
+
+    /// 更新があれば、トレイのメニューと、ドックの札で知らせる。
+    fn tell_update(&mut self, is_found: bool, cx: &mut AsyncApp) {
+        tray::offer_update(is_found);
+        let is_resting = |closed: Instant| closed.elapsed() < UPDATE_REST;
+        if is_found && self.update_closed.is_some_and(is_resting) {
+            return;
+        }
+        self.update_closed = None;
+        // 失敗するのは、終了中でウィンドウがないときだけ。
+        let _ = self
+            .view
+            .update(cx, |view, _, cx| view.offer_update(is_found, cx));
     }
 
     /// `file` が変わるたびに、`ConfigLoaded` を受け取る。

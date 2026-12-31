@@ -36,6 +36,7 @@ use super::{
     parts::{self, Choices, Knob},
     style::{self, TOUCHABLE},
     themes::Themes,
+    update::Updates,
     whole,
 };
 use crate::{
@@ -46,7 +47,7 @@ use crate::{
     platform::{
         autostart,
         key_recorder::{KeyRecorder, Pressed},
-        language, launch, monitors, motion,
+        language, launch, monitors, motion, package,
         settings_window::WindowEvent,
     },
     surface::Topology,
@@ -100,6 +101,7 @@ impl Page {
             Source::Plugins => Self::Plugins,
             // 画像は、そのタイルの設定で選ぶ。
             Source::Pictures => Self::Board(Board::Dock),
+            Source::Update => Self::About,
         }
     }
 
@@ -170,6 +172,7 @@ pub enum Field {
     Plugin(Plugin),
     /// AI からの変更。
     Assistant,
+    Update,
     /// 「このアプリについて」から開くもの。
     Reference(Reference),
     Undo,
@@ -213,6 +216,8 @@ pub struct Settings {
     pub enabling: Vec<(Plugin, Task<()>)>,
     /// 説明を開いている追加機能。
     pub explained: Option<Field>,
+    /// Store から入れたときだけある。
+    pub updates: Option<Updates>,
     /// つなぐコマンドを、最後に写した AI。
     pub copied: Option<Client>,
     /// 今のページの、スクロールの位置。ページを変えると、作り直す。
@@ -295,6 +300,7 @@ impl Settings {
             calendars: Calendars::default(),
             enabling: Vec::new(),
             explained: None,
+            updates: package::family().map(|_| Updates::default()),
             copied: None,
             scroll: ScrollHandle::new(),
             motion: Motion::default(),
@@ -808,6 +814,7 @@ impl Settings {
                 self.open_themes(window, cx);
                 self.find_fonts(window, cx);
             }
+            Page::About => self.check_update(window, cx),
             _ => {}
         }
         self.follow_choice(window, cx);
@@ -819,7 +826,7 @@ impl Settings {
         self.boards.chooser = None;
         let tile = match source {
             Source::Pictures => source::first_without_picture(&self.config),
-            Source::Calendars | Source::Plugins => None,
+            Source::Calendars | Source::Plugins | Source::Update => None,
         };
         match tile {
             Some((board, page, tile)) => {
@@ -827,6 +834,9 @@ impl Settings {
                 self.look_at_tile(board, page, tile, window, cx);
             }
             None => self.open_page(Page::of(source), window, cx),
+        }
+        if source == Source::Update {
+            self.update_now(window, cx);
         }
     }
 

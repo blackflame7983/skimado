@@ -175,6 +175,7 @@ quit = "終了"
 thread-stopped = "トレイのスレッドが止まりました"
 explorer-silent = "Explorer が応じませんでした"
 icon-unreadable = "Skimado のアイコンを読めません"
+update = "更新"
 
 [plugin]
 stopped = "途中で終わりました: {status}"
@@ -214,6 +215,9 @@ thickness = "厚さ {thickness}"
 changed-both = ["AI が並びと見た目を変えました", "AI が変えました", "AI 変更"]
 changed-look = ["AI が見た目を変えました", "AI が変えました", "AI 変更"]
 changed-order = ["AI が並びを変えました", "AI が変えました", "AI 変更"]
+update = ["更新があります", "更新あり", "更新"]
+update-note = ["入れる間だけ、ドックが閉じます", "一度閉じます"]
+update-now = "更新"
 
 [timer]
 done = "時間です"
@@ -366,6 +370,15 @@ title = "このアプリについて"
 open-failed = "開けません"
 version = "バージョン {version}"
 motto = "手を止めずに、横目でわかる。"
+update = "更新"
+update-now = "更新"
+update-check = "確認"
+update-checking = "確かめています"
+update-latest = "最新です"
+update-found = "更新があります。入れる間だけ、ドックと設定画面が閉じます"
+update-installing = "更新しています"
+update-uncheckable = "更新を確かめられません"
+update-failed = "更新できません。Microsoft Store の［ライブラリ］からも更新できます"
 
 [assistant]
 title = "AI からの変更"

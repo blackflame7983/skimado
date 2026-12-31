@@ -10,6 +10,7 @@ use super::{
     board::Spot,
     chooser::Purpose,
     style,
+    update::{State, Updates},
     view::{Page, Settings},
 };
 use crate::{
@@ -306,4 +307,44 @@ fn broken_file_is_read_aloud(cx: &mut TestAppContext) {
     let nodes = screen.nodes();
     assert_eq!(nodes.focused(), ("Pane".into(), "Skimado の設定".into()));
     assert!(nodes.names("Label")[0].contains("version"));
+}
+
+/// 更新の行は、Store から入れたときだけ出る。
+#[gpui::test]
+fn every_state_of_the_update_can_be_read_aloud(cx: &mut TestAppContext) {
+    let mut screen = Screen::new("read-update", EXAMPLE, cx);
+    screen.act(|settings, window, cx| settings.open_page(Page::About, window, cx));
+    let buttons = |screen: &mut Screen| {
+        let names = screen.nodes().names("Button");
+        let names = names.into_iter().filter(|name| name.starts_with("更新"));
+        names.collect::<Vec<_>>()
+    };
+    assert!(buttons(&mut screen).is_empty());
+    let mut found = Vec::new();
+    for (state, button, note) in [
+        (State::Unknown, "更新 確認", None),
+        (State::Checking, "更新 確認", Some("確かめています")),
+        (State::Latest, "更新 確認", Some("最新です")),
+        (
+            State::Found,
+            "更新",
+            Some("更新があります。入れる間だけ、ドックと設定画面が閉じます"),
+        ),
+        (State::Installing, "更新", Some("更新しています")),
+    ] {
+        screen.act(|settings, _, cx| {
+            let mut updates = Updates::default();
+            updates.state = state;
+            settings.updates = Some(updates);
+            cx.notify();
+        });
+        assert_eq!(buttons(&mut screen), [button]);
+        let texts = screen.nodes().names("Label");
+        assert!(
+            note.is_none_or(|note| texts.contains(&note.into())),
+            "{texts:?}"
+        );
+        screen.check(button, &mut found);
+    }
+    assert_none(&found);
 }

@@ -28,6 +28,7 @@ mod symbols;
 mod tests;
 mod themes;
 mod tile;
+mod update;
 mod view;
 mod whole;
 

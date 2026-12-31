@@ -167,8 +167,8 @@ impl Settings {
                     let note = match source {
                         Source::Calendars => text::tile::no_calendar(),
                         Source::Plugins => text::tile::no_product(),
-                        // 画像は、そのタイルの板で選ぶ。
-                        Source::Pictures => return None,
+                        // 画像は、そのタイルの板で選ぶ。更新は、タイルの元ではない。
+                        Source::Pictures | Source::Update => return None,
                     };
                     Some(self.guide(
                         text::tile::nothing_yet(),

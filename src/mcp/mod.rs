@@ -14,7 +14,7 @@ use std::{
     ffi::OsString,
     io::{self, BufRead as _, Write as _},
     path::PathBuf,
-    process::ExitCode,
+    process::{self, ExitCode},
     time::{Duration, Instant},
 };
 
@@ -22,7 +22,7 @@ use serde_json::{Value, json};
 
 use crate::{
     config,
-    platform::{monitors, package},
+    platform::{closing, monitors, package},
 };
 
 /// 今の版。頼みごとに、版が書いてある。
@@ -60,6 +60,12 @@ pub fn run(config: Option<OsString>) -> ExitCode {
         }
     };
     monitors::use_physical_pixels();
+    // 標準入力を待っている間も、更新のために閉じられるようにする。
+    if package::family().is_some()
+        && let Err(error) = closing::watch(|| process::exit(0))
+    {
+        eprintln!("{error}");
+    }
     let mut server = Server::new(path);
     let (mut input, mut output) = (io::stdin().lock(), io::stdout().lock());
     let mut line = Vec::new();
