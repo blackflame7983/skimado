@@ -2,7 +2,7 @@
 
 use std::{
     env, mem,
-    path::PathBuf,
+    path::{Path, PathBuf},
     time::{Duration, Instant},
 };
 
@@ -127,6 +127,7 @@ pub async fn run(
     // 配置は設定で決まるので、読み終えるまで表示しない。
     let (file, loaded) = load_config(&config_path, cx).await;
     let mut dock = Dock {
+        _updates: watch_updates(config_path.as_deref().ok(), events.clone(), cx),
         config_path,
         watch: None,
         config: Config::default(),
@@ -137,7 +138,6 @@ pub async fn run(
         music: Music::new(events.clone()),
         hotkey: None,
         update_closed: None,
-        _updates: watch_updates(events.clone(), cx),
         events,
         window,
         view,
@@ -260,11 +260,13 @@ async fn next_event(
 }
 
 /// Store から入れたものなら、更新があるかを、起動したときと、`UPDATE_INTERVAL` ごとに確かめる。
-fn watch_updates(events: Sender<AppEvent>, cx: &AsyncApp) -> Task<()> {
+fn watch_updates(config: Option<&Path>, events: Sender<AppEvent>, cx: &AsyncApp) -> Task<()> {
     if package::family().is_none() {
         return Task::ready(());
     }
-    if let Err(error) = store::restart_after_update() {
+    if let Some(config) = config
+        && let Err(error) = store::restart_after_update(config)
+    {
         log::warn!("更新のあとで起動し直すように頼めません: {error}");
     }
     let executor = cx.background_executor().clone();
