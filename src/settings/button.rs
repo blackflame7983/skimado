@@ -796,28 +796,30 @@ impl Settings {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Div {
-        let mut choice = |id: &'static str, label: &'static str, is_chosen| {
+        let mut choice = |id: &'static str, label: &'static str, at, is_chosen| {
             let face = parts::face(id, label).when(is_chosen, |face| parts::chosen(id, face));
-            let button = pressable(id, text::button::icon_choice(label), face, window, cx);
-            parts::option(button, is_chosen)
+            let button = pressable(id, label, face, window, cx);
+            parts::option(button, at, is_chosen)
         };
         let none = match does {
             Does::Launch => text::button::app_icon(),
             _ => text::button::no_icon(),
         };
         let icon = &button.icon;
-        let none = choice("icon-none", none, icon.setting().is_none());
+        let none = choice("icon-none", none, 0, icon.setting().is_none());
         let symbol = choice(
             "icon-symbol",
             text::button::icon_list(),
+            1,
             matches!(icon, Icon::Glyph(_)),
         );
         let file = choice(
             "icon-file",
             text::button::picture_file(),
+            2,
             matches!(icon, Icon::File(_)),
         );
-        chips()
+        let choices = parts::one_of(chips(), text::button::icon(), 3)
             .child(none.on_click(cx.listener(|settings, _, window, cx| {
                 settings.set_icon(&Icon::None, window, cx);
             })))
@@ -826,7 +828,8 @@ impl Settings {
             })))
             .child(file.on_click(cx.listener(|settings, _, window, cx| {
                 settings.ask_file(Field::Icon, Self::set_icon_file, window, cx);
-            })))
+            })));
+        div().child(choices)
     }
 
     fn launch_rows(
@@ -965,14 +968,15 @@ impl Settings {
             .collect();
         let media: Vec<_> = MEDIA_KEYS
             .into_iter()
-            .map(|(label, key)| {
+            .enumerate()
+            .map(|(at, (label, key))| {
                 let label = label();
                 let is_chosen = !is_recording && chords == [plain(key)];
                 let face = parts::face(label, label)
                     .when(is_chosen, |face| parts::chosen(label, face))
                     .when(is_recording, |face| face.opacity(style::DISABLED));
-                let button = pressable(label, text::button::keys_choice(label), face, window, cx);
-                parts::option(button, is_chosen)
+                let button = pressable(label, label, face, window, cx);
+                parts::option(button, at, is_chosen)
                     .disabled(is_recording)
                     .on_click(cx.listener(move |settings, _, window, cx| {
                         settings.set_keys(vec![plain(key)], window, cx);
@@ -995,7 +999,11 @@ impl Settings {
                 None,
                 div().flex().flex_none().gap(px(4.)).children(modifiers),
             ),
-            chips().py(px(4.)).children(media),
+            div().child(
+                parts::one_of(chips(), text::button::keys(), media.len())
+                    .py(px(4.))
+                    .children(media),
+            ),
         ]);
         rows
     }

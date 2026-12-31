@@ -155,10 +155,12 @@ impl Picker {
         let mut is_custom = selected.is_some();
         let dots: Vec<_> = dots
             .into_iter()
-            .map(|(label, color, value)| {
+            .enumerate()
+            .map(|(at, (label, color, value))| {
                 let is_selected = selected == value;
                 is_custom &= !is_selected;
-                dot(label, label, color, is_selected, window, cx).on_click(
+                // 0 番目は、呼ぶ側が左に置く。
+                dot(label, label, color, at + 1, is_selected, window, cx).on_click(
                     cx.listener(move |settings, _, window, cx| choose(settings, value, window, cx)),
                 )
             })
@@ -487,28 +489,35 @@ impl Settings {
             .h(px(26.))
             .px(px(8.))
             .when(value.is_none(), |face| parts::chosen("none", face));
-        let none = parts::option(pressable("none", none, face, window, cx), value.is_none())
-            .on_click(
-                cx.listener(move |settings, _, window, cx| choose(settings, None, window, cx)),
-            );
-        let dots = about(paint).1.iter();
-        let dots = dots.map(|&(label, color)| (label(), color, Some(color)));
-        div()
+        let none = parts::option(
+            pressable("none", none, face, window, cx),
+            0,
+            value.is_none(),
+        )
+        .on_click(cx.listener(move |settings, _, window, cx| choose(settings, None, window, cx)));
+        let (name, dots) = about(paint);
+        let count = dots.len() + 1;
+        let dots = dots
+            .iter()
+            .map(|&(label, color)| (label(), color, Some(color)));
+        let dots = parts::one_of(div(), name, count)
             .flex()
             .flex_wrap()
             .items_center()
             .justify_end()
             .px(style::INSET)
             .child(none.mr(px(4.)))
-            .child(self.picker.dots(dots, value, choose, window, cx))
+            .child(self.picker.dots(dots, value, choose, window, cx));
+        div().child(dots)
     }
 }
 
-/// 色の丸。選んでいれば、白い輪で囲む。`id` は画面の中で1つだけのもの、`label` は読み上げる名前。
+/// 色の丸。選んでいれば、白い輪で囲む。`id` は画面の中で1つだけのもの、`label` は読み上げる名前、`at` は何番目か。
 pub fn dot(
     id: impl Into<SharedString>,
     label: impl Into<SharedString>,
     color: Rgb,
+    at: usize,
     is_selected: bool,
     window: &mut Window,
     cx: &mut Context<Settings>,
@@ -531,7 +540,7 @@ pub fn dot(
                 .border_color(style::BAR_EDGE)
                 .bg(rgb(color.0)),
         );
-    parts::option(pressable(id, label, ring, window, cx), is_selected)
+    parts::option(pressable(id, label, ring, window, cx), at, is_selected)
 }
 
 #[cfg(test)]

@@ -1003,7 +1003,7 @@ impl Settings {
             Some(problem) => parts::problem(problem),
             None if let Some(advice) = &self.boards.advice => div()
                 .text_size(style::SMALL)
-                .child(parts::spoken(advice.clone())),
+                .child(parts::told("advice", advice.clone())),
             None => parts::small(match shown.tile {
                 Some(_) if self.is_moving() && shown.pages.last() > 0 => text::board::drop_on_tab(),
                 Some(_) => text::board::tile_hint(),
@@ -1286,6 +1286,7 @@ impl Settings {
                 let face = face.when(is_lifted, |face| face.opacity(style::DISABLED));
                 pressable(id, page.id.clone(), face, window, cx)
                     .role(Role::Tab)
+                    .aria_position_in_set(index)
                     .aria_selected(is_shown)
                     // マウスと、引ける指は、上の層が受け取る。
                     .on_click(cx.listener(move |settings, _, window, cx| {
@@ -1367,6 +1368,9 @@ impl Settings {
             .child(
                 div()
                     .id("tabs")
+                    .role(Role::TabList)
+                    .aria_label(text::page::title())
+                    .aria_size_of_set(shown.pages.last() + 1)
                     .flex()
                     .gap(TAB_GAP)
                     .track_scroll(&self.boards.tabs)
@@ -1410,7 +1414,7 @@ impl Settings {
         mini: &Mini,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Div {
+    ) -> Stateful<Div> {
         let page = shown.page();
         let theme = Theme::shown(&self.config.look, cx);
         let radius = theme.radius * mini.scale;
@@ -1511,6 +1515,10 @@ impl Settings {
             .map(|place| outline(mini.bounds(place), accent));
         let aimed: Vec<_> = aimed.collect();
         let board = div()
+            .id("tiles")
+            .role(Role::ListBox)
+            .aria_label(text::board::tiles())
+            .aria_size_of_set(page.tiles.len())
             .track_focus(&self.boards.focus)
             .on_drag_move(
                 cx.listener(|settings, event: &DragMoveEvent<ExternalPaths>, _, cx| {
@@ -1649,14 +1657,20 @@ impl Settings {
             }
         };
         let (focus, is_marked) = parts::focus(("tile", index).into(), window, cx);
-        material::raised(material::tile(placed(bounds), &theme), &theme)
-            .id(("tile", index))
+        let is_chosen = shown.tile == Some(index);
+        let face = material::raised(material::tile(placed(bounds), &theme), &theme);
+        parts::reachable(face.id(("tile", index)), &focus, window, cx)
             .role(Role::ListBoxOption)
             .aria_label(match name.is_empty() {
                 true => about.name.into(),
                 false => name.clone(),
             })
-            .aria_selected(shown.tile == Some(index))
+            .aria_selected(is_chosen)
+            .aria_position_in_set(index)
+            // マウスで選んだときのフォーカスは、見本の全体にある。選んだタイルを読ませる。
+            .when(is_chosen && self.boards.focus.is_focused(window), |tile| {
+                tile.aria_active_descendant()
+            })
             .track_focus(&focus.tab_stop(true))
             .flex_col()
             .gap(Face::GAP)

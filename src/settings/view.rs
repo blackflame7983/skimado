@@ -8,9 +8,9 @@ use std::{
 use async_channel::Sender;
 use gpui::{
     AnyElement, App, AppContext as _, Bounds, Context, Div, FocusHandle, InteractiveElement as _,
-    IntoElement, ParentElement as _, Pixels, Point, Render, Role, ScrollHandle, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Subscription, Task, Window, actions, div,
-    prelude::FluentBuilder as _, px,
+    IntoElement, Orientation, ParentElement as _, Pixels, Point, Render, Role, ScrollHandle,
+    SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, Task, Window,
+    actions, div, prelude::FluentBuilder as _, px,
 };
 use gpui_kit::{
     base::Button,
@@ -70,6 +70,17 @@ pub enum Page {
 }
 
 impl Page {
+    /// 左の一覧に出す順。
+    pub const ALL: [Self; 7] = [
+        Self::General,
+        Self::Look,
+        Self::Board(Board::Dock),
+        Self::Board(Board::Dashboard),
+        Self::Events,
+        Self::Plugins,
+        Self::About,
+    ];
+
     /// 左の一覧に出す名前。
     pub fn label(self) -> &'static str {
         match self {
@@ -395,6 +406,21 @@ impl Settings {
 
     pub fn topology(&self) -> Option<&Topology> {
         self.topology.as_ref()
+    }
+
+    /// 画面の読み上げが選んだ部品の範囲 `bounds` を、見える所まで送る。`seen` は、それが見える範囲。
+    pub fn reveal(&self, bounds: Bounds<Pixels>, seen: Bounds<Pixels>, cx: &mut Context<Self>) {
+        let area = self.scroll.bounds();
+        // 左の一覧や、上に残す見本など、スクロールしない所にある。
+        let scrolls = area.intersect(&seen) == seen;
+        let below = (bounds.bottom() - area.bottom()).max(px(0.));
+        let above = (area.top() - bounds.top()).max(px(0.));
+        if scrolls && above != below {
+            let offset = self.scroll.offset();
+            let offset = offset + Point::new(px(0.), if above > px(0.) { above } else { -below });
+            self.scroll.set_offset(offset);
+            cx.notify();
+        }
     }
 
     fn read_monitors(&mut self) {
@@ -883,13 +909,20 @@ impl Settings {
             .flex_col()
             .children(above)
             .child(area);
-        div().size_full().flex().child(self.side(cx)).child(page)
+        div()
+            .size_full()
+            .flex()
+            .child(self.side(window, cx))
+            .child(page)
     }
 
-    fn side(&self, cx: &Context<Self>) -> Div {
-        let item = |id: &'static str, name: &'static str| {
-            Button::new(id)
-                .accessibility_label(name)
+    fn side(&self, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        let mut item = |id: &'static str, name: &'static str, cx: &mut Context<Self>| {
+            let (handle, _) = parts::focus(id.into(), window, cx);
+            let item = Button::new(id)
+                .track_focus(&handle)
+                .accessibility_label(name);
+            parts::reachable(item, &handle, window, cx)
                 .flex_none()
                 .justify_start()
                 .h(TOUCHABLE)
@@ -904,12 +937,13 @@ impl Settings {
                         .px(px(12.) - px(2.))
                 })
         };
-        let page = |page: Page| {
+        let pages = Page::ALL.into_iter().enumerate().map(|(at, page)| {
             let label = page.label();
             let is_shown = self.page == page;
-            item(label, label)
+            item(label, label, cx)
                 .child(label)
                 .role(Role::Tab)
+                .aria_position_in_set(at)
                 .aria_selected(is_shown)
                 .when(is_shown, |item| {
                     item.bg(style::CARD)
@@ -919,9 +953,19 @@ impl Settings {
                 .on_click(cx.listener(move |settings, _, window, cx| {
                     settings.open_page(page, window, cx);
                 }))
-        };
-        let step = |id: &'static str, name: &'static str, arrow: &'static str, can: bool| {
-            item(id, name)
+        });
+        let pages = div()
+            .id("pages")
+            .role(Role::TabList)
+            .aria_label(text::view::pages())
+            .aria_orientation(Orientation::Vertical)
+            .aria_size_of_set(Page::ALL.len())
+            .flex()
+            .flex_col()
+            .flex_none()
+            .children(pages.collect::<Vec<_>>());
+        let mut step = |id: &'static str, name: &'static str, arrow: &'static str, can: bool| {
+            item(id, name, cx)
                 // 画面の字体の矢印は、小さくて低い。
                 .child(div().mr(px(4.)).font_family("Cambria").child(arrow))
                 .child(name)
@@ -939,13 +983,7 @@ impl Settings {
             .px(px(8.))
             .py(px(8.))
             .bg(style::SIDE)
-            .child(page(Page::General))
-            .child(page(Page::Look))
-            .child(page(Page::Board(Board::Dock)))
-            .child(page(Page::Board(Board::Dashboard)))
-            .child(page(Page::Events))
-            .child(page(Page::Plugins))
-            .child(page(Page::About))
+            .child(pages)
             .child(div().flex_1())
             .children(self.problem(Field::Undo).map(parts::problem))
             .child(undo.on_click(cx.listener(|settings, _, window, cx| settings.undo(window, cx))))
@@ -985,7 +1023,7 @@ impl Settings {
                     .max_w(px(640.))
                     .text_size(px(15.))
                     .text_center()
-                    .child(parts::spoken(error)),
+                    .child(parts::told("error", error)),
             )
             .child(
                 div()
@@ -1007,7 +1045,15 @@ impl Render for Settings {
             Some(error) => self.error_screen(error, window, cx).into_any_element(),
             None => self.pages(window, cx).into_any_element(),
         };
+        // 名前のない所にフォーカスがあると、画面の読み上げは、画面の全部を読む。
+        let name = match self.error {
+            Some(_) => text::app::settings_title(),
+            None => self.page.label(),
+        };
         parts::screen()
+            .id("settings")
+            .role(Role::Pane)
+            .aria_label(name)
             .track_focus(&self.focus)
             .on_action(cx.listener(|settings, _: &Undo, window, cx| settings.undo(window, cx)))
             .on_action(cx.listener(|settings, _: &Redo, window, cx| settings.redo(window, cx)))

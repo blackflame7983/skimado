@@ -350,11 +350,11 @@ impl Settings {
             .font_family("Segoe UI Symbol")
             .child("⠿")
             .when(is_marked, |mark| mark.focus_ring_style(window, cx));
-        div()
-            .id(SharedString::from(id))
+        parts::reachable(div().id(SharedString::from(id)), &handle, window, cx)
             .track_focus(&handle.tab_stop(true))
             .role(Role::Button)
             .aria_label(text::tile::order(&choice.label))
+            .aria_description(text::tile::order_keys())
             .on_key_down(
                 cx.listener(move |settings, event: &KeyDownEvent, window, cx| {
                     let pressed = &event.keystroke;
@@ -530,6 +530,7 @@ impl Settings {
             .when(value.is_none(), |face| parts::chosen("same", face));
         let same = parts::option(
             pressable("same", text::tile::colors_usual(), same, window, cx),
+            0,
             value.is_none(),
         )
         .on_click(cx.listener(move |settings, _, window, cx| choose(settings, None, window, cx)));
@@ -539,14 +540,15 @@ impl Settings {
             .map(|&(label, color)| (label(), color, Some(color)));
         let picker = &self.boards.tints.picker;
         let dots = picker.dots(dots, value, choose, window, cx);
-        div()
+        let dots = parts::one_of(div(), (tint.label)(), tint.dots.len() + 1)
             .flex()
             .flex_wrap()
             .items_center()
             .justify_end()
             .px(style::INSET)
             .child(same.mr(px(4.)))
-            .child(dots)
+            .child(dots);
+        div().child(dots)
     }
 }
 

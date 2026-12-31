@@ -7,7 +7,7 @@ use std::collections::{HashMap, HashSet};
 
 use gpui::{
     App, AppContext as _, Context, Div, InteractiveElement as _, ParentElement as _, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Window, div, prelude::FluentBuilder as _, px,
+    Styled as _, Window, div, prelude::FluentBuilder as _, px,
 };
 
 use super::{
@@ -302,15 +302,16 @@ impl Settings {
         .on_click(cx.listener(move |settings, _, window, cx| {
             settings.paste_calendar(Some(index), window, cx);
         }));
-        let dots = div()
+        let dots = parts::one_of(div(), text::calendars::color(), COLORS.len())
             .flex()
             .items_center()
-            .children(COLORS.iter().map(|&(label, value)| {
+            .children(COLORS.iter().enumerate().map(|(at, &(label, value))| {
                 let (label, value) = (label(), Rgb(value));
                 dot(
                     format!("calendar-color-{index}-{label}"),
-                    format!("{title} {label}"),
+                    label,
                     value,
+                    at,
                     color == value,
                     window,
                     cx,
@@ -336,7 +337,6 @@ impl Settings {
             window,
             cx,
         )
-        .aria_description(state.clone())
         .disabled(is_checking)
         .on_click(cx.listener(move |settings, _, _, cx| settings.read_now(index, cx)));
         let remove = parts::danger(
