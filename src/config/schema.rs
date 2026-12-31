@@ -185,7 +185,7 @@ pub struct Tile {
     pub seconds: Option<Spanned<bool>>,
     /// `calendar` だけが使う。
     pub holidays: Option<Spanned<bool>>,
-    /// `calendar` と `events` が使う。
+    /// `calendar` だけが使う。
     pub events: Option<Spanned<bool>>,
     /// `events` だけが使う。
     pub location: Option<Spanned<bool>>,

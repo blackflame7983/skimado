@@ -108,6 +108,7 @@ pub enum Layer {
     Behind(Cover),
 }
 
+/// 代表だけ。全部は `src/app.rs` にある。
 pub enum AppEvent {
     /// モニター構成、DPI、作業領域のどれかが変わった。
     LayoutInvalidated,
@@ -115,30 +116,15 @@ pub enum AppEvent {
     CoverInvalidated(CoverHint),
     /// ドックの位置か重なり順が変わった。AppBar の決まりで Explorer に伝える。
     WindowPosChanged,
-    /// ドックが活性化したか、非活性になった。同上。
-    ActivationChanged,
     /// Explorer が再起動し、予約が失われた。
     ReservationLost,
     Touch(TouchSample),
-    /// タッチの機器が抜けたか、変わった。触れていた指を中断する。
-    TouchDeviceChanged,
-    /// トレイのメニューが選ばれた。
-    Tray(TrayCommand),
     /// 設定ファイルが変わったので、読んだ。
     /// 読めなければ、前の画面と配置を残して誤りを出す。AI がたった今変えたのなら、その分も付く。
     ConfigLoaded(Result<Config, ConfigError>, Option<Burst>),
-    /// AI の変更を元に戻すボタンが押された。
-    UndoAssistant,
-    /// 再生中の曲か、その状態が変わった。
-    Media(Option<(NowPlaying, Remote)>),
-    /// ダッシュボードを開くか、閉じる。ボタンとホットキーが送る。
-    ToggleDashboard,
-    /// 指で払って、閉じたダッシュボードを開き始めた（`true`）か、閉じるほうへ離した（`false`）。
-    DashboardSwiped(bool),
     /// 閉じるダッシュボードの板が、ドックの縁まで戻り終わった。ここで見える範囲を絞る（3.9）。
     DashboardClosed,
-    /// ボタンで何かを開いてから、それが前面に出るまでの時間がたった。
-    LaunchSettled,
+    // …
 }
 
 /// 希望する予約（モニター、辺、厚さ）を決める純粋関数。ダッシュボードを開いても変わらない。
@@ -157,7 +143,7 @@ pub fn plan(topology: &Topology, config: &Config) -> Plan;
 
 ダッシュボードは別ウィンドウにしません。同じウィンドウの見える範囲を変えるだけで、予約には触れないので、切り替えのたびにブラウザが再配置されることがありません。
 
-ウィジェットの種類は閉じた集合です。独自 trait は作らず、設定の `enum` を `match` して描きます。押せるもの（ボタンと再生中の曲）は `Deck` が描きます。見るだけのものは `config::View` にまとめ、`src/widgets/mod.rs` の2つの関数が受け持ちます（3.10）。
+ウィジェットの種類は閉じた集合です。独自 trait は作らず、設定の `enum` を `match` して描きます。押すか、なぞるか、送れるもの（ボタン、再生中の曲、音量、マイク、モニター輝度、タイマー、AI エージェント、画像）は、`src/ui/` の `Deck` が描きます。見るだけのものは `config::View` にまとめ、`src/widgets/mod.rs` が受け持ちます（3.10）。
 
 ### 1.5 スレッドと非同期
 
@@ -266,6 +252,9 @@ Skimado/
    │  ├─ entry.rs        1行の文字を書く欄
    │  ├─ plugins.rs / assistant.rs  「追加機能」と、その中の「AI からの変更」
    │  ├─ about.rs        「このアプリについて」。版と、ライセンスと、リンク
+   │  ├─ update.rs       その中の「更新」の行（5.6）
+   │  ├─ changed.rs      元に戻したときに、変わった所のあるページを探す
+   │  ├─ dropped.rs      見本に落としたファイルを、開くボタンにする
    │  ├─ mini.rs         実物の大きさを縮めた、見本の計算
    │  ├─ drag.rs         マウスと指の両方で引く
    │  ├─ parts.rs        行、板、ボタン、スイッチ、つまみ
@@ -348,6 +337,7 @@ Skimado/
 | `rrule`、`chrono`、`chrono-tz` | `0.14`、`0.4`、`0.10` | 本体 | くり返す予定を、時刻帯に合わせて日付に開く（3.12）。`chrono-tz` は `rrule` が引く版に合わせる |
 | `embed-resource` | `3` | ビルドだけ | 実行ファイルに、アイコンと製品名を入れる。GPUI がビルドに使っているので、増えるものはない |
 | `gpui` の `test-support` | `=0.3.0` | 試験だけ | 画面を出さないウィンドウに、マウスや指の知らせを送る。押してすぐに離すような、実機では起こしにくい順番を確かめる。`dev-dependencies` なので、本体には入らない |
+| `proc-macro2` | `1` | 試験だけ | 画面に出す文をソースから集め、用語を確かめる（`tests/words.rs`） |
 | `resvg` | `0.49` | 本体 | 画像のタイルの SVG を絵にする（3.17）。試験では、`.ico` と Store 用の画像も作る。`gpui-kit` の依存にあるので、増えるものはない |
 | `simplecss`、`svgtypes` | `0.2`、`0.16` | 本体 | 動く SVG の、CSS の `@keyframes` と、色や形の値を読む（3.17）。`resvg` が引く版に合わせるので、増えるものはない |
 | `gpui-kit` | `=1.1.0` | 本体 | 設定画面だけに使う。ドックは素の GPUI で足りる（2.3）。既定の feature は、ほかの OS 用のものも含むので切る |
@@ -364,7 +354,7 @@ Skimado/
 | ドライブ | `Win32_Storage_FileSystem`、`Win32_System_WindowsProgramming` |
 | 音量 | `Win32_Media_Audio`、`Win32_Media_Audio_Endpoints`、`Win32_System_Com_StructuredStorage`、`Win32_System_Variant` |
 | 音を出しているアプリの名前 | `Win32_Storage_Packaging_Appx`、`Win32_System_Diagnostics_ToolHelp` |
-| パッケージの中での自動起動 | `ApplicationModel` |
+| パッケージの中での自動起動 | `ApplicationModel`、`ApplicationModel_Activation` |
 | Store の更新と、そのあとの起動し直し | `Services_Store`、`Win32_System_Recovery` |
 | 予定。HTTPS での読み取りと、URL の暗号化 | `Win32_Networking_WinHttp`、`Win32_Security_Cryptography` |
 | 今出している画像の印 | `Win32_System_Memory` |

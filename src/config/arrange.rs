@@ -740,7 +740,7 @@ pub mod tests {
         PageEdit::{Add, Insert, Remove, Rename, SwapWithNext, Tile},
         *,
     };
-    use crate::config::{Action, Change, Config, EXAMPLE, Page, Pages, Widget};
+    use crate::config::{Action, Change, Config, EXAMPLE, Page, Pages, Widget, schema};
 
     /// 見出しで書いた中の表と、間に挟まった別の表と、行ごとのコメントのある設定。
     pub const NOTED: &str = "\
@@ -1788,6 +1788,20 @@ pages = [{ id = \"c\", tiles = [{ widget = \"clock\", pos = [1, 1], accent = \"#
             let error = change.apply(EXAMPLE).expect_err(&format!("{change:?}"));
             assert!(error.message().contains("見つかりません"), "{error}");
         }
+    }
+
+    /// 足し忘れると、種類を替えたときに前の項目が残り、書き換えが通らない。
+    #[test]
+    fn every_key_of_a_tile_is_either_shared_or_removed_with_its_kind() {
+        // 知らない項目を書くと、誤りの文に、使える項目が全部並ぶ。
+        let error = toml::from_str::<schema::Tile>("unknown = 1").err().unwrap();
+        let (_, known) = error.message().split_once("expected one of ").unwrap();
+        let mut known: Vec<_> = known.split('`').skip(1).step_by(2).collect();
+        let shared = ["widget", "pos", "span", "accent", "background", "text"];
+        let mut listed = [&shared[..], &OWN[..]].concat();
+        known.sort_unstable();
+        listed.sort_unstable();
+        assert_eq!(known, listed);
     }
 
     #[test]

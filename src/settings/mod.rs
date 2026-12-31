@@ -73,7 +73,7 @@ pub fn run(config_path: Result<PathBuf, ConfigError>, source: Option<Source>) ->
     match single_instance::acquire(single_instance::SETTINGS) {
         Ok(true) => log_file::init("settings"),
         Ok(false) => {
-            settings_window::show_running(source.map(|source| source as usize));
+            settings_window::show_running(source.map(Source::number));
             return ExitCode::SUCCESS;
         }
         Err(error) => {

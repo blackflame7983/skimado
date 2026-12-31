@@ -349,7 +349,7 @@ impl Settings {
                 self.follow_config(window, cx);
             }
             Event::Window(WindowEvent::PageAsked(page)) => {
-                if let Some(&source) = Source::ALL.get(page) {
+                if let Some(source) = Source::from_number(page) {
                     self.turn_to_source(source, window, cx);
                 }
             }

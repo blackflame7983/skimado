@@ -36,6 +36,17 @@ impl Source {
         Self::ALL.into_iter().find(|source| source.key() == key)
     }
 
+    /// 動いている設定画面へ、ウィンドウメッセージで渡す番号。
+    pub fn number(self) -> usize {
+        self as usize
+    }
+
+    pub fn from_number(number: usize) -> Option<Self> {
+        Self::ALL
+            .into_iter()
+            .find(|source| source.number() == number)
+    }
+
     /// `kind` のタイルの元。元を決めなくても出るものなら `None`。
     pub fn of(kind: Kind) -> Option<Self> {
         match kind {
@@ -156,7 +167,9 @@ mod tests {
     fn pages_are_named_the_same_way_back() {
         for source in Source::ALL {
             assert_eq!(Source::from_key(source.key()), Some(source));
+            assert_eq!(Source::from_number(source.number()), Some(source));
         }
         assert_eq!(Source::from_key("look"), None);
+        assert_eq!(Source::from_number(Source::ALL.len()), None);
     }
 }
