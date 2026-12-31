@@ -68,7 +68,7 @@ To get usage, each product may ask its own service. The privacy policy of that p
 
 ## When it connects to other computers
 
-Skimado connects to other computers in the following 3 cases.
+Skimado connects to other computers in the following 4 cases.
 
 **When you use a calendar**, it connects to the provider of the URL (such as Google) to read events: when you add or check a URL in the settings, and when it reads the events again later. The provider receives what is needed to connect, such as your IP address.
 
