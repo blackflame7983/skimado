@@ -6572,7 +6572,7 @@ checksum = "cec46f711611ccc34f2e73b2c8a1ae785dc993c84467a374c7f9f70cc30acfb5"
 
 [[package]]
 name = "skimado"
-version = "0.1.0"
+version = "2027.1.0"
 dependencies = [
  "async-channel",
  "chrono",
@@ -6602,7 +6602,7 @@ dependencies = [
 
 [[package]]
 name = "skimado-amazon-music"
-version = "0.1.0"
+version = "2027.1.0"
 dependencies = [
  "skimado-plugin",
  "windows 0.62.2",
@@ -6610,7 +6610,7 @@ dependencies = [
 
 [[package]]
 name = "skimado-claude-code"
-version = "0.1.0"
+version = "2027.1.0"
 dependencies = [
  "notify",
  "serde",
@@ -6620,7 +6620,7 @@ dependencies = [
 
 [[package]]
 name = "skimado-codex"
-version = "0.1.0"
+version = "2027.1.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -6629,7 +6629,7 @@ dependencies = [
 
 [[package]]
 name = "skimado-orca"
-version = "0.1.0"
+version = "2027.1.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -6638,7 +6638,7 @@ dependencies = [
 
 [[package]]
 name = "skimado-plugin"
-version = "0.1.0"
+version = "2027.1.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -6646,7 +6646,7 @@ dependencies = [
 
 [[package]]
 name = "skimado-t3-code"
-version = "0.1.0"
+version = "2027.1.0"
 dependencies = [
  "chrono",
  "serde",

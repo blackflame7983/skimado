@@ -12,7 +12,7 @@ default-run = "skimado"
 
 # 年.月.その月の何回目か（docs/architecture.md の 5.6）。最初の公開までは 0.1.0 のまま。
 [workspace.package]
-version = "0.1.0"
+version = "2027.1.0"
 
 [workspace]
 members = ["plugins/*"]
