@@ -8,6 +8,7 @@ pub mod apps;
 pub mod autostart;
 pub mod brightness;
 pub mod clock;
+pub mod closing;
 mod com;
 pub mod foreground;
 pub mod fullscreen;
