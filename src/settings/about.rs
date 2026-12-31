@@ -115,9 +115,10 @@ impl Settings {
         let rows: Vec<_> = shown
             .map(|reference| self.reference_row(reference, window, cx))
             .collect();
+        let update = self.update_row(window, cx);
         div()
             .child(title(text::about::title()))
-            .child(card([head()]).mb(px(12.)))
+            .child(card([head()].into_iter().chain(update)).mb(px(12.)))
             .child(card(rows))
     }
 

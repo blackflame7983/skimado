@@ -362,3 +362,43 @@ fn turn_pictures(names: &[&str], seen: &[&str], cx: &mut TestAppContext) {
         assert_eq!(shown, expected, "{index} 回押したあとの印");
     }
 }
+
+/// 更新の札は、閉じるか、ボタンを押すまで出ている。
+#[gpui::test]
+fn update_plate_opens_the_settings_or_closes(cx: &mut TestAppContext) {
+    let mut screen = Screen::new("bottom", cx);
+    let layout = notice::Layout::fit(Bounds::new(
+        point(px(0.), px(960.)),
+        size(px(1920.), px(240.)),
+    ));
+    let plate = layout.plate;
+    // 札の中を右へ探し、ボタンの上の点を見つける。
+    let act = (0..plate.size.width.as_f32() as i32)
+        .map(|x| point(plate.left() + px(x as f32), plate.center().y))
+        .find(|at| layout.zone(*at) == Some(Zone::Act))
+        .unwrap()
+        + point(px(20.), px(0.));
+    let close = point(plate.right() - px(30.), plate.center().y);
+    let open = |screen: &mut Screen| {
+        let view = screen.view.clone();
+        screen.cx.update(|_, cx| {
+            view.update(cx, |view, cx| {
+                view.offer_update(true, cx);
+                // 出たばかりの札は、押しても何も起きない。
+                view.update = view.update.map(|since| since - SUDDEN);
+            });
+        });
+        screen.cx.run_until_parked();
+        screen.sent();
+    };
+    let click = |screen: &mut Screen, at| {
+        screen.cx.simulate_click(at, Modifiers::none());
+        let is_shown = screen.cx.read(|cx| screen.view.read(cx).news().is_some());
+        (screen.sent(), is_shown)
+    };
+    open(&mut screen);
+    assert_eq!(click(&mut screen, close), (vec![], false));
+    open(&mut screen);
+    let sent = vec!["OpenSettings(Some(Update))".to_owned()];
+    assert_eq!(click(&mut screen, act), (sent, false));
+}

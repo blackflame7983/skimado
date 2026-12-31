@@ -32,6 +32,7 @@ pub mod protect;
 pub mod settings_window;
 pub mod showing;
 pub mod single_instance;
+pub mod store;
 pub mod system;
 pub mod text;
 pub mod touch;

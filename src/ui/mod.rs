@@ -44,7 +44,7 @@ use self::{
     backdrop::{Backdrop, Behind, Painter, Scene},
     deck::{Control, Deck, TileId},
     motion::{Motion, Progress},
-    notice::Zone,
+    notice::{News, Zone},
     press::SLOP,
     resize::{Holder, Resize},
     swipe::{Axis, Finger, Turn, Under, Wheel},
@@ -68,6 +68,7 @@ use crate::{
         media::Player,
         part::placed,
         playhead::SEEKING,
+        source::Source,
         timer::Command,
     },
 };
@@ -130,6 +131,8 @@ pub struct DockView {
     failure: Option<(SharedString, Task<()>)>,
     /// しばらくだけ出す、AI が設定を変えたことを知らせる札。
     notice: Option<Notice>,
+    /// 更新を知らせる札を出した時刻。押すまで出しておく。AI の札があれば、その後ろで待つ。
+    update: Option<Instant>,
     /// 画面を作り直しても残るように、ここで持つ。
     player: Player,
     /// 再生位置を進めて、描き直すまで待つ。進んでいて、見えている間だけある。
@@ -161,19 +164,12 @@ struct Notice {
     _expiry: Task<()>,
 }
 
-impl Notice {
-    /// 出したばかりで、下のタイルを押すつもりの指かもしれないか。
-    fn is_sudden(&self) -> bool {
-        self.since.elapsed() < SUDDEN
-    }
-}
-
 /// タイルに重ねた札の、押せるところ。
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Plate {
     /// 「時間です」の札。
     Alarm,
-    /// AI が設定を変えたことを知らせる札。
+    /// AI の変更か、更新を知らせる札。
     Notice(Zone),
 }
 
@@ -235,6 +231,7 @@ impl DockView {
             error: None,
             failure: None,
             notice: None,
+            update: None,
             player: Player::default(),
             ticking: None,
             old_artwork: None,
@@ -334,7 +331,31 @@ impl DockView {
                 _expiry: expiry,
             }
         });
+        // 後ろで待っていた札は、今出たことにする。
+        self.update = self.update.map(|_| Instant::now());
         cx.notify();
+    }
+
+    /// 更新があることを知らせる札を出すか、なくす。もう出ていれば、そのままにする。
+    pub fn offer_update(&mut self, is_offered: bool, cx: &mut Context<Self>) {
+        if self.update.is_some() != is_offered {
+            self.update = is_offered.then(Instant::now);
+            cx.notify();
+        }
+    }
+
+    /// 今出している札の中身と、出した時刻。
+    fn news(&self) -> Option<(News, Instant)> {
+        match &self.notice {
+            Some(notice) => Some((News::Changed(notice.burst), notice.since)),
+            None => Some((News::Update, self.update?)),
+        }
+    }
+
+    /// 札が出たばかりで、下のタイルを押すつもりの指かもしれないか。
+    fn is_sudden(&self) -> bool {
+        self.news()
+            .is_some_and(|(_, since)| since.elapsed() < SUDDEN)
     }
 
     /// ドックの帯が、ウィンドウのどこにあるかを決める。
@@ -901,9 +922,19 @@ impl DockView {
                 .live
                 .update(cx, |live, cx| live.command(Command::Stop, cx)),
             Plate::Notice(zone) => {
-                self.announce(None, cx);
-                if zone == Zone::Undo {
-                    self.send(AppEvent::UndoAssistant);
+                let act = match self.news() {
+                    Some((News::Changed(_), _)) => {
+                        self.announce(None, cx);
+                        AppEvent::UndoAssistant
+                    }
+                    Some((News::Update, _)) => {
+                        self.offer_update(false, cx);
+                        AppEvent::OpenSettings(Some(Source::Update))
+                    }
+                    None => return,
+                };
+                if zone == Zone::Act {
+                    self.send(act);
                 }
             }
         }
@@ -918,7 +949,7 @@ impl DockView {
                 .contains(&position)
                 .then_some(Plate::Alarm);
         }
-        self.notice.as_ref()?;
+        self.news()?;
         let zone = notice::Layout::fit(dock).zone(position)?;
         Some(Plate::Notice(zone))
     }
@@ -933,8 +964,7 @@ impl DockView {
     ) -> bool {
         let touched = self.plate_at(touch.position, window, cx);
         if touch.phase == TouchPhase::Started {
-            let is_sudden = self.notice.as_ref().is_some_and(Notice::is_sudden);
-            if is_sudden && matches!(touched, Some(Plate::Notice(_))) {
+            if self.is_sudden() && matches!(touched, Some(Plate::Notice(_))) {
                 return true;
             }
             // ほかに触れている指がなければ、前の指の終わりが届いていない。
@@ -1409,22 +1439,21 @@ impl Render for DockView {
                     }
                 }))
         });
-        let notice = self.notice.as_ref().filter(|_| dock.is_some());
-        let notice = notice.filter(|_| alarm.is_none()).map(|notice| {
-            let burst = notice.burst;
+        let news = self.news().filter(|_| dock.is_some() && alarm.is_none());
+        let notice = news.map(|(news, _)| {
             let layout = notice::Layout::fit(areas.dock);
             let pressed = self.plate_finger.and_then(|(_, plate)| match plate {
                 Plate::Notice(zone) => Some(zone),
                 Plate::Alarm => None,
             });
-            notice::draw(&layout, burst, pressed, theme)
+            notice::draw(&layout, news, pressed, theme)
                 .id("notice")
                 .occlude()
                 .on_click(cx.listener(|view, event: &ClickEvent, window, cx| {
                     let ClickEvent::Mouse(click) = event else {
                         return;
                     };
-                    let is_sudden = view.notice.as_ref().is_some_and(Notice::is_sudden);
+                    let is_sudden = view.is_sudden();
                     let [pressed, released] = [click.down.position, click.up.position]
                         .map(|position| view.plate_at(position, window, cx));
                     // 押したところから外れて離したら、やめたことにする。

@@ -7,7 +7,10 @@ use crate::text;
 
 use std::{
     cell::Cell,
-    sync::mpsc::{self, Sender},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        mpsc::{self, Sender},
+    },
     thread::{self, JoinHandle},
 };
 
@@ -58,6 +61,8 @@ const ICON_FILE: &[u8] = include_bytes!("../../assets/skimado.ico");
 /// 見えないウィンドウが受け取った知らせ。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TrayCommand {
+    /// 更新があるときだけ、メニューに出る。
+    Update,
     Settings,
     Quit,
     /// ほかのプロセスからの「カレンダーを今すぐ読んで」。メニューからは出ない。
@@ -68,10 +73,19 @@ pub enum TrayCommand {
 const REFRESH: PCWSTR = w!("Skimado.RefreshCalendars");
 
 /// メニューの並び。項目の番号は、1 から数えた位置。
-const MENU: [(text::Label, TrayCommand); 2] = [
+const MENU: [(text::Label, TrayCommand); 3] = [
+    (text::tray::update, TrayCommand::Update),
     (text::tray::settings, TrayCommand::Settings),
     (text::tray::quit, TrayCommand::Quit),
 ];
+
+/// 更新があるか。トレイのスレッドが、メニューを出すときに見る。
+static HAS_UPDATE: AtomicBool = AtomicBool::new(false);
+
+/// メニューに「更新」を出すかを決める。
+pub fn offer_update(is_offered: bool) {
+    HAS_UPDATE.store(is_offered, Ordering::Relaxed);
+}
 
 /// 通知領域のアイコン。破棄すると消える。
 pub struct Tray {
@@ -358,7 +372,7 @@ fn best_image(file: &[u8], wanted: u32) -> Option<&[u8]> {
 
 /// メニューを出し、閉じるまで待つ。何も選ばなければ `None`。
 fn choose(hwnd: HWND, x: i32, y: i32) -> Option<TrayCommand> {
-    let menu = menu()
+    let menu = menu(HAS_UPDATE.load(Ordering::Relaxed))
         .inspect_err(|error| log::error!("トレイのメニューを作れません: {error}"))
         .ok()?;
     // SAFETY: hwnd はこのスレッドのウィンドウで、menu は閉じるまで生きている。
@@ -376,16 +390,20 @@ fn choose(hwnd: HWND, x: i32, y: i32) -> Option<TrayCommand> {
     // 設定画面が前面になる。
     // SAFETY: 引数がない。
     let still_foreground = unsafe { GetForegroundWindow() } == hwnd;
-    if still_foreground && chosen != Some(TrayCommand::Settings) {
+    let opens_settings = matches!(chosen, Some(TrayCommand::Settings | TrayCommand::Update));
+    if still_foreground && !opens_settings {
         notify(NIM_SETFOCUS, &icon_data(hwnd));
     }
     chosen
 }
 
-fn menu() -> Result<Owned<HMENU>> {
+fn menu(has_update: bool) -> Result<Owned<HMENU>> {
     // SAFETY: 作ったメニューの持ち主は、呼び出し側だけ。
     let menu = unsafe { Owned::new(CreatePopupMenu()?) };
-    for (index, (label, _)) in MENU.iter().enumerate() {
+    for (index, (label, command)) in MENU.iter().enumerate() {
+        if *command == TrayCommand::Update && !has_update {
+            continue;
+        }
         let label = HSTRING::from(label());
         // SAFETY: label は NUL で終わり、写しが取られるまで生きている。
         unsafe { AppendMenuW(*menu, MF_STRING, index + 1, &label) }?;
@@ -436,9 +454,15 @@ mod tests {
 
     #[test]
     fn each_label_runs_its_own_command() {
-        let expected = [("設定", TrayCommand::Settings), ("終了", TrayCommand::Quit)];
-        let expected = expected.map(|(label, command)| (label.to_owned(), Some(command)));
-        assert_eq!(visible_items(&menu().unwrap()), expected);
+        let all = [
+            ("更新", TrayCommand::Update),
+            ("設定", TrayCommand::Settings),
+            ("終了", TrayCommand::Quit),
+        ];
+        let all = all.map(|(label, command)| (label.to_owned(), Some(command)));
+        assert_eq!(visible_items(&menu(true).unwrap()), all);
+        // 更新がなくても、残りの項目の番号は変わらない。
+        assert_eq!(visible_items(&menu(false).unwrap()), all[1..]);
     }
 
     #[test]

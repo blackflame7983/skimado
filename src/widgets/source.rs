@@ -15,10 +15,12 @@ pub enum Source {
     Plugins,
     /// 出す画像。そのタイルの設定で選ぶ。
     Pictures,
+    /// タイルの元ではなく、Skimado の更新。開くと、すぐに入れ始める。
+    Update,
 }
 
 impl Source {
-    pub const ALL: [Self; 3] = [Self::Calendars, Self::Plugins, Self::Pictures];
+    pub const ALL: [Self; 4] = [Self::Calendars, Self::Plugins, Self::Pictures, Self::Update];
 
     /// 設定画面を開くときに、`--page` のあとに書く名前。
     pub fn key(self) -> &'static str {
@@ -26,6 +28,7 @@ impl Source {
             Self::Calendars => "events",
             Self::Plugins => "plugins",
             Self::Pictures => "pictures",
+            Self::Update => "update",
         }
     }
 

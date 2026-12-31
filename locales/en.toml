@@ -170,6 +170,7 @@ quit = "Quit"
 thread-stopped = "The tray thread stopped"
 explorer-silent = "Explorer didn't respond"
 icon-unreadable = "Couldn't read the Skimado icon"
+update = "Update"
 
 [plugin]
 stopped = "Stopped unexpectedly: {status}"
@@ -208,6 +209,9 @@ thickness = "Thickness {thickness}"
 changed-both = ["AI changed the layout and look", "AI made changes", "By AI"]
 changed-look = ["AI changed the look", "AI made changes", "By AI"]
 changed-order = ["AI changed the layout", "AI made changes", "By AI"]
+update = ["An update is available", "Update", "New"]
+update-note = ["The dock closes while it installs", "Closes briefly"]
+update-now = "Update"
 
 [timer]
 done = "Time's up"
@@ -354,6 +358,15 @@ title = "About"
 open-failed = "Couldn't open"
 version = "Version {version}"
 motto = "Know at a glance, without stopping."
+update = "Update"
+update-now = "Update"
+update-check = "Check"
+update-checking = "Checking"
+update-latest = "Up to date"
+update-found = "An update is available. The dock and settings close while it installs"
+update-installing = "Updating"
+update-uncheckable = "Couldn't check for updates"
+update-failed = "Couldn't update. You can also update from Library in Microsoft Store"
 
 [assistant]
 title = "Changes from AI"
