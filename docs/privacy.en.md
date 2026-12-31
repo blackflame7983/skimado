@@ -68,9 +68,11 @@ To get usage, each product may ask its own service. The privacy policy of that p
 
 ## When it connects to other computers
 
-Skimado connects to other computers when you use a calendar, and when it checks for and installs updates.
+Skimado connects to other computers in the following 3 cases.
 
 **When you use a calendar**, it connects to the provider of the URL (such as Google) to read events: when you add or check a URL in the settings, and when it reads the events again later. The provider receives what is needed to connect, such as your IP address.
+
+**When you choose a location on a network**, it also connects to that PC or NAS to read icons and pictures.
 
 **Updates** are checked only if you installed Skimado from the Microsoft Store: when it starts, every 6 hours after that, and when you open "About". The Microsoft Store in Windows makes the connection, and it connects to Microsoft. The check sends nothing to the developer. The Microsoft Store may also update Skimado automatically.
 
@@ -124,3 +126,5 @@ When this policy changes, this page and the date at the top are updated.
 ## Contact
 
 Use the [contact form](https://www.kuro7983.com/contact). How the information you write there is handled is explained in the [privacy policy of the site](https://www.kuro7983.com/privacy).
+
+You can also report problems in [GitHub Issues](https://github.com/blackflame7983/skimado/issues). Anyone can read them, so please do not include personal information.

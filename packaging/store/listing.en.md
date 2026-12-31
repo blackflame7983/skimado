@@ -60,8 +60,8 @@ second monitor, dock, widgets, launcher, touch monitor, dashboard, sidebar
 
 ## スクリーンショットの説明（200 字まで）
 
-1. `1-pages.png`: Three pages of the dock, with app buttons, the current track, AI agents, events, resources, and more. The picture shows the Japanese interface.
+1. `1-pages.png`: Three pages of the dock, with app buttons, the current track, AI agents, events, resources, and more.
 2. `2-dashboard.png`: The dashboard, in the Glass (dawn) theme.
 3. `3-focus.png`: Use the dock on the lower monitor while you type on the upper screen. The upper screen is an illustration.
 4. `4-themes.png`: Some of the themes. With some, your wallpaper shows through.
-5. `5-settings.png`: The settings. The layout is on the left, and the look is on the right.
+5. `5-settings.png`: The settings. The layout of the dashboard is on the left, and the look is on the right.
