@@ -3,13 +3,24 @@
 use super::ical::{Ends, Feed, RawEvent, Span, When, address, read_when};
 use super::{Date, Entry, Stamp, Zone, day_key, days_between, from_naive, plus_days, to_naive};
 use chrono::{DateTime, NaiveDateTime, TimeDelta, TimeZone, Timelike};
-use rrule::{RRule, RRuleSet, Unvalidated, Validated};
-use std::collections::{HashMap, HashSet};
+use rrule::{Frequency, RRule, RRuleSet, Unvalidated, Validated};
+use std::{
+    collections::{HashMap, HashSet},
+    time::{Duration, Instant},
+};
 
 /// 1つの規則から取る回の上限。
-const MAX_PER_RULE: u16 = 2_000;
+const MAX_PER_RULE: usize = 2_000;
 /// 1回の `expand` が返す `Entry` の上限。
 const MAX_ENTRIES: usize = 20_000;
+/// 1回の `expand` にかける時間の上限。1万件のカレンダーは、10 ミリ秒ほどで終わる。
+///
+/// 規則は、始まりから1回ずつ数える。始まりが大昔だと、範囲に届くまでが終わらない。
+const MAX_TIME: Duration = Duration::from_secs(5);
+/// 1つの規則の文字の数の上限。
+const MAX_RULE: usize = 1_000;
+/// 1つの規則が、1日の中で作る時刻の数の上限。`rrule` は、組み合わせを先に全部並べる。
+const MAX_TIMES: usize = 100;
 /// 窓の外側に取っておく余白。時刻帯の差（最大で 26 時間ほど）を吸う。
 const SLACK_DAYS: i64 = 2;
 
@@ -36,19 +47,26 @@ impl Feed {
         let win_end = Stamp::new(plus_days(until, 1), 0);
         let me = me.map(address);
 
-        // UID ごとに、差し替えの回を引けるようにする。
-        let mut replacements: HashMap<&str, Vec<&RawEvent>> = HashMap::new();
-        for event in &self.events {
-            if event.recurrence_id.is_some() && !event.uid.is_empty() {
-                replacements
-                    .entry(event.uid.as_str())
-                    .or_default()
-                    .push(event);
+        let deadline = Instant::now() + MAX_TIME;
+
+        // UID ごとの、差し替えられている回。取り消しも同じ扱いで、元の回は出さない。
+        let mut replacements: HashMap<&str, HashSet<i64>> = HashMap::new();
+        for event in self.events.iter().filter(|event| !event.uid.is_empty()) {
+            if let Some(at) = event.recurrence_id.and_then(|when| instant(when, zone)) {
+                let replaced = replacements.entry(event.uid.as_str()).or_default();
+                replaced.insert(at.timestamp());
             }
         }
 
         for event in &self.events {
             if out.len() >= MAX_ENTRIES {
+                break;
+            }
+            if Instant::now() >= deadline {
+                log::warn!(
+                    "予定の展開が {} 秒で終わらないので、残りを出しません",
+                    MAX_TIME.as_secs()
+                );
                 break;
             }
             if skipped(event, me.as_deref()) {
@@ -67,23 +85,12 @@ impl Feed {
             let Some((after, before)) = bounds(from, until, span) else {
                 continue;
             };
-            // この回は差し替えられている、という印。取り消しも同じ扱いで、元の回は出さない。
-            let replaced: HashSet<i64> = replacements
-                .get(event.uid.as_str())
-                .map(|list| {
-                    list.iter()
-                        .filter_map(|other| other.recurrence_id)
-                        .filter_map(|when| instant(when, zone))
-                        .map(|at| at.timestamp())
-                        .collect()
-                })
-                .unwrap_or_default();
-
-            for at in occurrences(event, zone, after, before) {
+            let replaced = replacements.get(event.uid.as_str());
+            for at in occurrences(event, zone, after, before, deadline) {
                 if out.len() >= MAX_ENTRIES {
                     break;
                 }
-                if replaced.contains(&at.timestamp()) {
+                if replaced.is_some_and(|replaced| replaced.contains(&at.timestamp())) {
                     continue;
                 }
                 push_in_window(
@@ -217,12 +224,13 @@ fn bounds(from: Date, until: Date, span: Span) -> Option<(DateTime<Zone>, DateTi
     ))
 }
 
-/// この予定が始まる瞬間を、範囲のぶんだけ並べる。
+/// この予定が始まる瞬間を、範囲のぶんだけ並べる。`deadline` を過ぎたら、そこまでにする。
 fn occurrences(
     event: &RawEvent,
     zone: Zone,
     after: DateTime<Zone>,
     before: DateTime<Zone>,
+    deadline: Instant,
 ) -> Vec<DateTime<Zone>> {
     let Some(dt_start) = instant(event.start, zone) else {
         return Vec::new();
@@ -231,7 +239,8 @@ fn occurrences(
         return vec![dt_start];
     }
 
-    let mut set = RRuleSet::new(dt_start).after(after).before(before);
+    // `limit` は、次の回が見つからないまま回り続けるのを止める。範囲に届くまでの数は、止めない。
+    let mut set = RRuleSet::new(dt_start).limit();
     let mut usable = 0usize;
     for text in &event.rules {
         if let Some(rule) = build_rule(text, dt_start, zone) {
@@ -257,13 +266,30 @@ fn occurrences(
             set = set.exdate(at);
         }
     }
-    set.all(MAX_PER_RULE).dates
+    (&set)
+        .into_iter()
+        .take_while(|at| *at <= before && Instant::now() < deadline)
+        .filter(|at| *at >= after)
+        .take(MAX_PER_RULE)
+        .collect()
 }
 
-/// RRULE の1本を、`rrule` が使える形にする。
+/// RRULE の1本を、`rrule` が使える形にする。細かすぎて、予定として出せない規則は使わない。
 fn build_rule(text: &str, dt_start: DateTime<Zone>, zone: Zone) -> Option<RRule<Validated>> {
+    if text.len() > MAX_RULE {
+        return None;
+    }
     let (body, until) = split_until(text)?;
     let mut rule: RRule<Unvalidated> = body.parse().ok()?;
+    let times = [
+        rule.get_by_hour(),
+        rule.get_by_minute(),
+        rule.get_by_second(),
+    ];
+    let times: usize = times.iter().map(|list| list.len().max(1)).product();
+    if matches!(rule.get_freq(), Frequency::Secondly | Frequency::Minutely) || times > MAX_TIMES {
+        return None;
+    }
     if let Some(raw) = until {
         // UNTIL には TZID を書けない。Z がなければ、始まりと同じ時刻帯の壁時計とみなす。
         let at = match raw {
@@ -626,7 +652,46 @@ mod tests {
         );
         // 1つの規則からは 2000 回まで。
         let out = feed.expand(0, day(2020, 1, 1), day(2040, 1, 1), None, JST);
-        assert_eq!(out.len(), usize::from(MAX_PER_RULE));
+        assert_eq!(out.len(), MAX_PER_RULE);
+    }
+
+    /// どれも、そのまま展開すると、終わらないか、メモリを使い切る。
+    #[test]
+    fn rules_too_fine_for_a_calendar_come_out_once() {
+        let numbers = |until: u32| {
+            let numbers: Vec<_> = (0..until).map(|number| number.to_string()).collect();
+            numbers.join(",")
+        };
+        let all = format!(
+            "FREQ=YEARLY;BYHOUR={};BYMINUTE={};BYSECOND={}",
+            numbers(24),
+            numbers(60),
+            numbers(60)
+        );
+        let long = format!("FREQ=DAILY;BYHOUR={}", "1,".repeat(MAX_RULE));
+        for rule in ["FREQ=SECONDLY", "FREQ=MINUTELY", &all, &long] {
+            let feed = event(&format!("UID:a\nDTSTART:20261222T000000Z\nRRULE:{rule}"));
+            let out = feed.expand(0, day(2026, 12, 1), day(2026, 12, 31), None, JST);
+            assert_eq!(out.len(), 1, "{rule}");
+        }
+    }
+
+    #[test]
+    fn a_rule_from_long_ago_still_reaches_the_window() {
+        let feed = event("UID:a\nDTSTART;VALUE=DATE:19000101\nRRULE:FREQ=DAILY");
+        let out = feed.expand(0, day(2026, 12, 1), day(2026, 12, 31), None, JST);
+        assert_eq!(out.len(), 31);
+    }
+
+    #[test]
+    fn expansion_gives_up_at_the_deadline() {
+        let feed = event("UID:a\nDTSTART:00010101T000000Z\nRRULE:FREQ=HOURLY");
+        let event = &feed.events[0];
+        let at = |year| Zone::UTC.with_ymd_and_hms(year, 1, 1, 0, 0, 0).unwrap();
+        let started = Instant::now();
+        let deadline = started + Duration::from_millis(50);
+        assert!(occurrences(event, JST, at(2026), at(2027), deadline).is_empty());
+        assert!(started.elapsed() < Duration::from_secs(2));
     }
 
     #[test]
