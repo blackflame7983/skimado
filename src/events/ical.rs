@@ -2,10 +2,17 @@
 
 use super::{Date, MINUTES_PER_DAY, Masked, day_key, from_naive, minus_days, plus_days};
 use chrono::NaiveDateTime;
-use std::{fmt, str::FromStr};
+use std::{borrow::Cow, fmt, iter, str::FromStr};
 
 /// 範囲に関わりうる VEVENT を、いくつまで読むか。
 const MAX_EVENTS: usize = 20_000;
+
+/// 題名、場所、カレンダーの名前の、文字の数の上限。タイルには、これより長く出せない。
+///
+/// 繰り返しの回ごとに写すので、上限がないと、1件の長い題名でメモリを使い切る。
+const MAX_TEXT: usize = 200;
+/// 1件の予定に書ける規則の数の上限。RFC 5545 は、1つだけにするように勧めている。
+const MAX_RULES: usize = 8;
 
 /// 範囲の始まりから、これだけ手前に終わる予定までは捨てない。
 ///
@@ -365,7 +372,7 @@ impl Draft {
         } else if name.eq_ignore_ascii_case("STATUS") {
             self.cancelled = value.eq_ignore_ascii_case("CANCELLED");
         } else if name.eq_ignore_ascii_case("RRULE") {
-            if !value.trim().is_empty() {
+            if !value.trim().is_empty() && self.rules.len() < MAX_RULES {
                 self.rules.push(value.to_owned());
             }
         } else if name.eq_ignore_ascii_case("RDATE") {
@@ -589,17 +596,20 @@ pub(crate) fn address(value: &str) -> String {
 /// 行の折り返しを戻し、1行ずつ返す。
 ///
 /// CRLF か LF の次が空白かタブなら、その行は前の行の続き。
-fn unfold(body: &str) -> Vec<String> {
-    let mut out: Vec<String> = Vec::new();
-    for raw in body.split('\n') {
-        let line = raw.strip_suffix('\r').unwrap_or(raw);
-        let folded = line.starts_with(' ') || line.starts_with('\t');
-        match (folded, out.last_mut()) {
-            (true, Some(last)) => last.push_str(line.get(1..).unwrap_or("")),
-            _ => out.push(line.to_owned()),
+///
+/// 1行ずつ作る。全部を先に並べると、改行だけの本文で、本文の何十倍ものメモリを使う。
+fn unfold(body: &str) -> impl Iterator<Item = Cow<'_, str>> {
+    let lines = body.split('\n');
+    let mut lines = lines
+        .map(|raw| raw.strip_suffix('\r').unwrap_or(raw))
+        .peekable();
+    iter::from_fn(move || {
+        let mut line = Cow::Borrowed(lines.next()?);
+        while let Some(rest) = lines.next_if(|next| next.starts_with([' ', '\t'])) {
+            line.to_mut().push_str(&rest[1..]);
         }
-    }
-    out
+        Some(line)
+    })
 }
 
 /// `NAME;PARAM=値:本文` を、名前、パラメータ、本文に分ける。
@@ -631,43 +641,25 @@ fn split_line(line: &str) -> Option<(&str, &str, &str)> {
 /// パラメータを1つ引く。引用符は外す。
 fn param<'a>(params: &'a str, name: &str) -> Option<&'a str> {
     let mut quoted = false;
-    let mut start = 0;
-    let mut parts: Vec<&'a str> = Vec::new();
-    for (at, ch) in params.char_indices() {
-        match ch {
-            '"' => quoted = !quoted,
-            ';' if !quoted => {
-                parts.push(params.get(start..at)?);
-                start = at + 1;
-            }
-            _ => {}
-        }
-    }
-    parts.push(params.get(start..)?);
-    for part in parts {
-        let Some((key, value)) = part.split_once('=') else {
-            continue;
-        };
-        if key.trim().eq_ignore_ascii_case(name) {
-            let value = value.trim();
-            return Some(
-                value
-                    .strip_prefix('"')
-                    .and_then(|v| v.strip_suffix('"'))
-                    .unwrap_or(value),
-            );
-        }
-    }
-    None
+    let parts = params.split(move |ch| {
+        quoted ^= ch == '"';
+        ch == ';' && !quoted
+    });
+    let mut values = parts.filter_map(|part| {
+        let (key, value) = part.split_once('=')?;
+        key.trim()
+            .eq_ignore_ascii_case(name)
+            .then_some(value.trim())
+    });
+    let value = values.next()?;
+    let bare = value.strip_prefix('"').and_then(|v| v.strip_suffix('"'));
+    Some(bare.unwrap_or(value))
 }
 
-/// TEXT の書き換えを戻す。知らない書き換えは、そのまま残す。
+/// TEXT の書き換えを戻す。知らない書き換えは、そのまま残す。`MAX_TEXT` から後ろは捨てる。
 fn unescape(value: &str) -> String {
-    if !value.contains('\\') {
-        return value.to_owned();
-    }
-    let mut out = String::with_capacity(value.len());
-    let mut chars = value.chars();
+    let mut out = String::new();
+    let mut chars = value.chars().take(MAX_TEXT);
     while let Some(ch) = chars.next() {
         if ch != '\\' {
             out.push(ch);
@@ -700,6 +692,20 @@ mod tests {
         let feed = Feed::parse(body);
         assert_eq!(feed.len(), 1, "捨てた数 {}", feed.dropped());
         feed.events.into_iter().next().expect("1件")
+    }
+
+    #[test]
+    fn long_text_and_many_rules_are_cut() {
+        let long = "長".repeat(MAX_TEXT * 10);
+        let rules = "RRULE:FREQ=DAILY\n".repeat(MAX_RULES * 10);
+        let event = one(&format!(
+            "BEGIN:VEVENT\nDTSTART:20261222T000000Z\nSUMMARY:{long}\nLOCATION:{long}\n{rules}END:VEVENT\n"
+        ));
+        assert_eq!(event.summary.chars().count(), MAX_TEXT);
+        assert_eq!(event.location.chars().count(), MAX_TEXT);
+        assert_eq!(event.rules.len(), MAX_RULES);
+        let feed = Feed::parse(&format!("X-WR-CALNAME:{long}\n"));
+        assert_eq!(feed.name().map(|name| name.chars().count()), Some(MAX_TEXT));
     }
 
     #[test]

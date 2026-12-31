@@ -6,7 +6,7 @@
 use std::{
     collections::HashMap,
     ffi::c_void,
-    fmt, iter, mem,
+    fmt, iter,
     path::Path,
     ptr,
     sync::{
@@ -858,25 +858,33 @@ fn description(path: &str) -> Option<String> {
     let mut block = vec![0_u8; length as usize];
     // SAFETY: 書き込み先は、length の大きさ。
     unsafe { GetFileVersionInfoW(&path, None, length, block.as_mut_ptr().cast()) }.ok()?;
+    // 値の始まりから block の終わりまでと、書かれた長さ。
     let query = |name: PCWSTR| {
         let (mut value, mut length) = (ptr::null_mut::<c_void>(), 0);
-        // SAFETY: block は、GetFileVersionInfoW が書いたもの。返る場所は、その中を指す。
+        // SAFETY: block は、GetFileVersionInfoW が書いたもの。
         let found = unsafe { VerQueryValueW(block.as_ptr().cast(), name, &mut value, &mut length) };
-        (found.as_bool() && length > 0 && !value.is_null()).then_some((value, length as usize))
+        let start = value.addr().checked_sub(block.as_ptr().addr())?;
+        let rest = block.get(start..)?;
+        (found.as_bool() && length > 0).then_some((rest, length as usize))
     };
+    // 長さは、実行ファイルに書かれたもの。壊れていても、block の外は読まない。
     let (languages, bytes) = query(w!(r"\VarFileInfo\Translation"))?;
-    (0..bytes / mem::size_of::<[u16; 2]>()).find_map(|index| {
-        // SAFETY: 言語と文字コードの組が、bytes の分だけ並ぶ。
-        let [language, code] = unsafe { languages.cast::<[u16; 2]>().add(index).read_unaligned() };
-        let name = HSTRING::from(format!(
-            r"\StringFileInfo\{language:04x}{code:04x}\FileDescription"
-        ));
-        let (value, length) = query(PCWSTR(name.as_ptr()))?;
-        // SAFETY: 文字の数が length で、block の中にある。
-        let letters = (0..length).map(|at| unsafe { value.cast::<u16>().add(at).read_unaligned() });
-        let name = text(&letters.collect::<Vec<_>>());
-        (!name.trim().is_empty()).then_some(name)
-    })
+    let languages = &languages[..bytes.min(languages.len())];
+    languages
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .find_map(|&[a, b, c, d]| {
+            let [language, code] = [[a, b], [c, d]].map(u16::from_le_bytes);
+            let name = HSTRING::from(format!(
+                r"\StringFileInfo\{language:04x}{code:04x}\FileDescription"
+            ));
+            let (value, length) = query(PCWSTR(name.as_ptr()))?;
+            let letters = value.as_chunks::<2>().0.iter().take(length);
+            let letters: Vec<_> = letters.map(|&letter| u16::from_le_bytes(letter)).collect();
+            let name = text(&letters);
+            (!name.trim().is_empty()).then_some(name)
+        })
 }
 
 #[cfg(test)]
@@ -906,6 +914,14 @@ mod tests {
                 Event::Stop => "終わり".into(),
             })
             .collect()
+    }
+
+    #[test]
+    fn name_of_a_program_is_read_from_its_file() {
+        let windows = std::env::var("SystemRoot").unwrap();
+        let name = description(&format!(r"{windows}\explorer.exe")).unwrap();
+        assert!(!name.trim().is_empty() && !name.contains('\0'), "{name:?}");
+        assert_eq!(description(&format!(r"{windows}\win.ini")), None);
     }
 
     #[test]

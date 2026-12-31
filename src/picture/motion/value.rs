@@ -204,11 +204,20 @@ pub struct Route {
 impl Route {
     /// 曲がった所を分ける数。
     const PARTS: u32 = 24;
+    /// 点の数の上限。
+    const POINTS: usize = 100_000;
+
+    pub fn size(&self) -> usize {
+        size_of_val(&*self.points) + size_of_val(&*self.lengths)
+    }
 
     pub fn parse(path: &str) -> Option<Self> {
         let mut points: Vec<[f64; 2]> = Vec::new();
         let mut start = [0.; 2];
         for segment in SimplifyingPathParser::from(path) {
+            if points.len() > Self::POINTS {
+                return None;
+            }
             let last = points.last().copied().unwrap_or_default();
             match segment.ok()? {
                 SimplePathSegment::MoveTo { x, y } => {

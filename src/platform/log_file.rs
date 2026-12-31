@@ -7,6 +7,7 @@ use std::{
 };
 
 use env_logger::{Builder, Env, Target};
+use log::LevelFilter;
 use windows::Win32::System::SystemInformation::GetLocalTime;
 
 use super::package;
@@ -15,16 +16,25 @@ use super::package;
 const LIMIT: usize = 1024 * 1024;
 
 /// `RUST_LOG` がないときに書くもの。
+const FILTER: &str = "warn,skimado=info";
+
+/// `RUST_LOG` があっても、書かないもの。
 ///
 /// SVG を読む部品は、利用者の画像の中身を書くことがある。動く SVG では、同じ警告を1コマごとに書くこともある。
-const FILTER: &str =
-    "warn,skimado=info,resvg=off,simplecss=off,svgtypes=off,tiny_skia=off,usvg=off";
+const SILENT: [&str; 5] = ["resvg", "simplecss", "svgtypes", "tiny_skia", "usvg"];
+
+fn silence(builder: &mut Builder) {
+    for part in SILENT {
+        builder.filter_module(part, LevelFilter::Off);
+    }
+}
 
 /// `name` の名前のファイルに、ログを書き始める。書けなければ、stderr だけに出す。
 ///
 /// 動いている Skimado のログを動かさないように、二重起動の確認のあとで呼ぶ。
 pub fn init(name: &str) {
     let mut builder = Builder::from_env(Env::default().default_filter_or(FILTER));
+    silence(&mut builder);
     builder.format(|buffer, record| {
         // SAFETY: 引数のない関数で、今の時刻を値で返す。
         let now = unsafe { GetLocalTime() };
@@ -117,6 +127,28 @@ impl Write for Output {
 mod tests {
     use super::*;
     use crate::test_dir::TestDir;
+
+    #[test]
+    fn contents_of_pictures_stay_out_even_when_everything_is_asked_for() {
+        let mut builder = Builder::new();
+        builder.parse_filters("trace,usvg=debug");
+        silence(&mut builder);
+        let logger = builder.build();
+        let is_written = |target: &str| {
+            let about = log::Metadata::builder()
+                .level(log::Level::Error)
+                .target(target)
+                .build();
+            log::Log::enabled(&logger, &about)
+        };
+        assert!(is_written("skimado::app"));
+        for part in SILENT {
+            assert!(
+                !is_written(part) && !is_written(&format!("{part}::parser")),
+                "{part}"
+            );
+        }
+    }
 
     #[test]
     fn each_start_keeps_only_the_log_of_the_previous_one() {

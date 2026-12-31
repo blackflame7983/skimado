@@ -22,6 +22,11 @@ use value::{Act, Route};
 /// 動く値の数の上限。
 const TRACKS: usize = 2000;
 
+/// 動く値の、合わせた大きさの上限。バイト。
+///
+/// 1つの長い指定を多くの要素に当てると、要素の数だけ写すので、小さな SVG でもメモリを使い切る。
+const ROOM: usize = 16 * 1024 * 1024;
+
 /// 属性ではなく、`style` に書くもの。ほかの指定より優先される。
 const STYLED: [&str; 27] = [
     "clip-path",
@@ -111,6 +116,19 @@ enum Values {
     Turns(Vec<String>),
     /// 通り道、時点ごとの進んだ割合、向き。
     Route(Route, Vec<f64>, Facing),
+}
+
+impl Values {
+    /// およその大きさ。バイト。
+    fn size(&self) -> usize {
+        match self {
+            Self::Text(texts) | Self::Acts(texts, _) | Self::Turns(texts) => texts
+                .iter()
+                .map(|text| text.len() + size_of::<String>())
+                .sum(),
+            Self::Route(route, ..) => route.size(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -421,5 +439,27 @@ mod tests {
                 assert!(Document::parse(&svg).is_ok(), "{svg}");
             }
         }
+    }
+
+    /// 1つの長い指定を、多くの要素に当てたもの。
+    #[test]
+    fn motion_that_would_fill_the_memory_stays_still() {
+        let path = "M0 0".to_owned() + &"L1 1".repeat(100_000);
+        let sheet = format!("@keyframes a{{from{{d:path('{path}')}}}}path{{animation:a 1s}}");
+        let sheet = |count| {
+            format!(
+                "<style>{sheet}</style>{}",
+                r#"<path d="M0 0"/>"#.repeat(count)
+            )
+        };
+        assert!(motion(&sheet(2)).is_some());
+        assert!(motion(&sheet(100)).is_none());
+        let moving = format!(
+            "<animateMotion path=\"{}\" dur=\"1s\"/>",
+            "M0 0L9 9".repeat(4_000)
+        );
+        let moving = |count| format!("<g>{}</g>", moving.repeat(count));
+        assert!(motion(&moving(2)).is_some());
+        assert!(motion(&moving(200)).is_none());
     }
 }

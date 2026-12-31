@@ -280,16 +280,20 @@ pub struct Plan {
 pub const HORIZON: f64 = 600.;
 /// 調べる回数の上限。短いものがつながった SVG で、終わらなくならないようにする。
 const SPANS: usize = 20_000;
+/// 始まる時の数の上限。1つのアニメーションに、いくつでも書ける。
+const BEGINS: usize = 2_000;
 
 /// 互いに始め合う `plans` の、それぞれが動いている間。
 pub fn spans(plans: &[&Plan]) -> Vec<Vec<Span>> {
     let mut spans: Vec<Vec<Span>> = plans.iter().map(|_| Vec::new()).collect();
     let mut waiting = Vec::new();
-    for (index, plan) in plans.iter().enumerate() {
-        for begin in &plan.begins {
-            if let Begin::At(at) = begin {
-                waiting.push((*at, index));
-            }
+    let begins = plans.iter().enumerate();
+    let begins =
+        begins.flat_map(|(index, plan)| plan.begins.iter().map(move |begin| (index, begin)));
+    let begins: Vec<_> = begins.take(BEGINS).collect();
+    for (index, begin) in &begins {
+        if let Begin::At(at) = begin {
+            waiting.push((*at, *index));
         }
     }
     for _ in 0..SPANS {
@@ -311,20 +315,18 @@ pub fn spans(plans: &[&Plan]) -> Vec<Vec<Span>> {
         }
         spans[index].push(Span { begin, end });
         let Some(id) = &plans[index].id else { continue };
-        for (other, plan) in plans.iter().enumerate() {
-            for next in &plan.begins {
-                if let Begin::After {
-                    id: of,
-                    is_end,
-                    offset,
-                } = next
-                    && of == id
-                {
-                    let from = if *is_end { end } else { begin };
-                    // 自分より前の時刻に戻ると、終わらない。
-                    if from.is_finite() && from + offset >= begin {
-                        waiting.push((from + offset, other));
-                    }
+        for &(other, next) in &begins {
+            if let Begin::After {
+                id: of,
+                is_end,
+                offset,
+            } = next
+                && of == id
+            {
+                let from = if *is_end { end } else { begin };
+                // 自分より前の時刻に戻ると、終わらない。
+                if from.is_finite() && from + offset >= begin && waiting.len() < SPANS {
+                    waiting.push((from + offset, other));
                 }
             }
         }

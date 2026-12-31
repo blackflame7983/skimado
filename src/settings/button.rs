@@ -11,6 +11,7 @@ use gpui_kit::component::select::{SelectEvent, SelectState};
 
 use super::{
     board::Shown,
+    calendars::host_of,
     chooser::Purpose,
     entry::{Entry, Owner},
     parts::{self, Choice, Choices, inner, opened, panel, pressable, row},
@@ -214,10 +215,8 @@ impl ButtonPanel {
 
 /// 開くものの場所から決める、ボタンの名前。URL なら、サイトの名前。決められなければ `None`。
 fn target_name(path: &str) -> Option<String> {
-    if let Some((_, rest)) = path.split_once("://") {
-        let host = rest.split(['/', '?', '#']).next()?;
-        let host = host.rsplit('@').next()?;
-        let host = host.split(':').next()?;
+    if path.contains("://") {
+        let host = host_of(path)?;
         let host = host.strip_prefix("www.").unwrap_or(host);
         return (!host.is_empty()).then(|| host.to_owned());
     }
@@ -1090,6 +1089,7 @@ mod tests {
             ("https://www.youtube.com/watch?v=1", Some("youtube.com")),
             ("https://example.com", Some("example.com")),
             ("http://a:b@localhost:8080?x=1", Some("localhost")),
+            ("http://[::1]:3000/", Some("[::1]")),
             ("https://", None),
             ("file:///C:/a.txt", None),
             ("ms-settings:sound", None),

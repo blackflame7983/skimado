@@ -536,9 +536,23 @@ pub fn path(
 ///
 /// 改行のほかに、文字の向きを変えたり、見えなかったりする記号も断る。
 pub fn is_plain_line(text: &str, most: usize) -> bool {
-    let is_hidden = |letter| matches!(letter, '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}' | '\u{feff}');
-    (1..=most).contains(&text.chars().count())
-        && !text.contains(|letter: char| letter.is_control() || is_hidden(letter))
+    (1..=most).contains(&text.chars().count()) && !text.contains(is_unseen)
+}
+
+/// `text` を、`most` 文字までの、見えるとおりの1行に直す。何も残らなければ、空になる。
+pub fn plain_line(text: &str, most: usize) -> String {
+    let seen: String = text
+        .replace(is_unseen, " ")
+        .trim()
+        .chars()
+        .take(most)
+        .collect();
+    seen.trim_end().to_owned()
+}
+
+fn is_unseen(letter: char) -> bool {
+    letter.is_control()
+        || matches!(letter, '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}' | '\u{feff}')
 }
 
 /// 設定ファイルがなければ、例を書き出す。

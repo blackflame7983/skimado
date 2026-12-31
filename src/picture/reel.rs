@@ -17,18 +17,21 @@ use std::{
 };
 
 use image::{
-    AnimationDecoder as _, Frame, Frames, ImageDecoder as _, ImageFormat, RgbaImage,
+    AnimationDecoder as _, Frame, Frames, ImageDecoder as _, ImageFormat, Limits, RgbaImage,
     codecs::{gif::GifDecoder, png::PngDecoder, webp::WebPDecoder},
     imageops::{self, FilterType},
 };
 
+use super::PIXELS;
 use crate::platform::{icon::Icon, picture::Plan};
 
 /// 開くファイルの大きさの上限。バイト。超えたら、止まった画像として出す。
 const LIMIT: u64 = 64 * 1024 * 1024;
 
-/// もとの画素の数の上限。
-const PIXELS: u64 = 4096 * 4096;
+/// 1コマを作るのに使ってよいメモリの上限。バイト。
+///
+/// 画像の大きさのほかに、コマの大きさや色の情報でも、小さなファイルから何 GB にも膨らむ。
+const MEMORY: u64 = 512 * 1024 * 1024;
 
 /// 取っておくコマの、合わせた大きさの上限。バイト。
 const KEPT: usize = 64 * 1024 * 1024;
@@ -161,9 +164,12 @@ fn run(bytes: &Arc<[u8]>, plan: impl Fn([u32; 2]) -> Plan, sender: &SyncSender<O
 fn frames(bytes: &Arc<[u8]>) -> Option<Frames<'static>> {
     let source = Cursor::new(bytes.clone());
     let is_fit = |(width, height): (u32, u32)| u64::from(width) * u64::from(height) <= PIXELS;
+    let mut limits = Limits::default();
+    limits.max_alloc = Some(MEMORY);
     match image::guess_format(bytes).ok()? {
         ImageFormat::Gif => {
-            let gif = GifDecoder::new(source).ok()?;
+            let mut gif = GifDecoder::new(source).ok()?;
+            gif.set_limits(limits).ok()?;
             is_fit(gif.dimensions()).then(|| gif.into_frames())
         }
         ImageFormat::WebP => {
@@ -171,7 +177,7 @@ fn frames(bytes: &Arc<[u8]>) -> Option<Frames<'static>> {
             (webp.has_animation() && is_fit(webp.dimensions())).then(|| webp.into_frames())
         }
         ImageFormat::Png => {
-            let png = PngDecoder::new(source).ok()?;
+            let png = PngDecoder::with_limits(source, limits).ok()?;
             let can_move = png.is_apng().ok()? && is_fit(png.dimensions());
             can_move.then(|| png.apng().ok().map(|png| png.into_frames()))?
         }
@@ -316,6 +322,19 @@ mod tests {
         let icon = shrink(&own, whole([1, 1]));
         assert!(icon.bgra[..3].iter().all(|&color| color > 250));
         assert!(icon.bgra[3].abs_diff(128) <= 1);
+    }
+
+    /// 画面は小さいのに、コマだけが 65535×65535 の GIF。
+    #[test]
+    fn huge_frame_in_a_small_picture_is_refused() {
+        let mut huge = gif(&[[255, 0, 0, 255], [0, 0, 255, 255]], 100).to_vec();
+        // `,` のあとは、左、上、幅、高さ。
+        let at = huge
+            .windows(9)
+            .position(|part| part == [b',', 0, 0, 0, 0, 8, 0, 4, 0]);
+        let at = at.unwrap();
+        huge[at + 5..at + 9].fill(255);
+        assert!(Reel::play(huge.into(), whole, KEPT).is_none());
     }
 
     #[test]

@@ -18,7 +18,9 @@ use super::{
     view::{Field, Page, Settings},
 };
 use crate::{
-    config::{Board, Calendar, CalendarEdit, Change, Kind, ProtectedUrl, Rgb, calendar_color},
+    config::{
+        self, Board, Calendar, CalendarEdit, Change, Kind, ProtectedUrl, Rgb, calendar_color,
+    },
     platform::{
         clock::{self, LocalTime},
         protect, tray,
@@ -39,6 +41,9 @@ const COLORS: [(text::Label, u32); 6] = [
     (text::calendars::purple, 0xa78bfa),
     (text::calendars::lime, 0x4ade80),
 ];
+
+/// 配信元が付けた名前の、文字の数の上限。
+const NAME: usize = 40;
 
 /// 伏せた URL の見せ方。長さは、本物の長さと関わりがない。
 const MASKED: &str = "••••••••••••••••";
@@ -168,8 +173,10 @@ pub fn next_color(calendars: &[Calendar]) -> Rgb {
 }
 
 /// 取ってきた名前がなければ、番号で呼ぶ。
+///
+/// 名前を決めるのは配信元なので、そのままでは、設定ファイルに何でも書けてしまう。
 fn name_or_number(name: Option<String>, count: usize) -> String {
-    name.map(|name| name.trim().to_owned())
+    name.map(|name| config::plain_line(&name, NAME))
         .filter(|name| !name.is_empty())
         .unwrap_or_else(|| text::calendars::untitled(&count + 1))
 }
@@ -701,6 +708,12 @@ mod tests {
     fn a_calendar_without_a_name_is_numbered() {
         assert_eq!(name_or_number(Some(" 仕事 ".into()), 0), "仕事");
         assert_eq!(name_or_number(Some(" ".into()), 1), "カレンダー 2");
+        assert_eq!(
+            name_or_number(Some("仕事\n\u{202e}用".into()), 0),
+            "仕事  用"
+        );
+        let long = name_or_number(Some("長".repeat(1_000)), 0);
+        assert_eq!(long.chars().count(), NAME);
         assert_eq!(name_or_number(None, 2), "カレンダー 3");
     }
 

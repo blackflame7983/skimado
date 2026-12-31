@@ -9,7 +9,7 @@ use resvg::{
 use simplecss::{DeclarationTokenizer, StyleSheet};
 
 use super::{
-    Facing, Motion, SHAPED, STYLED, TRACKS, Target, Track, Values,
+    Facing, Motion, ROOM, SHAPED, STYLED, TRACKS, Target, Track, Values,
     css::{self, Found, Sheet},
     matrix, read_acts,
     timing::{Begin, Clock, Ease, HORIZON, Plan, Spans, clock_value, four, spans},
@@ -25,6 +25,8 @@ pub struct Reader<'a, 'input> {
     /// `targets` と同じ順。
     nodes: Vec<NodeId>,
     places: HashMap<NodeId, usize>,
+    /// 動く値に使ってよい、残りの大きさ。バイト。足りなくなったら `None`。
+    room: Option<usize>,
 }
 
 /// 要素への指定。あとのものほど、優先される。
@@ -55,6 +57,7 @@ impl<'a, 'input> Reader<'a, 'input> {
             targets: Vec::new(),
             nodes: Vec::new(),
             places: HashMap::new(),
+            room: Some(ROOM),
         }
     }
 
@@ -68,6 +71,9 @@ impl<'a, 'input> Reader<'a, 'input> {
             let said = said(node, &sheet);
             for animation in css::animations(&said) {
                 self.add_css(node, &said, &animation);
+                if self.room.is_none() {
+                    return;
+                }
             }
         }
         self.sheet.plain = plain;
@@ -78,7 +84,7 @@ impl<'a, 'input> Reader<'a, 'input> {
             return;
         };
         let mut names: Vec<&str> = Vec::new();
-        for (name, _) in keys.iter().flat_map(|key| &key.values) {
+        for (name, _) in keys.iter().flat_map(|key| &*key.values) {
             let is_known = name == "transform"
                 || STYLED.contains(&name.as_str())
                 || SHAPED.contains(&name.as_str());
@@ -103,6 +109,10 @@ impl<'a, 'input> Reader<'a, 'input> {
                     values.pop();
                     times.pop();
                     eases.pop();
+                }
+                self.room = spend(self.room, value.len() + size_of::<Track>());
+                if self.room.is_none() {
+                    return;
                 }
                 times.push(key.share);
                 values.push(value.clone());
@@ -207,6 +217,8 @@ impl<'a, 'input> Reader<'a, 'input> {
             return;
         }
         let plans: Vec<_> = moving.iter().map(|&node| plan(node)).collect();
+        let plain = std::mem::take(&mut self.sheet.plain);
+        let sheet = StyleSheet::parse(&plain);
         let spans = spans(&plans.iter().map(|(plan, _)| plan).collect::<Vec<_>>());
         for ((&node, (_, length)), spans) in moving.iter().zip(&plans).zip(spans) {
             let Some(last) = spans.last() else { continue };
@@ -227,18 +239,23 @@ impl<'a, 'input> Reader<'a, 'input> {
                 None => node.parent_element(),
             };
             let Some(owner) = owner else { continue };
-            let sheet = StyleSheet::parse(&self.sheet.plain);
             let said = said(owner, &sheet);
             if let Some(track) = track(self.document, node, owner, &said, clock) {
+                self.room = spend(self.room, track.values.size());
+                if self.room.is_none() {
+                    break;
+                }
                 self.target(owner, &said).tracks.push(track);
             }
         }
+        self.sheet.plain = plain;
     }
 
     /// 元の文字の、動く所を空けたもの。動くものがなければ `None`。
     pub fn finish(mut self, svg: &str) -> Option<Motion> {
         let tracks = self.targets.iter().flat_map(|target| &target.tracks);
-        if self.targets.is_empty() || tracks.clone().count() > TRACKS {
+        let is_over = self.room.is_none() || tracks.clone().count() > TRACKS;
+        if self.targets.is_empty() || is_over {
             return None;
         }
         let end = tracks.map(|track| track.clock.end()).fold(0., f64::max);
@@ -294,6 +311,11 @@ impl<'a, 'input> Reader<'a, 'input> {
             end,
         })
     }
+}
+
+/// 残りの大きさから引く。足りなければ `None`。
+fn spend(room: Option<usize>, size: usize) -> Option<usize> {
+    room?.checked_sub(size)
 }
 
 trait Tagged {
