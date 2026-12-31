@@ -27,6 +27,8 @@ use crate::{
 
 /// 1回で試すファイルの数。壊れた画像ばかりのフォルダーで、読み続けないようにする。
 const TRIES: usize = 20;
+/// 自分で読む画像の、もとの画素の数の上限。
+const PIXELS: u64 = 4096 * 4096;
 
 /// 出す画像の頼み方。
 #[derive(Clone)]
@@ -213,7 +215,7 @@ impl Moving {
         let (pixels, wait) = match &self.source {
             Source::Vector(motion) => {
                 let svg = motion.write(Some(time));
-                let pixels = vector::draw(svg.as_bytes(), |own| self.ask.plan_vector(own))?;
+                let pixels = vector::draw(&svg, |own| self.ask.plan_vector(own))?;
                 (pixels, FRAME.max(start.elapsed() * (REST + 1)))
             }
             Source::Reel(reel) => reel.next()?,

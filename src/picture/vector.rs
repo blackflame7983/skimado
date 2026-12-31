@@ -4,20 +4,27 @@
 
 use std::{
     fs,
+    io::Cursor,
     path::Path,
     sync::{Arc, LazyLock},
 };
 
+use image::{ImageFormat, ImageReader};
 use resvg::{
     tiny_skia::{Pixmap, Transform},
     usvg::{ImageHrefResolver, Options, Tree, decompress_svgz, fontdb::Database},
 };
 
-use super::motion::Motion;
+use super::{PIXELS, motion::Motion};
 use crate::platform::{icon::Icon, picture::Plan};
 
 /// 開く SVG の大きさの上限。バイト。
-const LIMIT: u64 = 10 * 1024 * 1024;
+const LIMIT: usize = 10 * 1024 * 1024;
+
+/// 圧縮した SVG の、圧縮したままの大きさの上限。バイト。
+///
+/// 広げる途中では止められない。gzip は 1000 倍ほどまで縮むので、広げても 300 MB に収まるようにする。
+const PACKED: usize = 256 * 1024;
 
 /// この PC のフォント。文字のある SVG を、初めて開いたときに調べる。
 static FONTS: LazyLock<Arc<Database>> = LazyLock::new(|| {
@@ -30,27 +37,57 @@ static FONTS: LazyLock<Arc<Database>> = LazyLock::new(|| {
 ///
 /// 動くものなら、絵は、動き始めたときのもの。
 pub fn read(file: &Path, plan: impl Fn([f32; 2]) -> Plan) -> Option<(Icon, Option<Motion>)> {
-    if fs::metadata(file).ok()?.len() > LIMIT {
+    if fs::metadata(file).ok()?.len() > LIMIT as u64 {
         log::warn!("SVG が大きすぎます");
         return None;
     }
-    let mut svg = fs::read(file).ok()?;
-    if svg.starts_with(&[0x1f, 0x8b]) {
-        svg = decompress_svgz(&svg).ok()?;
-    }
-    let motion = str::from_utf8(&svg).ok();
-    let motion = motion.and_then(|svg| Motion::parse(svg, measure));
+    let svg = unpack(fs::read(file).ok()?)?;
+    let motion = Motion::parse(&svg, measure);
     let moved = motion.as_ref().map(|motion| motion.write(Some(0.)));
     // 動きを書き直した絵が読めなければ、止まった絵を出す。
-    if let Some(icon) = moved.and_then(|svg| draw(svg.as_bytes(), &plan)) {
+    if let Some(icon) = moved.and_then(|svg| draw(&svg, &plan)) {
         return Some((icon, motion));
     }
     Some((draw(&svg, plan)?, None))
 }
 
+/// 圧縮してあれば広げて、文字にする。
+fn unpack(mut svg: Vec<u8>) -> Option<String> {
+    if is_packed(&svg) {
+        svg = match svg.len() <= PACKED {
+            true => decompress_svgz(&svg).ok()?,
+            false => Vec::new(),
+        };
+        if svg.is_empty() || svg.len() > LIMIT {
+            log::warn!("圧縮した SVG が大きすぎます");
+            return None;
+        }
+    }
+    String::from_utf8(svg).ok()
+}
+
+fn is_packed(svg: &[u8]) -> bool {
+    svg.starts_with(&[0x1f, 0x8b])
+}
+
+/// SVG の中に埋め込んだ画像を、開いてよいか。
+fn is_fit(image: &[u8]) -> bool {
+    // 中の SVG も、読む側が、上限なしで広げる。
+    if is_packed(image) {
+        return false;
+    }
+    match image::guess_format(image) {
+        Ok(format @ (ImageFormat::Gif | ImageFormat::Png | ImageFormat::WebP)) => {
+            let size = ImageReader::with_format(Cursor::new(image), format).into_dimensions();
+            size.is_ok_and(|(width, height)| u64::from(width) * u64::from(height) <= PIXELS)
+        }
+        _ => true,
+    }
+}
+
 /// 要素の、左、上、幅、高さ。
 fn measure(svg: &str, ids: &[&str]) -> Vec<Option<[f64; 4]>> {
-    let tree = parse(svg.as_bytes());
+    let tree = parse(svg);
     let find = |id: &&str| {
         let bounds = tree.as_ref()?.node_by_id(id)?.bounding_box();
         let sides = [bounds.x(), bounds.y(), bounds.width(), bounds.height()];
@@ -59,24 +96,27 @@ fn measure(svg: &str, ids: &[&str]) -> Vec<Option<[f64; 4]>> {
     ids.iter().map(find).collect()
 }
 
-fn parse(svg: &[u8]) -> Option<Tree> {
+fn parse(svg: &str) -> Option<Tree> {
+    let open = ImageHrefResolver::default_data_resolver();
     let mut options = Options {
         image_href_resolver: ImageHrefResolver {
+            resolve_data: Box::new(move |kind, data, options| {
+                is_fit(&data).then(|| open(kind, data, options)).flatten()
+            }),
             resolve_string: Box::new(|_, _| None),
-            ..ImageHrefResolver::default()
         },
         ..Options::default()
     };
     // フォントを調べるのは遅い。
-    if svg.windows(5).any(|part| part == b"<text") {
+    if svg.contains("<text") {
         options.fontdb = FONTS.clone();
     }
-    Tree::from_data(svg, &options)
+    Tree::from_str(svg, &options)
         .inspect_err(|_| log::warn!("SVG を読めません"))
         .ok()
 }
 
-pub fn draw(svg: &[u8], plan: impl FnOnce([f32; 2]) -> Plan) -> Option<Icon> {
+pub fn draw(svg: &str, plan: impl FnOnce([f32; 2]) -> Plan) -> Option<Icon> {
     let tree = parse(svg)?;
     let own = [tree.size().width(), tree.size().height()];
     let Plan { scaled, crop, from } = plan(own);
@@ -118,7 +158,7 @@ mod tests {
     #[test]
     fn half_clear_color_keeps_its_own_color() {
         let half = svg(r##"<rect width="40" height="40" fill="#ff8000" fill-opacity="0.5"/>"##);
-        let icon = draw(half.as_bytes(), whole).unwrap();
+        let icon = draw(&half, whole).unwrap();
         let [blue, green, red, alpha] = icon.bgra[..4].try_into().unwrap();
         assert_eq!((blue, red), (0, 255));
         assert!(green.abs_diff(128) <= 1 && alpha.abs_diff(128) <= 1);
@@ -132,7 +172,7 @@ mod tests {
             crop: [20, 10],
             from: [30, 35],
         };
-        let icon = draw(half.as_bytes(), cut).unwrap();
+        let icon = draw(&half, cut).unwrap();
         assert_eq!((icon.width, icon.height), (20, 10));
         let alpha = |x: usize| icon.bgra[x * 4 + 3];
         assert_eq!((alpha(9), alpha(10)), (0, 255));
@@ -160,7 +200,40 @@ mod tests {
     fn words_are_drawn_with_the_fonts_of_this_pc() {
         let words =
             svg(r#"<text x="0" y="30" font-size="30" font-family="Yu Gothic UI">絵</text>"#);
-        let icon = draw(words.as_bytes(), whole).unwrap();
+        let icon = draw(&words, whole).unwrap();
         assert!(icon.bgra.iter().any(|&value| value > 0));
+    }
+
+    #[test]
+    fn packed_picture_inside_is_not_opened() {
+        assert!(is_fit(b"<svg/>"));
+        assert!(!is_fit(&[0x1f, 0x8b, 8, 0]));
+        // 幅と高さが 65535 の GIF。
+        let huge = [b"GIF89a".as_slice(), &[255, 255, 255, 255, 0, 0, 0]].concat();
+        assert!(!is_fit(&huge));
+    }
+
+    #[test]
+    fn packed_svg_is_opened_only_when_it_is_small() {
+        // 圧縮しないまま包んだ gzip。中身は `<svg/>`。
+        let small = "1f8b08000000000000ff010600f9ff3c7376672f3e";
+        let byte = |at| u8::from_str_radix(&small[at..at + 2], 16).unwrap();
+        let mut packed: Vec<u8> = (0..small.len()).step_by(2).map(byte).collect();
+        // 終わりの、確かめるための数と、広げた大きさ。
+        packed.extend(checksum(b"<svg/>").to_le_bytes());
+        packed.extend(6_u32.to_le_bytes());
+        assert_eq!(unpack(packed.clone()).as_deref(), Some("<svg/>"));
+        packed.resize(PACKED + 1, 0);
+        assert_eq!(unpack(packed), None);
+        assert_eq!(unpack(b"<svg/>".to_vec()).as_deref(), Some("<svg/>"));
+    }
+
+    /// gzip の終わりに書く CRC-32。
+    fn checksum(bytes: &[u8]) -> u32 {
+        !bytes.iter().fold(!0, |sum: u32, &byte| {
+            (0..8).fold(sum ^ u32::from(byte), |sum, _| {
+                (sum >> 1) ^ (0xedb8_8320 * (sum & 1))
+            })
+        })
     }
 }

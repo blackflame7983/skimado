@@ -1,6 +1,6 @@
 //! 画像のファイルを、要る大きさに縮めて読む。
 
-use std::{fs, path::Path};
+use std::{fs, io, path::Path};
 
 use windows::{
     Graphics::Imaging::{
@@ -24,10 +24,16 @@ pub struct Plan {
     pub from: [u32; 2],
 }
 
+/// 開くファイルの大きさの上限。バイト。
+const LIMIT: u64 = 256 * 1024 * 1024;
+
 /// `path` の画像。`plan` には、もとの幅と高さを渡す。読み終えるまで戻らない。
 ///
 /// 写真に書かれた向きに直し、色は sRGB に合わせる。
 pub fn read(path: &Path, plan: impl FnOnce([u32; 2]) -> Plan) -> Result<Icon> {
+    if fs::metadata(path)?.len() > LIMIT {
+        return Err(io::Error::from(io::ErrorKind::FileTooLarge).into());
+    }
     let stream = InMemoryRandomAccessStream::new()?;
     let writer = DataWriter::CreateDataWriter(&stream)?;
     writer.WriteBytes(&fs::read(path)?)?;

@@ -1,17 +1,21 @@
 //! CSS に書いたアニメーション。
 
-use std::collections::HashMap;
+use std::{collections::HashMap, rc::Rc};
 
 use resvg::usvg::roxmltree::{Node, NodeType};
 use simplecss::{AttributeOperator, DeclarationTokenizer, Element, PseudoClass};
 
 use super::timing::{Cycle, Ease, clock_value};
 
+/// `@media` の中の `@media` を、どこまで読むか。
+const DEPTH: usize = 4;
+
 /// `@keyframes` の1つの時点。
 #[derive(Debug, Clone, PartialEq)]
 pub struct Key {
     pub share: f64,
-    pub values: Vec<(String, String)>,
+    /// 同じ指定を並べた時点で、分け合う。
+    pub values: Rc<[(String, String)]>,
     /// 次の時点までの速さ。
     pub ease: Option<Ease>,
 }
@@ -26,8 +30,11 @@ pub struct Sheet {
 
 impl Sheet {
     pub fn parse(&mut self, text: &str) {
-        let text = without_comments(text);
-        let mut rest = text.as_str();
+        self.parse_within(&without_comments(text), DEPTH);
+    }
+
+    fn parse_within(&mut self, text: &str, depth: usize) {
+        let mut rest = text;
         while let Some(at) = rest.find('@') {
             self.plain.push_str(&rest[..at]);
             rest = &rest[at + 1..];
@@ -53,7 +60,9 @@ impl Sheet {
                     }
                 }
                 // ドックは、いつも動かしてよい画面として扱う。
-                "media" if name.contains("no-preference") => self.parse(inside),
+                "media" if name.contains("no-preference") && depth > 0 => {
+                    self.parse_within(inside, depth - 1);
+                }
                 _ => {}
             }
         }
@@ -102,6 +111,7 @@ fn keys(text: &str) -> Vec<Key> {
                 name => own.push((name.to_owned(), value.value.to_owned())),
             }
         }
+        let own: Rc<[_]> = own.into();
         for share in shares.split(',') {
             let share = match share.trim() {
                 "from" => Some(0.),
@@ -289,7 +299,24 @@ mod tests {
         let shares: Vec<_> = keys.iter().map(|key| key.share).collect();
         assert_eq!(shares, [0., 0.5, 1.]);
         assert_eq!(keys[0].ease, Some(Ease::Linear));
-        assert_eq!(keys[2].values, [("opacity".into(), "1".into())]);
+        assert_eq!(*keys[2].values, [("opacity".into(), "1".into())]);
+    }
+
+    #[test]
+    fn deeply_nested_sheet_is_read_only_to_a_depth() {
+        let open = "@media (prefers-reduced-motion:no-preference){";
+        let nested = |depth: usize| {
+            let mut sheet = Sheet::default();
+            let inside = "a{fill:red}";
+            sheet.parse(&format!(
+                "{}{inside}{}",
+                open.repeat(depth),
+                "}".repeat(depth)
+            ));
+            sheet.plain
+        };
+        assert_eq!(nested(DEPTH), "a{fill:red}");
+        assert_eq!(nested(100_000), "");
     }
 
     #[test]
