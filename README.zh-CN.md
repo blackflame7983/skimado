@@ -228,7 +228,7 @@ Skimado 作为 [MCP](https://modelcontextprotocol.io/) 服务器运行。停靠�
 
 ## 隐私
 
-不收集使用记录，也不会为了检查更新或显示广告而通信。详情请看[隐私政策](docs/privacy.zh-CN.md)。
+不收集使用记录，也不会为了显示广告而通信。详情请看[隐私政策](docs/privacy.zh-CN.md)。
 
 | 数据 | 保存位置 |
 | --- | --- |
@@ -240,6 +240,7 @@ Skimado 作为 [MCP](https://modelcontextprotocol.io/) 服务器运行。停靠�
 只有以下情况才会与外部通信。
 
 - **添加日历时，以及添加之后。** 从添加的网址读取日程。磁贴显示期间，每 15 分钟读取一次。
+- **从 Microsoft Store 安装时。** 启动时和每 6 小时，向 Microsoft Store 检查是否有更新。
 - **打开附加功能时。** 用量由 Codex 命令、Orca、T3 Code 从各公司获取，Skimado 只接收结果。
 - **打开“AI 更改”时。** 向 AI 展示的页面和磁贴的布局、磁贴的设置、按钮的名称、主题、已安装应用的名称，会传到该 AI 的公司。
 

@@ -1,6 +1,6 @@
 # Skimado privacy policy
 
-Last updated: December 30, 2026
+Last updated: December 31, 2026
 
 Skimado is an app for Windows 11 made by kuro7983. This page explains what information Skimado uses and where it goes. It is a translation of the [Japanese version](privacy.md). If they differ, the Japanese version applies.
 
@@ -8,7 +8,7 @@ Skimado is an app for Windows 11 made by kuro7983. This page explains what infor
 
 - Skimado sends nothing to the developer.
 - If you installed it from the Microsoft Store, the developer can see usage and crash records that Microsoft collects. See "[Information from the Microsoft Store](#information-from-the-microsoft-store)".
-- Skimado does not connect to other computers to record how you use it, show ads, or check for updates.
+- Skimado does not connect to other computers to record how you use it or to show ads. Only if you installed it from the Microsoft Store, it asks the Microsoft Store whether there is an update.
 - You do not need an account.
 - The information Skimado uses stays on your PC, and is used only to show things on the screen and to do what you ask.
 
@@ -68,7 +68,11 @@ To get usage, each product may ask its own service. The privacy policy of that p
 
 ## When it connects to other computers
 
-Skimado itself connects to other computers only **when you use a calendar**. It connects to the provider of the URL (such as Google) to read events: when you add or check a URL in the settings, and when it reads the events again later. The provider receives what is needed to connect, such as your IP address.
+Skimado connects to other computers when you use a calendar, and when it checks for and installs updates.
+
+**When you use a calendar**, it connects to the provider of the URL (such as Google) to read events: when you add or check a URL in the settings, and when it reads the events again later. The provider receives what is needed to connect, such as your IP address.
+
+**Updates** are checked only if you installed Skimado from the Microsoft Store: when it starts, every 6 hours after that, and when you open "About". The Microsoft Store in Windows makes the connection, and it connects to Microsoft. The check sends nothing to the developer. The Microsoft Store may also update Skimado automatically.
 
 **When you turn on "Changes from AI" and connect Claude Code or Codex**, Skimado gives the following to that AI when it asks.
 

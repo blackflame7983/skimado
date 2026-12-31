@@ -228,7 +228,7 @@ For what each one needs and reads in detail, see "Add-ons" in the settings.
 
 ## Privacy
 
-Skimado does not collect anything about how you use it. It does not connect to check for updates or to show ads. See the [privacy policy](docs/privacy.en.md) for details.
+Skimado does not collect anything about how you use it. It does not connect to show ads. See the [privacy policy](docs/privacy.en.md) for details.
 
 | Data | Where it is kept |
 | --- | --- |
@@ -240,6 +240,7 @@ Skimado does not collect anything about how you use it. It does not connect to c
 It connects to other computers only in these cases.
 
 - **When you add a calendar, and after that.** It reads the events from the URL you added, every 15 minutes while the tile can be seen.
+- **When you installed it from the Microsoft Store.** It asks the Microsoft Store whether there is an update, when it starts and every 6 hours.
 - **When you turn on an add-on.** The Codex command, Orca, and T3 Code get usage from each company. Skimado only receives the result from them.
 - **When you turn on "Changes from AI".** What is shown to the AI goes to the company of that AI: the layout of pages and tiles, tile settings, button names, themes, and the names of installed apps.
 
